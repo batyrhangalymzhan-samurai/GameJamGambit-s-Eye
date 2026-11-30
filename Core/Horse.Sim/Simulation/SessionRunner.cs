@@ -173,6 +173,9 @@ namespace Horse.Sim.Simulation
             metrics.SpawnedRowCount = tracked.SpawnedRows.Count;
             metrics.FinalRow = tracked.Horse.Row;
             metrics.Score = tracked.FinalSummary != null ? tracked.FinalSummary.Score : 0;
+            metrics.DurationMs = tracked.FinalSummary != null
+                ? tracked.FinalSummary.DurationMs
+                : tracked.Session.ClockMicros / 1000;
             metrics.CoreSummary = tracked.FinalSummary;
 
             if (profile != null && tracked.IsGameOver)

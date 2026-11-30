@@ -104,6 +104,7 @@ namespace Horse.Sim.Simulation
         public int SpawnedRowCount { get; set; }
         public int FinalRow { get; set; }
         public int Score { get; set; }
+        public long DurationMs { get; set; }
         public int CourageActivations { get; set; }
         public int MercyActivations { get; set; }
         public int BluffCount { get; set; }
@@ -270,6 +271,9 @@ namespace Horse.Sim.Simulation
         public int MinFinalRow { get; }
         public int MaxFinalRow { get; }
         public double AvgMimicForksPerRun { get; }
+        public double AvgDurationSec { get; }
+        public double MimicForksPerMinute { get; }
+        public double MimicForkShareOfMovesPct { get; }
 
         // Predictor accuracy on Mimic forks overall & progression along the run
         public double OverallPredictedPct { get; }
@@ -329,6 +333,7 @@ namespace Horse.Sim.Simulation
             int crossForksTotal = 0, sameForksTotal = 0;
             var moveCounts = new List<int>(runs.Count);
             long sumScore = 0;
+            long sumDurationMs = 0;
             int maxScore = 0;
 
             int minMoves = int.MaxValue, maxMoves = 0;
@@ -363,6 +368,7 @@ namespace Horse.Sim.Simulation
                 crossForksTotal += run.MimicCrossForks;
                 sameForksTotal += run.MimicSameSideForks;
                 sumScore += run.Score;
+                sumDurationMs += run.DurationMs;
                 if (run.Score > maxScore) maxScore = run.Score;
 
                 int n = run.LandedMoves;
@@ -481,6 +487,9 @@ namespace Horse.Sim.Simulation
             MinFinalRow = minRow == int.MaxValue ? 0 : minRow;
             MaxFinalRow = maxRow;
             AvgMimicForksPerRun = (double)totalMimicResolved / runs.Count;
+            AvgDurationSec = (sumDurationMs / 1000.0) / runs.Count;
+            MimicForksPerMinute = sumDurationMs > 0 ? (totalMimicResolved / (sumDurationMs / 60_000.0)) : 0.0;
+            MimicForkShareOfMovesPct = Pct(totalMimicResolved, totalMoves);
 
             OverallPredictedPct = Pct(totalRead, totalMimicResolved);
             EarlyPredictedPct = Pct(earlyRead, earlyN);

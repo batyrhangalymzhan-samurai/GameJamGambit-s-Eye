@@ -16,6 +16,10 @@ namespace Horse.Core
 
         /// <summary>Ряды в блоке генератора. Директор волн оперирует блоками.</summary>
         public int BlockRows = 8;
+        /// <summary>Длина блока спокойной фазы в рядах (0 — как BlockRows).</summary>
+        public int CalmBlockRows = 6;
+        /// <summary>Длина блока передышки в рядах (0 — как BlockRows).</summary>
+        public int BreatherBlockRows = 4;
 
         /// <summary>Сколько рядов держать сгенерированными (и отданными в OnRowSpawned) впереди коня. ≥ 3.</summary>
         public int ViewRowsAhead = 14;
@@ -41,8 +45,8 @@ namespace Horse.Core
         public int WindowCost = 4;
         /// <summary>С этого цикла волн (счёт с 0: 3 — четвёртый цикл) расход окна растёт на WindowCostIncrease.</summary>
         public int WindowCostIncreaseFromCycle = 3;
-        /// <summary>Прибавка к расходу окна с цикла WindowCostIncreaseFromCycle (4 + 1 = 5). 0 — без прибавки.</summary>
-        public int WindowCostIncrease = 1;
+        /// <summary>Прибавка к расходу окна с цикла WindowCostIncreaseFromCycle (4 + 2 = 6). 0 — без прибавки.</summary>
+        public int WindowCostIncrease = 2;
         /// <summary>Не сходил за окно: штраф (плюс обычный расход окна).</summary>
         public int TimeoutPenalty = 4;
         /// <summary>«ПРОЧИТАН»: прыгнул туда, куда предсказал Мимик.</summary>
@@ -55,7 +59,7 @@ namespace Horse.Core
         /// <summary>«Блеф»: «ОБМАНУЛ», когда уверенность Мимика в прогнозе была не ниже этой, %.</summary>
         public int BluffConfidencePercent = 70;
         /// <summary>«Блеф»: добавка энергии сверх FooledGains.</summary>
-        public int BluffBonusEnergy = 6;
+        public int BluffBonusEnergy = 8;
         /// <summary>«Блеф»: множитель очков за этот «ОБМАНУЛ».</summary>
         public int BluffScoreMultiplier = 2;
 
@@ -79,7 +83,7 @@ namespace Horse.Core
         public int CalmBlocksMax = 2;
         /// <summary>Длина фазы Мимика в первом цикле. 0 — Мимик выключен.</summary>
         public int MimicBlocksStart = 1;
-        public int MimicBlocksMax = 3;
+        public int MimicBlocksMax = 1;
         /// <summary>Фаза Мимика удлиняется на блок каждые N циклов.</summary>
         public int MimicGrowEveryCycles = 2;
         public int BreatherBlocks = 1;
@@ -202,6 +206,8 @@ namespace Horse.Core
         {
             Require(Columns >= 3 && Columns <= 8, "Columns должен быть 3..8");
             Require(BlockRows >= 2, "BlockRows ≥ 2");
+            Require(CalmBlockRows == 0 || CalmBlockRows >= 2, "CalmBlockRows: 0 или ≥ 2");
+            Require(BreatherBlockRows == 0 || BreatherBlockRows >= 2, "BreatherBlockRows: 0 или ≥ 2");
             Require(ViewRowsAhead >= 3, "ViewRowsAhead ≥ 3");
             Require(StartLead >= 0 && MaxLead >= StartLead, "0 ≤ StartLead ≤ MaxLead");
             Require(TapeRowsPerWindow >= 0, "TapeRowsPerWindow ≥ 0");

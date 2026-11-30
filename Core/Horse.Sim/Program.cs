@@ -111,6 +111,36 @@ namespace Horse.Sim
                     + "---" + Environment.NewLine
                     + Environment.NewLine
                     + MarkdownReportBuilder.BuildLongevityStudySection(longReports, longCfg);
+
+                // Before / After comparison: exact v0.3.0 baseline params vs v0.3.1 defaults
+                Horse.Core.GameParams v030Params = Horse.Core.GameParams.CreateDefault();
+                v030Params.MimicBlocksMax = 3;
+                v030Params.WindowCostIncrease = 1;
+                v030Params.BluffBonusEnergy = 6;
+                v030Params.CalmBlockRows = 8;
+                v030Params.BreatherBlockRows = 8;
+
+                var beforeCfg = new SimulationConfig
+                {
+                    SeedStart = longCfg.SeedStart,
+                    RunCount = longCfg.RunCount,
+                    MaxMovesPerRun = longCfg.MaxMovesPerRun,
+                    TickDeltaTime = longCfg.TickDeltaTime,
+                    CarryProfileAcrossRuns = false,
+                    CustomParams = v030Params
+                };
+
+                var beforeReports = new List<BotAggregateReport>(studyBots.Length);
+                for (int i = 0; i < studyBots.Length; i++)
+                {
+                    Console.WriteLine($"Running v0.3.0 baseline [{studyBots[i].DisplayName}] ({beforeCfg.RunCount} runs)...");
+                    beforeReports.Add(runner.RunBot(studyBots[i], beforeCfg));
+                }
+
+                markdown += Environment.NewLine
+                    + "---" + Environment.NewLine
+                    + Environment.NewLine
+                    + MarkdownReportBuilder.BuildBeforeAfterForkRateSection(beforeReports, longReports, longCfg);
             }
 
             Console.WriteLine();

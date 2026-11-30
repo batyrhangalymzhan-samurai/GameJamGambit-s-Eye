@@ -19,7 +19,7 @@ namespace Horse.Core
         public readonly int Index;
         public readonly int MarkMask;
         public readonly WavePhase Phase;
-        /// <summary>Номер блока генератора (Index / GameParams.BlockRows).</summary>
+        /// <summary>Номер блока генератора (см. WaveDirector.GetBlockForRow; длина блока зависит от фазы).</summary>
         public readonly int Block;
         /// <summary>Номер цикла волн (растёт со сложностью).</summary>
         public readonly int Cycle;

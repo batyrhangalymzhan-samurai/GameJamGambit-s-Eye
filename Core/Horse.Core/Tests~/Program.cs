@@ -22,7 +22,7 @@ namespace Horse.Core.Tests
 
             Test("Генератор: из любой клетки есть метка на следующий прыжок", GeneratorGuarantee);
             Test("Генератор: детерминизм по seed", GeneratorDeterminism);
-            Test("Директор волн: спокойно → Мимик → передышка, окна короче", WaveDirectorCycle);
+            Test("Директор волн: спокойно → Мимик → передышка, длины блоков, окна короче", WaveDirectorCycle);
             Test("Ходы: только вперёд буквой Г, край ленты, один ход за окно", LegalMoves);
             Test("Энергия: попадание, промах, таймаут, ограничение 0..100", EnergyRules);
             Test("Мимик: прогноз записан в начале окна и не меняется", MimicCommitBeforeInput);
@@ -30,7 +30,7 @@ namespace Horse.Core.Tests
             Test("Мимик: ОБМАНУЛ по серии 6/10/14, очки × серия, блеф, кураж на 4-м", FooledOutcome);
             Test("Мимик: публичная уверенность окна без направления", PublicConfidence);
             Test("Пощада: 9–10 из 10 угадано и средняя уверенность ≥ 65%", MercyRule);
-            Test("Расход окна: 4, с 4-го цикла волн 5", LateWindowCost);
+            Test("Расход окна: 4, с 4-го цикла волн 6", LateWindowCost);
             Test("Кураж: окна в интервале не списывают расход", CourageWindows);
             Test("Кураж: длительность 4–5 с", CourageDurationRange);
             Test("Предсказатель: стартовые веса (правша, длинный прыжок)", PredictorPriors);
@@ -141,6 +141,16 @@ namespace Horse.Core.Tests
                 WavePhase prev = order[i - 1], cur = order[i];
                 bool ok = (prev == WavePhase.Calm && cur == WavePhase.Mimic) || (prev == WavePhase.Mimic && cur == WavePhase.Breather) || (prev == WavePhase.Breather && cur == WavePhase.Calm);
                 Check(ok, "порядок фаз нарушен: " + prev + " → " + cur);
+            }
+            // длины блоков по фазам, ряды идут без дыр, GetBlockForRow попадает в свой блок
+            for (int b = 0; b < 200; b++)
+            {
+                BlockPlan bp = d.GetBlock(b);
+                int want = bp.Phase == WavePhase.Calm ? p.CalmBlockRows : bp.Phase == WavePhase.Breather ? p.BreatherBlockRows : p.BlockRows;
+                Eq(want, bp.Rows, "длина блока " + bp);
+                if (b > 0) Eq(d.GetBlock(b - 1).EndRow, bp.StartRow, "блоки встык");
+                if (bp.Phase == WavePhase.Mimic) Eq(1, bp.PhaseBlocks, "фаза Мимика — один блок (MimicBlocksMax = 1)");
+                for (int r = bp.StartRow; r < bp.EndRow; r++) Eq(b, d.GetBlockForRow(r).Block, "ряд " + r);
             }
             Check(d.GetWindowMs(0) > d.GetWindowMs(p.BlockRows * 150), "окна должны укорачиваться");
             Check(d.GetWindowMs(p.BlockRows * 150) >= p.MinWindowMs, "не короче минимума");
@@ -255,7 +265,7 @@ namespace Horse.Core.Tests
                 if (!m.WasMimic) return;
                 Eq(MoveOutcome.Read, m.Outcome, "бот всегда прыгает на прогноз");
                 int cost = s.CurrentWindow.WindowCost;
-                Check(cost == (m.CostWaived ? 0 : s.CurrentWindow.Cycle >= 3 ? 5 : 4), "расход окна");
+                Check(cost == (m.CostWaived ? 0 : s.CurrentWindow.Cycle >= 3 ? 6 : 4), "расход окна");
                 if (m.Energy > 0) Eq(-8 - cost, m.EnergyDelta, "ПРОЧИТАН −8 и расход окна");
                 reads++;
             };
@@ -282,7 +292,7 @@ namespace Horse.Core.Tests
                 Eq(confidence >= 70, m.IsBluff, "блеф ⇔ уверенность ≥ 70 (была " + confidence + ")");
                 if (m.IsBluff) bluffs++;
                 int gain = run == 1 ? 6 : run == 2 ? 10 : 14;
-                int expected = gain + (m.IsBluff ? 6 : 0) - s.CurrentWindow.WindowCost;
+                int expected = gain + (m.IsBluff ? 8 : 0) - s.CurrentWindow.WindowCost;
                 if (m.Energy < 100) Eq(expected, m.EnergyDelta, "ОБМАНУЛ №" + run + " подряд" + (m.IsBluff ? " (блеф)" : ""));
                 fooledScore += 25L * run * (m.IsBluff ? 2 : 1);
                 if (fooled == 3) Check(!m.CourageTriggered, "3 ОБМАНУЛ ещё не кураж");
@@ -331,13 +341,16 @@ namespace Horse.Core.Tests
         private static void MercyRule()
         {
             var p = GameParams.CreateDefault();
-            // ряд 16 — блок 2, фаза Мимика первого цикла (блоки 0–1 разминка); фаза кончается на ряду 24
-            WaveDirector Fresh() { var d = new WaveDirector(1, p); Eq(WavePhase.Mimic, d.GetPhase(16), "ряд 16 — Мимик"); return d; }
+            // блок 2 — фаза Мимика первого цикла (блоки 0–1 — разминка по CalmBlockRows рядов)
+            int mimicRow = new WaveDirector(1, p).GetBlock(2).StartRow, mimicEnd = new WaveDirector(1, p).GetBlock(2).EndRow;
+            Eq(2 * p.CalmBlockRows, mimicRow, "Мимик начинается после разминки");
+            Eq(mimicRow + p.BlockRows, mimicEnd, "фаза Мимика — один блок BlockRows рядов");
+            WaveDirector Fresh() { var d = new WaveDirector(1, p); Eq(WavePhase.Mimic, d.GetPhase(mimicRow), "ряд Мимика"); return d; }
             bool Feed(WaveDirector d, int reads, int fooled, int confidence)
             {
                 bool any = false;
-                for (int i = 0; i < fooled; i++) any |= d.RecordMimicVerdict(false, confidence, 16);
-                for (int i = 0; i < reads; i++) any |= d.RecordMimicVerdict(true, confidence, 16);
+                for (int i = 0; i < fooled; i++) any |= d.RecordMimicVerdict(false, confidence, mimicRow);
+                for (int i = 0; i < reads; i++) any |= d.RecordMimicVerdict(true, confidence, mimicRow);
                 return any;
             }
             Check(Feed(Fresh(), 10, 0, 65), "10 из 10 при уверенности 65% → пощада");
@@ -346,12 +359,15 @@ namespace Horse.Core.Tests
             Check(!Feed(Fresh(), 10, 0, 64), "уверенность 64% < 65% — не пощада");
             WaveDirector d1 = Fresh();
             Check(Feed(d1, 10, 0, 80), "пощада");
-            Check(d1.IsMercyActive(16) && d1.IsMercyActive(23) && !d1.IsMercyActive(24), "пощада до конца фазы Мимика (ряд 24)");
+            Check(d1.IsMercyActive(mimicRow) && d1.IsMercyActive(mimicEnd - 1) && !d1.IsMercyActive(mimicEnd), "пощада до конца фазы Мимика");
             Eq(1, d1.MercyCount, "счётчик пощады");
             Eq(0, d1.RecentForks, "окно наблюдения начинается заново");
 
-            // в живой сессии: бот всегда «прочитан» → Мимик отступает, лента та же
-            var s = new GameSession(21);
+            // в живой сессии: бот всегда «прочитан» → Мимик отступает. Энергию не тратим, чтобы бот дожил
+            // до 10 развилок (фаза Мимика — один блок, это 2+ фазы).
+            var live = GameParams.CreateDefault();
+            live.ReadPenalty = 0; live.WindowCost = 0; live.WindowCostIncrease = 0;
+            var s = new GameSession(21, null, live);
             int mercyEvents = 0, mercyWindows = 0;
             s.OnMercy += row => mercyEvents++;
             s.OnWindowStarted += w => { if (w.MercyActive) { mercyWindows++; Check(!w.IsMimic, "под пощадой прогнозов нет"); } };
@@ -366,7 +382,7 @@ namespace Horse.Core.Tests
             int early = 0, late = 0;
             s.OnWindowStarted += w =>
             {
-                int expected = w.CourageActive ? 0 : w.Cycle >= 3 ? 5 : 4;
+                int expected = w.CourageActive ? 0 : w.Cycle >= 3 ? 6 : 4;
                 Eq(expected, w.WindowCost, "окно #" + w.Index + " цикл " + w.Cycle);
                 if (!w.CourageActive) { if (w.Cycle >= 3) late++; else early++; }
             };

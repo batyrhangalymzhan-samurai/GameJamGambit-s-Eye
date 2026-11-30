@@ -20,7 +20,7 @@ namespace Horse.Sim.Reporting
             sb.AppendLine();
             sb.AppendLine($"- **Забегов на бота:** {config.RunCount} (seeds `{config.SeedStart}..{config.SeedStart + config.RunCount - 1}`)");
             sb.AppendLine($"- **Лимит ходов на забег:** {config.MaxMovesPerRun} | **Шаг Tick:** `{config.TickDeltaTime.ToString("0.###", Inv)}s` | **Перенос профиля между забегами:** `{(config.CarryProfileAcrossRuns ? $"да ({p.ProfileCarryOverPercent}%)" : "нет (чистый GameSession(seed))")}`");
-            sb.AppendLine($"- **Параметры ядра (v0.3.0):** `PredictorDecayPermille={p.PredictorDecayPermille}`, `PredictorMoveDecayPermille={p.PredictorMoveDecayPermille}`, `PairWeightPercent={p.PairWeightPercent}%`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, `CourageStreak={p.CourageStreak}`, `FooledGains=[{string.Join(",", p.FooledGains)}]`, блеф `≥{p.BluffConfidencePercent}%` (`+{p.BluffBonusEnergy}E`, `×{p.BluffScoreMultiplier}` очков), пощада `>{p.MercyReadPercent}%` & `avgConf≥{p.MercyMinAvgConfidencePercent}%` за `{p.MercyWindowForks}` развилок, `CalmForkPercent={p.CalmForkPercent}%`, `WindowCostIncrease=+{p.WindowCostIncrease}` с цикла `{p.WindowCostIncreaseFromCycle}`.");
+            sb.AppendLine($"- **Параметры ядра (v0.3.1):** `MimicBlocksMax={p.MimicBlocksMax}`, `CalmBlockRows={p.CalmBlockRows}`, `BreatherBlockRows={p.BreatherBlockRows}`, `PredictorDecayPermille={p.PredictorDecayPermille}`, `PredictorMoveDecayPermille={p.PredictorMoveDecayPermille}`, `PairWeightPercent={p.PairWeightPercent}%`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, `CourageStreak={p.CourageStreak}`, `FooledGains=[{string.Join(",", p.FooledGains)}]`, блеф `≥{p.BluffConfidencePercent}%` (`+{p.BluffBonusEnergy}E`, `×{p.BluffScoreMultiplier}` очков), пощада `>{p.MercyReadPercent}%` & `avgConf≥{p.MercyMinAvgConfidencePercent}%` за `{p.MercyWindowForks}` развилок, `CalmForkPercent={p.CalmForkPercent}%`, `WindowCostIncrease=+{p.WindowCostIncrease}` с цикла `{p.WindowCostIncreaseFromCycle}`.");
             sb.AppendLine("- **Метрика предсказателя:** `% угадываний = Read / (Read + Fooled)` на развилках с Мимиком (`WasMimic`).");
             sb.AppendLine("- **Цель:** `60–70%` у привычных ботов («Привычный правша», «Чередующий»), `~50%` (`45–55%`) у «Случайного».");
             sb.AppendLine();
@@ -59,8 +59,8 @@ namespace Horse.Sim.Reporting
             // 2. Predictor accuracy progression along the run
             sb.AppendLine("## 2. % угадываний предсказателя по ходу забега");
             sb.AppendLine();
-            sb.AppendLine("| Бот | Развилок Мимика / забег | Доля L/R-развилок | Развилки 1–10 | Развилки 11–25 | Развилки 26+ | Q1 (начало) | Q2 | Q3 | Q4 (финал) | Прикормка / Смена |");
-            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+            sb.AppendLine("| Бот | Развилок Мимика / забег | Развилок Мимика / мин | Доля L/R-развилок | Развилки 1–10 | Развилки 11–25 | Развилки 26+ | Q1 (начало) | Q2 | Q3 | Q4 (финал) | Прикормка / Смена |");
+            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 
             for (int i = 0; i < reports.Count; i++)
             {
@@ -73,7 +73,7 @@ namespace Horse.Sim.Reporting
                     : "—";
 
                 sb.AppendLine(
-                    $"| {r.Bot.DisplayName} | {r.AvgMimicForksPerRun.ToString("F1", Inv)} | {r.CrossForkPct.ToString("F1", Inv)}% | {earlyStr} | {midStr} | {lateStr} | {r.Q1PredictedPct.ToString("F1", Inv)}% | {r.Q2PredictedPct.ToString("F1", Inv)}% | {r.Q3PredictedPct.ToString("F1", Inv)}% | {r.Q4PredictedPct.ToString("F1", Inv)}% | {phaseCol} |");
+                    $"| {r.Bot.DisplayName} | {r.AvgMimicForksPerRun.ToString("F1", Inv)} | {r.MimicForksPerMinute.ToString("F1", Inv)} | {r.CrossForkPct.ToString("F1", Inv)}% | {earlyStr} | {midStr} | {lateStr} | {r.Q1PredictedPct.ToString("F1", Inv)}% | {r.Q2PredictedPct.ToString("F1", Inv)}% | {r.Q3PredictedPct.ToString("F1", Inv)}% | {r.Q4PredictedPct.ToString("F1", Inv)}% | {phaseCol} |");
             }
 
             sb.AppendLine();
@@ -227,8 +227,8 @@ namespace Horse.Sim.Reporting
 
             double randomAvgMoves = randomReport != null && randomReport.AvgMoves > 0 ? randomReport.AvgMoves : 1.0;
 
-            sb.AppendLine("| Стратегия | % Мимика | Ср. увер. / ≥70% | Ср. ходов | Отношение к Случайному | Медиана | Макс | Дожили до лимита | Ср. рядов | Ср. очки | Кураж/заб. | Блеф/заб. | Пощада/заб. |");
-            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+            sb.AppendLine("| Стратегия | % Мимика | Ср. увер. / ≥70% | Ср. ходов | К Случайному | Медиана | Макс | До лимита | Развилок Мимика / мин | Ср. рядов | Ср. очки | Кураж/заб. | Блеф/заб. | Пощада/заб. |");
+            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 
             for (int i = 0; i < reports.Count; i++)
             {
@@ -236,7 +236,36 @@ namespace Horse.Sim.Reporting
                 int survivedCap = r.TotalRuns - r.ExhaustedRuns - r.SweptRuns;
                 double ratio = r.AvgMoves / randomAvgMoves;
                 sb.AppendLine(
-                    $"| {r.Bot.DisplayName} | {r.OverallPredictedPct.ToString("F1", Inv)}% | {r.AvgMimicConfidencePct.ToString("F1", Inv)}% / {r.HighConfidenceForkPct.ToString("F1", Inv)}% | {r.AvgMoves.ToString("F1", Inv)} | {ratio.ToString("F2", Inv)}× | {r.MedianMoves.ToString("F1", Inv)} | {r.MaxMoves} | {survivedCap}/{r.TotalRuns} | {r.AvgFinalRow.ToString("F1", Inv)} | {r.AvgScore.ToString("F0", Inv)} | {((double)r.TotalCourageTriggers / r.TotalRuns).ToString("F2", Inv)} | {((double)r.TotalBluffs / r.TotalRuns).ToString("F2", Inv)} | {((double)r.TotalMercyTriggers / r.TotalRuns).ToString("F2", Inv)} |");
+                    $"| {r.Bot.DisplayName} | {r.OverallPredictedPct.ToString("F1", Inv)}% | {r.AvgMimicConfidencePct.ToString("F1", Inv)}% / {r.HighConfidenceForkPct.ToString("F1", Inv)}% | {r.AvgMoves.ToString("F1", Inv)} | {ratio.ToString("F2", Inv)}× | {r.MedianMoves.ToString("F1", Inv)} | {r.MaxMoves} | {survivedCap}/{r.TotalRuns} | {r.MimicForksPerMinute.ToString("F1", Inv)} | {r.AvgFinalRow.ToString("F1", Inv)} | {r.AvgScore.ToString("F0", Inv)} | {((double)r.TotalCourageTriggers / r.TotalRuns).ToString("F2", Inv)} | {((double)r.TotalBluffs / r.TotalRuns).ToString("F2", Inv)} | {((double)r.TotalMercyTriggers / r.TotalRuns).ToString("F2", Inv)} |");
+            }
+
+            return sb.ToString();
+        }
+
+        public static string BuildBeforeAfterForkRateSection(
+            IReadOnlyList<BotAggregateReport> beforeV030,
+            IReadOnlyList<BotAggregateReport> afterV031,
+            SimulationConfig config)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"## 7. Сравнение «До / После» (`v0.3.0` vs `v0.3.1`): развилок Мимика в минуту ({config.RunCount} забегов, потолок {config.MaxMovesPerRun})");
+            sb.AppendLine();
+            sb.AppendLine("- **До (`v0.3.0`):** `MimicBlocksMax=3`, `CalmBlockRows=8`, `BreatherBlockRows=8`, `WindowCostIncrease=1` (с цикла 3), `BluffBonusEnergy=6`");
+            sb.AppendLine("- **После (`v0.3.1`):** `MimicBlocksMax=1`, `CalmBlockRows=6`, `BreatherBlockRows=4`, `WindowCostIncrease=2` (с цикла 3), `BluffBonusEnergy=8`");
+            sb.AppendLine();
+            sb.AppendLine("| Стратегия | До (`v0.3.0`): разв./мин | После (`v0.3.1`): разв./мин | Изменение разв./мин | До: разв./забег (ср. длит.) | После: разв./забег (ср. длит.) | До: доля ходов с Мимиком | После: доля ходов с Мимиком |");
+            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|");
+
+            for (int i = 0; i < afterV031.Count && i < beforeV030.Count; i++)
+            {
+                BotAggregateReport b = beforeV030[i];
+                BotAggregateReport a = afterV031[i];
+                double delta = a.MimicForksPerMinute - b.MimicForksPerMinute;
+                double relPct = b.MimicForksPerMinute > 0 ? (100.0 * delta / b.MimicForksPerMinute) : 0.0;
+                string deltaStr = $"{FormatSigned(delta)} ({(relPct >= 0 ? "+" : "")}{relPct.ToString("F1", Inv)}%)";
+
+                sb.AppendLine(
+                    $"| {a.Bot.DisplayName} | {b.MimicForksPerMinute.ToString("F1", Inv)} | {a.MimicForksPerMinute.ToString("F1", Inv)} | {deltaStr} | {b.AvgMimicForksPerRun.ToString("F1", Inv)} ({b.AvgDurationSec.ToString("F0", Inv)} с) | {a.AvgMimicForksPerRun.ToString("F1", Inv)} ({a.AvgDurationSec.ToString("F0", Inv)} с) | {b.MimicForkShareOfMovesPct.ToString("F1", Inv)}% | {a.MimicForkShareOfMovesPct.ToString("F1", Inv)}% |");
             }
 
             return sb.ToString();

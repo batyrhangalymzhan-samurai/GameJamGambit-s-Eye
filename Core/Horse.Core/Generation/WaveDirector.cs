@@ -13,22 +13,32 @@ namespace Horse.Core
         /// <summary>Номер блока внутри фазы (0..PhaseBlocks-1).</summary>
         public readonly int IndexInPhase;
         public readonly int PhaseBlocks;
+        /// <summary>Первый ряд блока.</summary>
+        public readonly int StartRow;
+        /// <summary>Длина блока в рядах (зависит от фазы: BlockRows / CalmBlockRows / BreatherBlockRows).</summary>
+        public readonly int Rows;
 
-        public BlockPlan(int block, WavePhase phase, int cycle, int indexInPhase, int phaseBlocks)
+        public BlockPlan(int block, WavePhase phase, int cycle, int indexInPhase, int phaseBlocks, int startRow, int rows)
         {
             Block = block;
             Phase = phase;
             Cycle = cycle;
             IndexInPhase = indexInPhase;
             PhaseBlocks = phaseBlocks;
+            StartRow = startRow;
+            Rows = rows;
         }
 
-        public override string ToString() => "Block " + Block + " " + Phase + " c" + Cycle + " (" + (IndexInPhase + 1) + "/" + PhaseBlocks + ")";
+        /// <summary>Ряд сразу после блока.</summary>
+        public int EndRow => StartRow + Rows;
+
+        public override string ToString() => "Block " + Block + " " + Phase + " c" + Cycle + " (" + (IndexInPhase + 1) + "/" + PhaseBlocks + ") rows " + StartRow + ".." + (EndRow - 1);
     }
 
     /// <summary>
     /// Директор волн. Циклы: спокойно → развилки с Мимиком → передышка. С каждым циклом окна
-    /// короче, фаза Мимика длиннее. План привязан к номеру ряда/блока (а не ко времени),
+    /// короче, фаза Мимика длиннее. Блок Мимика — BlockRows рядов, блоки спокойной фазы и передышки
+    /// могут быть короче (CalmBlockRows, BreatherBlockRows). План привязан к номеру ряда/блока (а не ко времени),
     /// поэтому генератор может забегать вперёд, а лента зависит только от seed.
     ///
     /// Правило пощады (единственная часть директора, зависящая от игрока): если среди последних
@@ -66,7 +76,19 @@ namespace Horse.Core
             return _plans[block];
         }
 
-        public BlockPlan GetBlockForRow(int row) => GetBlock(row < 0 ? 0 : row / _p.BlockRows);
+        /// <summary>Блок, в котором лежит ряд (длина блока зависит от фазы).</summary>
+        public BlockPlan GetBlockForRow(int row)
+        {
+            if (row < 0) row = 0;
+            while (_plans.Count == 0 || _plans[_plans.Count - 1].EndRow <= row) AppendCycle();
+            int lo = 0, hi = _plans.Count - 1;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) >> 1;
+                if (_plans[mid].StartRow <= row) lo = mid; else hi = mid - 1;
+            }
+            return _plans[lo];
+        }
 
         public WavePhase GetPhase(int row) => GetBlockForRow(row).Phase;
 
@@ -87,7 +109,7 @@ namespace Horse.Core
         {
             BlockPlan plan = GetBlockForRow(row);
             if (plan.Phase != WavePhase.Mimic) return row;
-            return (plan.Block + plan.PhaseBlocks - plan.IndexInPhase) * _p.BlockRows;
+            return GetBlock(plan.Block + plan.PhaseBlocks - plan.IndexInPhase - 1).EndRow;
         }
 
         // ------------------------------------------------------------------ пощада
@@ -155,8 +177,13 @@ namespace Horse.Core
 
         private void Add(WavePhase phase, int blocks, int cycle)
         {
+            int rows = phase == WavePhase.Calm ? _p.CalmBlockRows : phase == WavePhase.Breather ? _p.BreatherBlockRows : _p.BlockRows;
+            if (rows <= 0) rows = _p.BlockRows;
             for (int i = 0; i < blocks; i++)
-                _plans.Add(new BlockPlan(_plans.Count, phase, cycle, i, blocks));
+            {
+                int start = _plans.Count == 0 ? 0 : _plans[_plans.Count - 1].EndRow;
+                _plans.Add(new BlockPlan(_plans.Count, phase, cycle, i, blocks, start, rows));
+            }
         }
     }
 }
