@@ -8,6 +8,10 @@ namespace Horse.Sim.Simulation
         public int RunCount { get; set; } = 50;
         public int MaxMovesPerRun { get; set; } = 400;
         public float TickDeltaTime { get; set; } = 0.05f;
+        /// <summary>Mean bot reaction time before TryMove in each decision window (ms). Default: 300 ms.</summary>
+        public int ReactionMeanMs { get; set; } = 300;
+        /// <summary>Symmetric uniform jitter around ReactionMeanMs (±ms). Default: ±100 ms → [200..400] ms.</summary>
+        public int ReactionJitterMs { get; set; } = 100;
         public string BotFilter { get; set; } = "all";
         public string OutputReportPath { get; set; } = null;
         public bool CarryProfileAcrossRuns { get; set; } = false;

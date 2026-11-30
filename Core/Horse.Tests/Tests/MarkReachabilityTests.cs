@@ -69,8 +69,8 @@ namespace Horse.Tests.Tests
                 windowsPlayed++;
                 marksHit++;
 
-                // Advance window cleanly in one tick (just past deadline) for fast 10,000-row traversal
-                session.Tick(session.Session.WindowTimeLeftSeconds + 0.001f);
+                // Advance window cleanly past jump / deadline for fast 10,000-row traversal
+                session.FinishCurrentWindow();
             }
 
             Assert.That(session.SpawnedRows.Count, Is.GreaterThanOrEqualTo(RequiredRows + 2),
@@ -167,7 +167,7 @@ namespace Horse.Tests.Tests
                     Assert.That(hitRes.Hit, Is.True);
                 }
 
-                session.Tick(session.Session.WindowTimeLeftSeconds + 0.001f);
+                session.FinishCurrentWindow();
             }
 
             Assert.That(missesTested, Is.GreaterThanOrEqualTo(1), "Expected to test at least one miss recovery.");

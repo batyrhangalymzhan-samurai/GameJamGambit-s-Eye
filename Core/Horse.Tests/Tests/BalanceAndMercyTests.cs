@@ -161,7 +161,7 @@ namespace Horse.Tests.Tests
                             "MimicJournal must not record new entries during mercy.");
 
                         pausedMimicForkWindowsSeen++;
-                        session.Tick(session.Session.WindowTimeLeftSeconds + 0.001f);
+                        session.FinishCurrentWindow();
                         continue;
                     }
 
@@ -221,7 +221,7 @@ namespace Horse.Tests.Tests
 
                 if (session.IsRunning)
                 {
-                    session.Tick(session.Session.WindowTimeLeftSeconds + 0.001f);
+                    session.FinishCurrentWindow();
                 }
             }
 
@@ -292,7 +292,7 @@ namespace Horse.Tests.Tests
 
                 if (session.IsRunning)
                 {
-                    session.Tick(session.Session.WindowTimeLeftSeconds + 0.001f);
+                    session.FinishCurrentWindow();
                 }
             }
 

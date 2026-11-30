@@ -60,6 +60,8 @@ namespace Horse.Sim
                     RunCount = config.RunCount,
                     MaxMovesPerRun = config.MaxMovesPerRun,
                     TickDeltaTime = config.TickDeltaTime,
+                    ReactionMeanMs = config.ReactionMeanMs,
+                    ReactionJitterMs = config.ReactionJitterMs,
                     BotFilter = config.BotFilter,
                     CarryProfileAcrossRuns = true
                 };
@@ -86,6 +88,8 @@ namespace Horse.Sim
                     RunCount = config.LongevityRunCount,
                     MaxMovesPerRun = config.LongevityMaxMoves,
                     TickDeltaTime = config.TickDeltaTime,
+                    ReactionMeanMs = config.ReactionMeanMs,
+                    ReactionJitterMs = config.ReactionJitterMs,
                     CarryProfileAcrossRuns = false
                 };
 
@@ -103,7 +107,7 @@ namespace Horse.Sim
                 var longReports = new List<BotAggregateReport>(studyBots.Length);
                 for (int i = 0; i < studyBots.Length; i++)
                 {
-                    Console.WriteLine($"Running LongevityStudy [{studyBots[i].DisplayName}] ({longCfg.RunCount} runs, cap={longCfg.MaxMovesPerRun})...");
+                    Console.WriteLine($"Running LongevityStudy [{studyBots[i].DisplayName}] ({longCfg.RunCount} runs, cap={longCfg.MaxMovesPerRun}, reaction={longCfg.ReactionMeanMs}±{longCfg.ReactionJitterMs}ms)...");
                     longReports.Add(runner.RunBot(studyBots[i], longCfg));
                 }
 
@@ -112,37 +116,29 @@ namespace Horse.Sim
                     + Environment.NewLine
                     + MarkdownReportBuilder.BuildLongevityStudySection(longReports, longCfg);
 
-                // Before / After comparison: exact v0.3.0 baseline params vs current defaults
-                Horse.Core.GameParams v030Params = Horse.Core.GameParams.CreateDefault();
-                v030Params.MimicBlocksMax = 3;
-                v030Params.WindowCostIncreaseFromCycle = 3;
-                v030Params.WindowCostIncrease = 1;
-                v030Params.BluffBonusEnergy = 6;
-                v030Params.CalmBlockRows = 8;
-                v030Params.BreatherBlockRows = 8;
-                v030Params.PairWeightPercent = 100;
-
-                var beforeCfg = new SimulationConfig
+                // Reaction-time comparison on v0.4.0: instant bot (0 ms) vs human-like reaction (default 300 ± 100 ms)
+                var instantCfg = new SimulationConfig
                 {
                     SeedStart = longCfg.SeedStart,
                     RunCount = longCfg.RunCount,
                     MaxMovesPerRun = longCfg.MaxMovesPerRun,
                     TickDeltaTime = longCfg.TickDeltaTime,
-                    CarryProfileAcrossRuns = false,
-                    CustomParams = v030Params
+                    ReactionMeanMs = 0,
+                    ReactionJitterMs = 0,
+                    CarryProfileAcrossRuns = false
                 };
 
-                var beforeReports = new List<BotAggregateReport>(studyBots.Length);
+                var instantReports = new List<BotAggregateReport>(studyBots.Length);
                 for (int i = 0; i < studyBots.Length; i++)
                 {
-                    Console.WriteLine($"Running v0.3.0 baseline [{studyBots[i].DisplayName}] ({beforeCfg.RunCount} runs)...");
-                    beforeReports.Add(runner.RunBot(studyBots[i], beforeCfg));
+                    Console.WriteLine($"Running v0.4.0 instant-reaction baseline (0ms) [{studyBots[i].DisplayName}] ({instantCfg.RunCount} runs)...");
+                    instantReports.Add(runner.RunBot(studyBots[i], instantCfg));
                 }
 
                 markdown += Environment.NewLine
                     + "---" + Environment.NewLine
                     + Environment.NewLine
-                    + MarkdownReportBuilder.BuildBeforeAfterForkRateSection(beforeReports, longReports, longCfg);
+                    + MarkdownReportBuilder.BuildReactionComparisonSection(instantReports, longReports, longCfg);
             }
 
             Console.WriteLine();
@@ -215,6 +211,14 @@ namespace Horse.Sim
                 else if (arg == "--longevity-cap" && i + 1 < args.Length && int.TryParse(args[++i], out int lCap))
                 {
                     cfg.LongevityMaxMoves = Math.Max(1, lCap);
+                }
+                else if (arg == "--reaction-ms" && i + 1 < args.Length && int.TryParse(args[++i], out int rMs))
+                {
+                    cfg.ReactionMeanMs = Math.Max(0, rMs);
+                }
+                else if (arg == "--reaction-jitter" && i + 1 < args.Length && int.TryParse(args[++i], out int rJit))
+                {
+                    cfg.ReactionJitterMs = Math.Max(0, rJit);
                 }
             }
 

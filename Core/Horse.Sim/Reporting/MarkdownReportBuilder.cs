@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -19,8 +20,11 @@ namespace Horse.Sim.Reporting
             sb.AppendLine("# Отчёт симуляции Horse.Sim");
             sb.AppendLine();
             sb.AppendLine($"- **Забегов на бота:** {config.RunCount} (seeds `{config.SeedStart}..{config.SeedStart + config.RunCount - 1}`)");
-            sb.AppendLine($"- **Лимит ходов на забег:** {config.MaxMovesPerRun} | **Шаг Tick:** `{config.TickDeltaTime.ToString("0.###", Inv)}s` | **Перенос профиля между забегами:** `{(config.CarryProfileAcrossRuns ? $"да ({p.ProfileCarryOverPercent}%)" : "нет (чистый GameSession(seed))")}`");
-            sb.AppendLine($"- **Параметры ядра (v0.3.2):** `MimicBlocksMax={p.MimicBlocksMax}`, `CalmBlockRows={p.CalmBlockRows}`, `BreatherBlockRows={p.BreatherBlockRows}`, `PredictorDecayPermille={p.PredictorDecayPermille}`, `PredictorMoveDecayPermille={p.PredictorMoveDecayPermille}`, `PairWeightPercent={p.PairWeightPercent}%`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, `CourageStreak={p.CourageStreak}`, `FooledGains=[{string.Join(",", p.FooledGains)}]`, блеф `≥{p.BluffConfidencePercent}%` (`+{p.BluffBonusEnergy}E`, `×{p.BluffScoreMultiplier}` очков), пощада `>{p.MercyReadPercent}%` & `avgConf≥{p.MercyMinAvgConfidencePercent}%` за `{p.MercyWindowForks}` развилок, `CalmForkPercent={p.CalmForkPercent}%`, `WindowCostIncrease=+{p.WindowCostIncrease}` с цикла `{p.WindowCostIncreaseFromCycle}`.");
+            string reactionStr = config.ReactionMeanMs > 0 || config.ReactionJitterMs > 0
+                ? $"{config.ReactionMeanMs} ± {config.ReactionJitterMs} мс (равномерно [{Math.Max(0, config.ReactionMeanMs - config.ReactionJitterMs)}..{config.ReactionMeanMs + config.ReactionJitterMs}] мс)"
+                : "0 мс (мгновенно)";
+            sb.AppendLine($"- **Лимит ходов на забег:** {config.MaxMovesPerRun} | **Время реакции ботов:** `{reactionStr}` | **Перенос профиля между забегами:** `{(config.CarryProfileAcrossRuns ? $"да ({p.ProfileCarryOverPercent}%)" : "нет (чистый GameSession(seed))")}`");
+            sb.AppendLine($"- **Параметры ядра (v0.4.0):** `BaseWindowMs={p.BaseWindowMs}мс`, `JumpDurationMs={p.JumpDurationMs}мс`, `MimicBlocksMax={p.MimicBlocksMax}`, `CalmBlockRows={p.CalmBlockRows}`, `BreatherBlockRows={p.BreatherBlockRows}`, `PredictorDecayPermille={p.PredictorDecayPermille}`, `PredictorMoveDecayPermille={p.PredictorMoveDecayPermille}`, `PairWeightPercent={p.PairWeightPercent}%`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, `CourageStreak={p.CourageStreak}`, `FooledGains=[{string.Join(",", p.FooledGains)}]`, блеф `≥{p.BluffConfidencePercent}%` (`+{p.BluffBonusEnergy}E`, `×{p.BluffScoreMultiplier}` очков), пощада `>{p.MercyReadPercent}%` & `avgConf≥{p.MercyMinAvgConfidencePercent}%` за `{p.MercyWindowForks}` развилок, `CalmForkPercent={p.CalmForkPercent}%`, `WindowCostIncrease=+{p.WindowCostIncrease}` с цикла `{p.WindowCostIncreaseFromCycle}`.");
             sb.AppendLine("- **Метрика предсказателя:** `% угадываний = Read / (Read + Fooled)` на развилках с Мимиком (`WasMimic`).");
             sb.AppendLine("- **Цель:** `60–70%` у привычных ботов («Привычный правша», «Чередующий»), `~50%` (`45–55%`) у «Случайного».");
             sb.AppendLine();
@@ -242,31 +246,40 @@ namespace Horse.Sim.Reporting
             return sb.ToString();
         }
 
-        public static string BuildBeforeAfterForkRateSection(
-            IReadOnlyList<BotAggregateReport> beforeV030,
-            IReadOnlyList<BotAggregateReport> afterV031,
+        public static string BuildReactionComparisonSection(
+            IReadOnlyList<BotAggregateReport> instantZeroMs,
+            IReadOnlyList<BotAggregateReport> humanReaction,
             SimulationConfig config)
         {
             GameParams p = GameParams.CreateDefault();
             var sb = new StringBuilder();
-            sb.AppendLine($"## 7. Сравнение «До / После» (`v0.3.0` vs `v0.3.2`): развилок Мимика в минуту ({config.RunCount} забегов, потолок {config.MaxMovesPerRun})");
+            sb.AppendLine($"## 7. Влияние времени реакции ботов на ядре `v0.4.0`: `0 мс` vs `{config.ReactionMeanMs} ± {config.ReactionJitterMs} мс` ({config.RunCount} забегов, потолок {config.MaxMovesPerRun})");
             sb.AppendLine();
-            sb.AppendLine("- **До (`v0.3.0`):** `MimicBlocksMax=3`, `CalmBlockRows=8`, `BreatherBlockRows=8`, `PairWeightPercent=100%`, `WindowCostIncrease=1` (с цикла 3), `BluffBonusEnergy=6`");
-            sb.AppendLine($"- **После (`v0.3.2`):** `MimicBlocksMax={p.MimicBlocksMax}`, `CalmBlockRows={p.CalmBlockRows}`, `BreatherBlockRows={p.BreatherBlockRows}`, `PairWeightPercent={p.PairWeightPercent}%`, `WindowCostIncrease={p.WindowCostIncrease}` (с цикла {p.WindowCostIncreaseFromCycle}), `BluffBonusEnergy={p.BluffBonusEnergy}`");
+            sb.AppendLine($"- В `Horse.Core v0.4.0` ход сразу закрывает окно, прыжок длится `JumpDurationMs = {p.JumpDurationMs} мс`.");
+            sb.AppendLine($"- При `0 мс` (мгновенный бот) шаг = `250 мс`, кураж (`4–5 с`) покрывает ~16–20 окон. При `{config.ReactionMeanMs} ± {config.ReactionJitterMs} мс` (человеческая реакция) шаг ≈ `{config.ReactionMeanMs + p.JumpDurationMs} мс`, кураж покрывает ~7–9 окон.");
             sb.AppendLine();
-            sb.AppendLine("| Стратегия | До (`v0.3.0`): разв./мин | После (`v0.3.2`): разв./мин | Изменение разв./мин | До: разв./забег (ср. длит.) | После: разв./забег (ср. длит.) | До: доля ходов с Мимиком | После: доля ходов с Мимиком |");
+            sb.AppendLine("| Стратегия | 0 мс: ср. ходов (к Случ.) | 300±100 мс: ср. ходов (к Случ.) | 0 мс: разв./мин | 300±100 мс: разв./мин | 0 мс: ср. длит. | 300±100 мс: ср. длит. | 300±100 мс: ср. реакция |");
             sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|");
 
-            for (int i = 0; i < afterV031.Count && i < beforeV030.Count; i++)
+            double instantRand = 1.0, humanRand = 1.0;
+            for (int i = 0; i < instantZeroMs.Count && i < humanReaction.Count; i++)
             {
-                BotAggregateReport b = beforeV030[i];
-                BotAggregateReport a = afterV031[i];
-                double delta = a.MimicForksPerMinute - b.MimicForksPerMinute;
-                double relPct = b.MimicForksPerMinute > 0 ? (100.0 * delta / b.MimicForksPerMinute) : 0.0;
-                string deltaStr = $"{FormatSigned(delta)} ({(relPct >= 0 ? "+" : "")}{relPct.ToString("F1", Inv)}%)";
+                if (instantZeroMs[i].Bot.Id == "random")
+                {
+                    instantRand = Math.Max(1.0, instantZeroMs[i].AvgMoves);
+                    humanRand = Math.Max(1.0, humanReaction[i].AvgMoves);
+                    break;
+                }
+            }
 
+            for (int i = 0; i < humanReaction.Count && i < instantZeroMs.Count; i++)
+            {
+                BotAggregateReport z = instantZeroMs[i];
+                BotAggregateReport h = humanReaction[i];
+                double zRatio = z.AvgMoves / instantRand;
+                double hRatio = h.AvgMoves / humanRand;
                 sb.AppendLine(
-                    $"| {a.Bot.DisplayName} | {b.MimicForksPerMinute.ToString("F1", Inv)} | {a.MimicForksPerMinute.ToString("F1", Inv)} | {deltaStr} | {b.AvgMimicForksPerRun.ToString("F1", Inv)} ({b.AvgDurationSec.ToString("F0", Inv)} с) | {a.AvgMimicForksPerRun.ToString("F1", Inv)} ({a.AvgDurationSec.ToString("F0", Inv)} с) | {b.MimicForkShareOfMovesPct.ToString("F1", Inv)}% | {a.MimicForkShareOfMovesPct.ToString("F1", Inv)}% |");
+                    $"| {h.Bot.DisplayName} | {z.AvgMoves.ToString("F1", Inv)} ({zRatio.ToString("F2", Inv)}×) | {h.AvgMoves.ToString("F1", Inv)} ({hRatio.ToString("F2", Inv)}×) | {z.MimicForksPerMinute.ToString("F1", Inv)} | {h.MimicForksPerMinute.ToString("F1", Inv)} | {z.AvgDurationSec.ToString("F1", Inv)} с | {h.AvgDurationSec.ToString("F1", Inv)} с | {h.AvgReactionMs.ToString("F1", Inv)} мс |");
             }
 
             return sb.ToString();

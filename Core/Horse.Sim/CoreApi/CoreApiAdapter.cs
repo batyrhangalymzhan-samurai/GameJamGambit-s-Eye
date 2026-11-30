@@ -27,6 +27,7 @@ namespace Horse.Sim.CoreApi
         public int MovedEventCount { get; private set; }
         public MoveResult? LastMovedEvent { get; private set; }
 
+        private readonly long _jumpDurationMicros;
         private readonly List<RowData> _spawnedRows = new List<RowData>(256);
         public IReadOnlyList<RowData> SpawnedRows => _spawnedRows;
 
@@ -36,6 +37,7 @@ namespace Horse.Sim.CoreApi
         {
             Seed = seed;
             Session = new GameSession(seed, profile, parameters);
+            _jumpDurationMicros = Session.Params.JumpDurationMs * 1000L;
 
             Session.OnRowSpawned += HandleRowSpawned;
             Session.OnMoved += HandleMoved;
@@ -45,6 +47,8 @@ namespace Horse.Sim.CoreApi
         public void Start() => Session.Start();
 
         public void Tick(float deltaTime) => Session.Tick(deltaTime);
+
+        public void TickMicros(long micros) => Session.TickMicros(micros);
 
         public IReadOnlyList<LegalMove> GetLegalMoves() => Session.GetLegalMoves();
 
@@ -61,6 +65,31 @@ namespace Horse.Sim.CoreApi
             {
                 Session.Tick(dt);
                 ticks++;
+            }
+        }
+
+        /// <summary>
+        /// Advances time cleanly past either the active jump (v0.4.0+: IsJumping == true)
+        /// or the remaining decision window deadline (timeout). Leaves the session right at
+        /// the start of the next window (or GameOver) without overshooting into it.
+        /// </summary>
+        public void FinishCurrentWindow()
+        {
+            if (!Session.IsRunning) return;
+            if (Session.IsJumping)
+            {
+                long remaining = (long)Math.Ceiling((1.0 - Session.JumpProgress) * _jumpDurationMicros);
+                if (remaining < 1000L) remaining = 1000L;
+                Session.TickMicros(remaining);
+                if (Session.IsRunning && Session.IsJumping)
+                {
+                    Session.TickMicros(1000L);
+                }
+            }
+            else
+            {
+                long remaining = (long)Math.Ceiling(Session.WindowTimeLeftSeconds * 1_000_000.0) + 1000L;
+                Session.TickMicros(remaining);
             }
         }
 

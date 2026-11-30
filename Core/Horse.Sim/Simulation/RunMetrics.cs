@@ -112,6 +112,9 @@ namespace Horse.Sim.Simulation
         public long ConfidenceSum { get; set; }
         public int MimicCrossForks { get; set; }
         public int MimicSameSideForks { get; set; }
+        public long TotalReactionMs { get; set; }
+        public int ReactionSamples { get; set; }
+        public int ReactionTimeouts { get; set; }
         public RunSummary CoreSummary { get; set; }
 
         public List<MoveRecord> Moves { get; } = new List<MoveRecord>();
@@ -274,6 +277,8 @@ namespace Horse.Sim.Simulation
         public double AvgDurationSec { get; }
         public double MimicForksPerMinute { get; }
         public double MimicForkShareOfMovesPct { get; }
+        public double AvgReactionMs { get; }
+        public int TotalReactionTimeouts { get; }
 
         // Predictor accuracy on Mimic forks overall & progression along the run
         public double OverallPredictedPct { get; }
@@ -334,6 +339,9 @@ namespace Horse.Sim.Simulation
             var moveCounts = new List<int>(runs.Count);
             long sumScore = 0;
             long sumDurationMs = 0;
+            long sumReactionMs = 0;
+            int totalReactionSamples = 0;
+            int totalReactionTimeouts = 0;
             int maxScore = 0;
 
             int minMoves = int.MaxValue, maxMoves = 0;
@@ -369,6 +377,9 @@ namespace Horse.Sim.Simulation
                 sameForksTotal += run.MimicSameSideForks;
                 sumScore += run.Score;
                 sumDurationMs += run.DurationMs;
+                sumReactionMs += run.TotalReactionMs;
+                totalReactionSamples += run.ReactionSamples;
+                totalReactionTimeouts += run.ReactionTimeouts;
                 if (run.Score > maxScore) maxScore = run.Score;
 
                 int n = run.LandedMoves;
@@ -490,6 +501,8 @@ namespace Horse.Sim.Simulation
             AvgDurationSec = (sumDurationMs / 1000.0) / runs.Count;
             MimicForksPerMinute = sumDurationMs > 0 ? (totalMimicResolved / (sumDurationMs / 60_000.0)) : 0.0;
             MimicForkShareOfMovesPct = Pct(totalMimicResolved, totalMoves);
+            AvgReactionMs = totalReactionSamples > 0 ? (double)sumReactionMs / totalReactionSamples : 0.0;
+            TotalReactionTimeouts = totalReactionTimeouts;
 
             OverallPredictedPct = Pct(totalRead, totalMimicResolved);
             EarlyPredictedPct = Pct(earlyRead, earlyN);

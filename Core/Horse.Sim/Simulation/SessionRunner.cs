@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Horse.Core;
 using Horse.Sim.Bots;
@@ -8,6 +9,7 @@ namespace Horse.Sim.Simulation
     /// <summary>
     /// Runs an IHorseBot against real Horse.Core.GameSession over one or more seeds,
     /// recording full telemetry and checking Core invariants without modifying Core code.
+    /// Models human reaction latency (default 300 ms ± 100 ms) before each TryMove.
     /// </summary>
     public sealed class SessionRunner
     {
@@ -25,6 +27,7 @@ namespace Horse.Sim.Simulation
                 StartEnergy = tracked.Energy
             };
 
+            var reactionRng = new Random(ComputeReactionSeed(seed, bot.Id));
             bot.Reset(seed);
             tracked.Start();
 
@@ -36,7 +39,7 @@ namespace Horse.Sim.Simulation
             {
                 if (!tracked.CanMove)
                 {
-                    tracked.AdvanceToNextWindow(config.TickDeltaTime);
+                    tracked.FinishCurrentWindow();
                     if (!tracked.IsRunning) break;
                 }
 
@@ -88,6 +91,28 @@ namespace Horse.Sim.Simulation
                 }
 
                 JumpDir chosen = bot.ChooseMove(ctx);
+
+                // Simulate human reaction time (e.g. 300 ms ± 100 ms) before sending TryMove
+                int reactionMs = SampleReactionMs(reactionRng, config.ReactionMeanMs, config.ReactionJitterMs);
+                metrics.TotalReactionMs += reactionMs;
+                metrics.ReactionSamples++;
+
+                if (reactionMs > 0)
+                {
+                    int winIdxBefore = currentWin.Index;
+                    tracked.TickMicros(reactionMs * 1000L);
+                    if (!tracked.IsRunning)
+                    {
+                        metrics.ReactionTimeouts++;
+                        break;
+                    }
+                    if (tracked.CurrentWindow.Index != winIdxBefore)
+                    {
+                        // Bot reacted slower than the window deadline -> genuine timeout
+                        metrics.ReactionTimeouts++;
+                        continue;
+                    }
+                }
 
                 Cell fromBefore = tracked.Horse;
                 int prevMovedEvents = tracked.MovedEventCount;
@@ -156,10 +181,10 @@ namespace Horse.Sim.Simulation
                 lastMove = chosen;
                 lastResult = result;
 
-                // Advance to next window via Tick(dt)
+                // Advance cleanly past the jump (JumpDurationMs) to the exact opening of the next window
                 if (tracked.IsRunning)
                 {
-                    tracked.AdvanceToNextWindow(config.TickDeltaTime);
+                    tracked.FinishCurrentWindow();
                 }
             }
 
@@ -184,6 +209,33 @@ namespace Horse.Sim.Simulation
             }
 
             return metrics;
+        }
+
+        private static int SampleReactionMs(Random rng, int meanMs, int jitterMs)
+        {
+            if (meanMs <= 0 && jitterMs <= 0) return 0;
+            int j = Math.Max(0, jitterMs);
+            int delta = j > 0 ? rng.Next(-j, j + 1) : 0;
+            return Math.Max(0, meanMs + delta);
+        }
+
+        private static int ComputeReactionSeed(int seed, string botId)
+        {
+            unchecked
+            {
+                uint hash = 2166136261u;
+                if (botId != null)
+                {
+                    for (int i = 0; i < botId.Length; i++)
+                    {
+                        hash ^= botId[i];
+                        hash *= 16777619u;
+                    }
+                }
+                hash ^= (uint)seed * 2654435761u;
+                hash ^= 0x51A7BEEFu;
+                return (int)hash;
+            }
         }
 
         public BotAggregateReport RunBot(IHorseBot bot, SimulationConfig config)
