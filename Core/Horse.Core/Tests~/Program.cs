@@ -30,7 +30,7 @@ namespace Horse.Core.Tests
             Test("Мимик: ОБМАНУЛ по серии 6/10/14, очки × серия, блеф, кураж на 4-м", FooledOutcome);
             Test("Мимик: публичная уверенность окна без направления", PublicConfidence);
             Test("Пощада: 9–10 из 10 угадано и средняя уверенность ≥ 65%", MercyRule);
-            Test("Расход окна: 4, с 4-го цикла волн 6", LateWindowCost);
+            Test("Расход окна: 4, с 6-го цикла волн 6", LateWindowCost);
             Test("Кураж: окна в интервале не списывают расход", CourageWindows);
             Test("Кураж: длительность 4–5 с", CourageDurationRange);
             Test("Предсказатель: стартовые веса (правша, длинный прыжок)", PredictorPriors);
@@ -265,7 +265,7 @@ namespace Horse.Core.Tests
                 if (!m.WasMimic) return;
                 Eq(MoveOutcome.Read, m.Outcome, "бот всегда прыгает на прогноз");
                 int cost = s.CurrentWindow.WindowCost;
-                Check(cost == (m.CostWaived ? 0 : s.CurrentWindow.Cycle >= 3 ? 6 : 4), "расход окна");
+                Check(cost == (m.CostWaived ? 0 : s.CurrentWindow.Cycle >= 5 ? 6 : 4), "расход окна");
                 if (m.Energy > 0) Eq(-8 - cost, m.EnergyDelta, "ПРОЧИТАН −8 и расход окна");
                 reads++;
             };
@@ -382,9 +382,9 @@ namespace Horse.Core.Tests
             int early = 0, late = 0;
             s.OnWindowStarted += w =>
             {
-                int expected = w.CourageActive ? 0 : w.Cycle >= 3 ? 6 : 4;
+                int expected = w.CourageActive ? 0 : w.Cycle >= 5 ? 6 : 4;
                 Eq(expected, w.WindowCost, "окно #" + w.Index + " цикл " + w.Cycle);
-                if (!w.CourageActive) { if (w.Cycle >= 3) late++; else early++; }
+                if (!w.CourageActive) { if (w.Cycle >= 5) late++; else early++; }
             };
             s.OnMoved += m =>
             {
@@ -392,7 +392,7 @@ namespace Horse.Core.Tests
                     Eq(6 - s.CurrentWindow.WindowCost, m.EnergyDelta, "попадание − расход окна");
             };
             Play(s, FoolBot(12), maxSeconds: 600);
-            Check(early > 0 && late > 0, "дошли до 4-го цикла: ранних окон " + early + ", поздних " + late);
+            Check(early > 0 && late > 0, "дошли до 6-го цикла: ранних окон " + early + ", поздних " + late);
         }
 
         private static void CourageWindows()

@@ -17,9 +17,9 @@ namespace Horse.Core
         /// <summary>Ряды в блоке генератора. Директор волн оперирует блоками.</summary>
         public int BlockRows = 8;
         /// <summary>Длина блока спокойной фазы в рядах (0 — как BlockRows).</summary>
-        public int CalmBlockRows = 6;
+        public int CalmBlockRows = 7;
         /// <summary>Длина блока передышки в рядах (0 — как BlockRows).</summary>
-        public int BreatherBlockRows = 4;
+        public int BreatherBlockRows = 6;
 
         /// <summary>Сколько рядов держать сгенерированными (и отданными в OnRowSpawned) впереди коня. ≥ 3.</summary>
         public int ViewRowsAhead = 14;
@@ -43,8 +43,8 @@ namespace Horse.Core
         public int MissPenalty = 4;
         /// <summary>Расход за каждое окно решения.</summary>
         public int WindowCost = 4;
-        /// <summary>С этого цикла волн (счёт с 0: 3 — четвёртый цикл) расход окна растёт на WindowCostIncrease.</summary>
-        public int WindowCostIncreaseFromCycle = 3;
+        /// <summary>С этого цикла волн (счёт с 0: 5 — шестой цикл) расход окна растёт на WindowCostIncrease.</summary>
+        public int WindowCostIncreaseFromCycle = 5;
         /// <summary>Прибавка к расходу окна с цикла WindowCostIncreaseFromCycle (4 + 2 = 6). 0 — без прибавки.</summary>
         public int WindowCostIncrease = 2;
         /// <summary>Не сходил за окно: штраф (плюс обычный расход окна).</summary>
@@ -163,7 +163,7 @@ namespace Horse.Core
         /// Вес парной статистики (развилки этой пары направлений) относительно глобальной (= 100), %.
         /// 200 — пара может весить вдвое больше глобальной; 100 — поровну.
         /// </summary>
-        public int PairWeightPercent = 100;
+        public int PairWeightPercent = 50;
         /// <summary>
         /// Учить глобальную статистику и на вынужденных ходах (из клетки достижима одна метка). По умолчанию нет:
         /// такой ход задаёт генератор, а не привычка. Ходы с выбором учатся в любой фазе, в т.ч. в спокойной.
