@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Чистое ядро игры: netstandard2.1 (совместимо с Unity 6 и с серверами на .NET 6/8).
+    Никаких ссылок на UnityEngine и NuGet-пакеты.
+    Вывод сборки уводится в .build/ (см. Directory.Build.props), чтобы Unity его не импортировала.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>Horse.Core</RootNamespace>
+    <AssemblyName>Horse.Core</AssemblyName>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Tests~/**" />
+    <Compile Remove=".build/**" />
+  </ItemGroup>
+
+</Project>

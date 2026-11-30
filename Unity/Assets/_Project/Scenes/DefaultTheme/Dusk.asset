@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d4e3b6b82bcd64c3d94a9088dbfbd640, type: 3}
+  m_Name: Dusk
+  m_EditorClassIdentifier: Assembly-CSharp::Horse.Gameplay.ThemeData
+  tileModel: {fileID: 0}
+  horseModel: {fileID: 0}
+  forkModel: {fileID: 0}
+  tileDark: {fileID: 0}
+  tileLight: {fileID: 0}
+  riderMaterial: {fileID: 0}
+  highlightMaterial: {fileID: 0}
+  forkMaterial: {fileID: 0}
+  background: {r: 0.06666667, g: 0.12156863, b: 0.14901961, a: 1}
+  dark: {r: 0.1882353, g: 0.28235295, b: 0.30980393, a: 1}
+  lightTile: {r: 0.23921569, g: 0.3529412, b: 0.36862746, a: 1}
+  ivory: {r: 0.9843137, g: 0.87058824, b: 0.6431373, a: 1}
+  mint: {r: 0.5137255, g: 0.9372549, b: 0.7921569, a: 1}
+  amber: {r: 1, g: 0.69411767, b: 0.27450982, a: 1}
+  danger: {r: 1, g: 0.27058825, b: 0.2901961, a: 1}
+  sunlight: {r: 1, g: 0.9490196, b: 0.84705883, a: 1}
+  intensity: 1.25
+  lightAngles: {x: 51, y: -32, z: 0}
+  jump: {fileID: 8300000, guid: acf7a9e2b707e488d8f92b4b49afd1ae, type: 3}
+  land: {fileID: 8300000, guid: f53367f622507459f8a88e108cf583c7, type: 3}
+  read: {fileID: 8300000, guid: a1ac001bf456d413c8f8f48332befd79, type: 3}
+  fooledSound: {fileID: 8300000, guid: 594bb30257e6a49ffabfc6eb8023b092, type: 3}
+  end: {fileID: 8300000, guid: b1f1e6c9067c346988b52b107b437f02, type: 3}
+  energy: "\u042D\u041D\u0415\u0420\u0413\u0418\u042F"
+  score: "\u0421\u0427\u0401\u0422"
+  summary: "\u0417\u0410\u0411\u0415\u0413 \u041E\u041A\u041E\u041D\u0427\u0415\u041D"
+  restart: "\u041A\u043E\u0441\u043D\u0438\u0442\u0435\u0441\u044C, \u0447\u0442\u043E\u0431\u044B
+    \u043D\u0430\u0447\u0430\u0442\u044C \u0441\u043D\u043E\u0432\u0430"
+  predicted: "\u041F\u0420\u041E\u0427\u0418\u0422\u0410\u041D!"
+  fooled: "\u041E\u0411\u041C\u0410\u041D\u0423\u041B!"

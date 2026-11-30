@@ -1,0 +1,168 @@
+using System;
+
+namespace Horse.Core
+{
+    /// <summary>
+    /// Все настраиваемые числа игры. Только целые (мс, проценты, очки) — так поведение
+    /// побитово совпадает на клиенте и сервере. Не меняйте экземпляр после создания GameSession:
+    /// сессия делает собственную копию через <see cref="Clone"/>.
+    /// </summary>
+    public sealed class GameParams
+    {
+        // ---------------- Лента ----------------
+
+        /// <summary>Ширина ленты (по ТЗ 5). Поддерживается 3..8.</summary>
+        public int Columns = 5;
+
+        /// <summary>Ряды в блоке генератора. Директор волн оперирует блоками.</summary>
+        public int BlockRows = 8;
+
+        /// <summary>Сколько рядов держать сгенерированными (и отданными в OnRowSpawned) впереди коня. ≥ 3.</summary>
+        public int ViewRowsAhead = 14;
+
+        /// <summary>Запас рядов между конём и краем ленты на старте.</summary>
+        public int StartLead = 2;
+
+        /// <summary>Максимальный запас: если конь убежал дальше, лента догоняет.</summary>
+        public int MaxLead = 3;
+
+        /// <summary>На сколько рядов лента сдвигается в конце каждого окна решения.</summary>
+        public int TapeRowsPerWindow = 1;
+
+        // ---------------- Энергия ----------------
+
+        public int MaxEnergy = 100;
+        public int StartEnergy = 60;
+        /// <summary>Попадание на метку.</summary>
+        public int HitGain = 6;
+        /// <summary>Промах (приземление на пустую клетку).</summary>
+        public int MissPenalty = 4;
+        /// <summary>Расход за каждое окно решения.</summary>
+        public int WindowCost = 4;
+        /// <summary>Не сходил за окно: штраф (плюс обычный расход окна).</summary>
+        public int TimeoutPenalty = 4;
+        /// <summary>«ПРОЧИТАН»: прыгнул туда, куда предсказал Мимик.</summary>
+        public int ReadPenalty = 8;
+        /// <summary>«ОБМАНУЛ»: множитель к HitGain.</summary>
+        public int FooledMultiplier = 2;
+
+        // ---------------- Темп (окна решения) ----------------
+
+        /// <summary>Длительность окна в первом цикле волн, мс.</summary>
+        public int BaseWindowMs = 1000;
+        /// <summary>На сколько мс окно короче с каждым циклом волн.</summary>
+        public int WindowStepMsPerCycle = 60;
+        public int MinWindowMs = 550;
+        /// <summary>Добавка к окну в фазе Мимика (время подумать на развилке).</summary>
+        public int MimicExtraMs = 150;
+        /// <summary>Добавка к окну в передышке.</summary>
+        public int BreatherExtraMs = 100;
+
+        // ---------------- Директор волн (в блоках) ----------------
+
+        /// <summary>Длина спокойной фазы в первом цикле (разминка).</summary>
+        public int IntroCalmBlocks = 2;
+        public int CalmBlocksMin = 1;
+        public int CalmBlocksMax = 2;
+        /// <summary>Длина фазы Мимика в первом цикле. 0 — Мимик выключен.</summary>
+        public int MimicBlocksStart = 1;
+        public int MimicBlocksMax = 3;
+        /// <summary>Фаза Мимика удлиняется на блок каждые N циклов.</summary>
+        public int MimicGrowEveryCycles = 2;
+        public int BreatherBlocks = 1;
+
+        // ---------------- Генератор ----------------
+
+        /// <summary>Сколько меток должно быть достижимо С МЕТКИ в спокойной фазе (1 = одна тропа). 0 — без требования.</summary>
+        public int CalmTargetsFromMark = 1;
+        /// <summary>В фазе Мимика: с каждой метки ровно столько достижимых меток (2 = развилка).</summary>
+        public int MimicTargetsFromMark = 2;
+        /// <summary>В передышке: 0 — без требования (только гарантия ≥ 1).</summary>
+        public int BreatherTargetsFromMark = 0;
+
+        public int CalmMarksMin = 1, CalmMarksMax = 2;
+        public int MimicMarksMin = 1, MimicMarksMax = 3;
+        public int BreatherMarksMin = 2, BreatherMarksMax = 3;
+
+        // ---------------- Кураж ----------------
+
+        /// <summary>Сколько «ОБМАНУЛ» подряд включают кураж.</summary>
+        public int CourageStreak = 3;
+        /// <summary>Длительность куража выбирается равномерно из [Min, Max] мс (детерминированно от seed).</summary>
+        public int CourageMinMs = 4000;
+        public int CourageMaxMs = 5000;
+        /// <summary>Промах/таймаут обнуляет серию «ОБМАНУЛ».</summary>
+        public bool CourageStreakResetOnMiss = true;
+
+        // ---------------- Предсказатель ----------------
+
+        /// <summary>Стартовая доля правых ходов (правша), %.</summary>
+        public int PriorRightPercent = 60;
+        /// <summary>Стартовая доля длинных прыжков (+2 ряда), %.</summary>
+        public int PriorLongPercent = 62;
+        /// <summary>Сглаживание (псевдосчёт Дирихле) для уровней n-грамм: [0] — униграмма к стартовым весам, [1..3] — контекст 1..3 хода.</summary>
+        public int[] GlobalSmoothing = { 6, 6, 8, 10 };
+        /// <summary>То же для статистики конкретной пары направлений на развилке. Старшие уровни консервативнее — меньше подгонки под шум.</summary>
+        public int[] PairSmoothing = { 3, 6, 10, 14 };
+        /// <summary>Какой процент накопленной статистики профиля переносится в новый забег (забывание).</summary>
+        public int ProfileCarryOverPercent = 60;
+
+        // ---------------- Очки ----------------
+
+        public int ScorePerRow = 10;
+        public int ScorePerHit = 5;
+        public int ScorePerFooled = 25;
+
+        // ---------------- Стиль для «Досье» ----------------
+
+        public int StyleMinMoves = 12;
+        public int StyleMinMimicForks = 4;
+        /// <summary>Доля стороны/типа прыжка, начиная с которой это «стиль», %.</summary>
+        public int StyleDominancePercent = 62;
+        public int StyleTricksterPercent = 65;
+        public int StyleOpenBookPercent = 65;
+        /// <summary>Если ни одно направление не превышает эту долю — «Хаос», %.</summary>
+        public int StyleChaosMaxSharePercent = 31;
+
+        public static GameParams CreateDefault() => new GameParams();
+
+        public GameParams Clone()
+        {
+            var c = (GameParams)MemberwiseClone();
+            c.GlobalSmoothing = (int[])GlobalSmoothing.Clone();
+            c.PairSmoothing = (int[])PairSmoothing.Clone();
+            return c;
+        }
+
+        /// <summary>Бросает ArgumentException, если параметры несовместимы.</summary>
+        public void Validate()
+        {
+            Require(Columns >= 3 && Columns <= 8, "Columns должен быть 3..8");
+            Require(BlockRows >= 2, "BlockRows ≥ 2");
+            Require(ViewRowsAhead >= 3, "ViewRowsAhead ≥ 3");
+            Require(StartLead >= 0 && MaxLead >= StartLead, "0 ≤ StartLead ≤ MaxLead");
+            Require(TapeRowsPerWindow >= 0, "TapeRowsPerWindow ≥ 0");
+            Require(MaxEnergy > 0 && StartEnergy > 0 && StartEnergy <= MaxEnergy, "0 < StartEnergy ≤ MaxEnergy");
+            Require(HitGain >= 0 && MissPenalty >= 0 && WindowCost >= 0 && TimeoutPenalty >= 0 && ReadPenalty >= 0 && FooledMultiplier >= 0, "энергетические параметры ≥ 0");
+            Require(MinWindowMs >= 50 && BaseWindowMs >= MinWindowMs, "50 ≤ MinWindowMs ≤ BaseWindowMs");
+            Require(WindowStepMsPerCycle >= 0 && MimicExtraMs >= 0 && BreatherExtraMs >= 0, "добавки к окну ≥ 0");
+            Require(IntroCalmBlocks >= 0 && CalmBlocksMin >= 0 && CalmBlocksMax >= CalmBlocksMin, "блоки спокойной фазы");
+            Require(MimicBlocksStart >= 0 && MimicBlocksMax >= MimicBlocksStart && MimicGrowEveryCycles >= 0, "блоки фазы Мимика");
+            Require(BreatherBlocks >= 0, "BreatherBlocks ≥ 0");
+            Require(CalmBlocksMin + MimicBlocksStart + BreatherBlocks >= 1 && IntroCalmBlocks + MimicBlocksStart + BreatherBlocks >= 1, "цикл волн не может быть пустым");
+            Require(CalmTargetsFromMark >= 0 && MimicTargetsFromMark >= 0 && BreatherTargetsFromMark >= 0, "цели генератора ≥ 0");
+            Require(CalmMarksMin >= 0 && CalmMarksMax >= CalmMarksMin && MimicMarksMin >= 0 && MimicMarksMax >= MimicMarksMin && BreatherMarksMin >= 0 && BreatherMarksMax >= BreatherMarksMin, "диапазоны меток в ряду");
+            Require(CourageStreak >= 1 && CourageMinMs >= 0 && CourageMaxMs >= CourageMinMs, "параметры куража");
+            Require(PriorRightPercent > 0 && PriorRightPercent < 100 && PriorLongPercent > 0 && PriorLongPercent < 100, "стартовые веса 1..99%");
+            Require(GlobalSmoothing != null && GlobalSmoothing.Length == 4 && PairSmoothing != null && PairSmoothing.Length == 4, "сглаживание: по 4 уровня");
+            foreach (int k in GlobalSmoothing) Require(k >= 1, "сглаживание ≥ 1");
+            foreach (int k in PairSmoothing) Require(k >= 1, "сглаживание ≥ 1");
+            Require(ProfileCarryOverPercent >= 0 && ProfileCarryOverPercent <= 100, "ProfileCarryOverPercent 0..100");
+        }
+
+        private static void Require(bool ok, string message)
+        {
+            if (!ok) throw new ArgumentException("GameParams: " + message);
+        }
+    }
+}

@@ -1,0 +1,7 @@
+<Project>
+  <!-- bin/obj внутри папки пакета Unity импортировала бы как ассеты (дубли типов). Прячем в .build/. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory).build/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory).build/bin/$(MSBuildProjectName)/</BaseOutputPath>
+  </PropertyGroup>
+</Project>
