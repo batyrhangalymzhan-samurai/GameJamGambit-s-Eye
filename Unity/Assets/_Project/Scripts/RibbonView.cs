@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Horse.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -9,16 +10,21 @@ namespace Horse.Gameplay
     {
         const int RowCount = 24;
         readonly Transform[] rows = new Transform[RowCount];
-        readonly Transform[] hints = new Transform[4], badges = new Transform[4];
+        readonly Transform[,] marks;
+        readonly Transform[] hints = new Transform[JumpDirs.Count], badges = new Transform[JumpDirs.Count];
         readonly Transform actor, belt;
         readonly List<Object> owned = new List<Object>();
         readonly Mesh cube;
         readonly Material baseMaterial, glow;
         readonly int tintId;
         readonly Color glowColor;
+        readonly float centerColumn;
+        int firstVisibleRow;
 
-        public RibbonView(Transform root, ThemeData theme)
+        public RibbonView(Transform root, ThemeData theme, int columns)
         {
+            centerColumn = (columns - 1) * .5f;
+            marks = new Transform[RowCount, columns];
             var sample = GameObject.CreatePrimitive(PrimitiveType.Cube);
             cube = sample.GetComponent<MeshFilter>().sharedMesh;
             baseMaterial = sample.GetComponent<MeshRenderer>().sharedMaterial;
@@ -34,7 +40,7 @@ namespace Horse.Gameplay
             var gold = Surface(theme.forkMaterial, theme.amber);
             var ivory = Surface(theme.riderMaterial, theme.ivory);
             Material[] normal = { dark, light }, reversed = { light, dark };
-            Mesh strip = MakeStrip();
+            Mesh strip = theme.tileModel ? null : MakeStrip(columns);
             for (int i = 0; i < rows.Length; i++)
             {
                 var row = rows[i] = Group(belt, "Strip");
@@ -45,17 +51,23 @@ namespace Horse.Gameplay
                 }
                 else
                 {
-                    for (int c = 0; c < 5; c++)
+                    for (int c = 0; c < columns; c++)
                     {
                         var tile = Object.Instantiate(theme.tileModel, row).transform;
-                        tile.localPosition = new Vector3(c - 2, 0, 0);
+                        tile.localPosition = new Vector3(c - centerColumn, 0, 0);
                         var material = ((i + c) & 1) == 0 ? theme.tileDark : theme.tileLight;
                         ApplyOverride(tile, material);
                     }
                 }
+                for (int c = 0; c < columns; c++)
+                {
+                    var mark = marks[i, c] = Box(row, "Mark", new Vector3(c - centerColumn, .04f, 0),
+                        new Vector3(.19f, .05f, .19f), gold);
+                    mark.localRotation = Quaternion.Euler(0, 45, 0);
+                }
                 row.gameObject.SetActive(false);
             }
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < hints.Length; i++)
             {
                 var hint = hints[i] = Group(belt, "Legal landing");
                 Box(hint, "Inset", Vector3.zero, new Vector3(.81f, .026f, .81f), glow);
@@ -126,17 +138,17 @@ namespace Horse.Gameplay
             return t;
         }
 
-        Mesh MakeStrip()
+        Mesh MakeStrip(int columns)
         {
-            // All five cells share one mesh with two alternating submeshes.
-            var cells = new CombineInstance[5];
+            // All cells share one mesh with two alternating submeshes.
+            var cells = new CombineInstance[columns];
             for (int i = 0; i < cells.Length; i++)
             {
                 cells[i].mesh = cube;
-                cells[i].transform = Matrix4x4.TRS(new Vector3(i - 2, -.086f, 0),
+                cells[i].transform = Matrix4x4.TRS(new Vector3(i - centerColumn, -.086f, 0),
                     Quaternion.identity, new Vector3(.976f,.17f,.976f));
             }
-            var mesh = new Mesh { name = "Five unit cells" };
+            var mesh = new Mesh { name = "Ribbon strip" };
             mesh.CombineMeshes(cells, false);
             var even = new List<int>();
             var odd = new List<int>();
@@ -149,14 +161,41 @@ namespace Horse.Gameplay
             return mesh;
         }
 
-        public void SpawnRow(int index)
+        public void ResetRows()
         {
-            var row = rows[(index % RowCount + RowCount) % RowCount];
-            row.localPosition = new Vector3(0, 0, index);
+            firstVisibleRow = 0;
+            foreach (var row in rows) row.gameObject.SetActive(false);
+        }
+
+        public void SpawnRow(RowData data)
+        {
+            int slot = data.Index % RowCount;
+            var row = rows[slot];
+            row.localPosition = new Vector3(0, 0, data.Index);
+            for (int col = 0; col < marks.GetLength(1); col++)
+                marks[slot, col].gameObject.SetActive(data.HasMark(col));
             row.gameObject.SetActive(true);
         }
 
-        public void ShowMoves(IReadOnlyList<LegalMove> moves)
+        public void SweepBefore(int index)
+        {
+            for (; firstVisibleRow < index; firstVisibleRow++)
+            {
+                var row = rows[firstVisibleRow % RowCount];
+                if (Mathf.RoundToInt(row.localPosition.z) == firstVisibleRow)
+                    row.gameObject.SetActive(false);
+            }
+        }
+
+        public Cell CellAt(Vector3 worldPoint)
+        {
+            Vector3 local = belt.InverseTransformPoint(worldPoint);
+            return new Cell(Mathf.FloorToInt(local.x + centerColumn + .5f), Mathf.FloorToInt(local.z + .5f));
+        }
+
+        public Vector3 LandingPoint(Cell cell) => belt.TransformPoint(cell.Col - centerColumn, .031f, cell.Row);
+
+        public void ShowMoves(IReadOnlyList<LegalMove> moves, bool isFork)
         {
             for (int i = 0; i < hints.Length; i++)
             {
@@ -164,15 +203,15 @@ namespace Horse.Gameplay
                 hints[i].gameObject.SetActive(show);
                 if (!show) continue;
                 var move = moves[i];
-                hints[i].localPosition = new Vector3(move.Target.Column - 2, .018f, move.Target.Row);
-                badges[i].gameObject.SetActive(move.Fork);
+                hints[i].localPosition = new Vector3(move.Target.Col - centerColumn, .018f, move.Target.Row);
+                badges[i].gameObject.SetActive(isFork && move.HasMark);
             }
         }
 
         public void Pose(float column, float row, float height, float squash, float scroll)
         {
             belt.localPosition = new Vector3(0, 0, -scroll);
-            float x = column - 2;
+            float x = column - centerColumn;
             actor.localPosition = new Vector3(x, height, row);
             actor.localScale = new Vector3(1f + squash * .45f, 1f - squash, 1f + squash * .45f);
             if (glow.HasProperty(tintId))

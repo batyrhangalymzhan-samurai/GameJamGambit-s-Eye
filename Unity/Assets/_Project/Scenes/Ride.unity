@@ -149,7 +149,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Horse.Gameplay.HorseGame
   theme: {fileID: 11400000, guid: b85295d5c24bf41049df6dac02f44cda, type: 2}
-  sessionProvider: {fileID: 0}
 --- !u!4 &273889470
 Transform:
   m_ObjectHideFlags: 0

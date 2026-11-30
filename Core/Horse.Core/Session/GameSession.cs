@@ -121,6 +121,7 @@ namespace Horse.Core
 
         public Cell Horse => _horse;
         public int Energy => _energy;
+        public int Score => _horse.Row * _p.ScorePerRow + (_hits - _read) * _p.ScorePerHit + _fooled * _p.ScorePerFooled;
 
         /// <summary>Ряд, который лента уже накрыла: ряды ниже/равные SweepRow - 1 исчезли. Конь жив, пока Horse.Row ≥ SweepRow.</summary>
         public int SweepRow => _sweepRow;
@@ -477,7 +478,7 @@ namespace Horse.Core
                 FinalEnergy = _energy,
                 PeakEnergy = _peakEnergy,
             };
-            s.Score = _horse.Row * _p.ScorePerRow + (_hits - _read) * _p.ScorePerHit + _fooled * _p.ScorePerFooled;
+            s.Score = Score;
             s.Style = PlayStyles.Classify(counts, _read, _fooled, _p);
             return s;
         }

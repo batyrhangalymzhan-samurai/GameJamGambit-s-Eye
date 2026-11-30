@@ -1,3 +1,4 @@
+using Horse.Core;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -154,7 +155,7 @@ namespace Horse.Gameplay
 
         public void Feedback(MoveResult move, Vector2 screen)
         {
-            if (!move.Hit && !move.Predicted && !move.Fooled) return;
+            if (!move.Predicted && !move.Fooled) return;
             red = !move.Fooled;
             result.text = red ? theme.predicted : theme.fooled;
             result.color = red ? theme.danger : theme.amber;

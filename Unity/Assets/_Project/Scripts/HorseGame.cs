@@ -1,3 +1,4 @@
+using Horse.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -9,22 +10,21 @@ namespace Horse.Gameplay
     public sealed class HorseGame : MonoBehaviour
     {
         [SerializeField] ThemeData theme;
-        [Tooltip("Optional component implementing IGameSession. Empty uses the playable stub.")]
-        [SerializeField] MonoBehaviour sessionProvider;
 
-        const float JumpSeconds = .25f, BufferSeconds = .1f, BeltSpeed = .12f;
-        IGameSession session;
+        const float JumpSeconds = .25f, BufferSeconds = .1f;
+        readonly GameParams rules = GameParams.CreateDefault();
+        readonly PlayerProfile profile = new PlayerProfile();
+        GameSession session;
         RibbonView ribbon;
         RideHud hud;
         Camera view;
         AudioSource voice;
         InputAction press;
-        Cell origin;
-        LegalMove flight;
-        MoveResult contact;
-        MoveDirection queued;
+        MoveResult flight;
+        JumpDir queued;
+        int queuedWindow;
         double expires;
-        float scroll, takeoffScroll, elapsed, impact, shake;
+        float scroll, elapsed, impact, shake;
         bool jumping, buffered, pendingEnd, summary, ownsTheme;
         Vector3 cameraHome;
 
@@ -37,15 +37,11 @@ namespace Horse.Gameplay
                 theme = ScriptableObject.CreateInstance<ThemeData>();
                 ownsTheme = true;
             }
-            session = sessionProvider ? (IGameSession)sessionProvider : new StubGameSession();
             BuildCamera();
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
-            ribbon = new RibbonView(transform, theme);
+            ribbon = new RibbonView(transform, theme, rules.Columns);
             hud = new RideHud(transform, theme);
-            session.OnRowSpawned += ribbon.SpawnRow;
-            session.OnMoved += BeginJump;
-            session.OnGameOver += GameOver;
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
             Restart();
@@ -79,7 +75,7 @@ namespace Horse.Gameplay
             RenderSettings.ambientLight = new Color(.65f,.68f,.7f);
         }
 
-        void FitCamera() => view.orthographicSize = Mathf.Max(3.9f, 2.94f / Mathf.Max(.1f, view.aspect));
+        void FitCamera() => view.orthographicSize = Mathf.Max(3.9f, (rules.Columns * .5f + .44f) / Mathf.Max(.1f, view.aspect));
         void OnEnable() => press?.Enable();
         void OnDisable()
         {
@@ -89,74 +85,79 @@ namespace Horse.Gameplay
 
         void Restart()
         {
+            DetachSession();
             jumping = buffered = pendingEnd = summary = false;
             elapsed = impact = shake = 0;
             hud.Reset();
+            ribbon.ResetRows();
+            session = new GameSession(Random.Range(0, int.MaxValue), profile, rules);
+            session.OnRowSpawned += ribbon.SpawnRow;
+            session.OnWindowStarted += ShowMoves;
+            session.OnMoved += BeginJump;
+            session.OnGameOver += GameOver;
             session.Start();
-            origin = session.Position;
-            scroll = origin.Row;
+            scroll = session.TapePosition + rules.StartLead;
             view.transform.position = cameraHome;
-            ribbon.ShowMoves(session.GetLegalMoves());
-            ribbon.Pose(origin.Column, origin.Row, 0, 0, scroll);
-            hud.Status(session.Score, session.Energy);
+            ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, 0, scroll);
+            UpdateStatus();
         }
+
+        void ShowMoves(WindowInfo window) => ribbon.ShowMoves(session.GetLegalMoves(), window.IsFork);
 
         void Tap(InputAction.CallbackContext context)
         {
-            if (!(context.control.device is Pointer pointer)) return;
+            if (context.control.device is not Pointer pointer) return;
             if (summary) { Restart(); return; }
             if (pendingEnd) return;
             var moves = session.GetLegalMoves();
             if (moves.Count == 0) return;
-            Vector2 tap = pointer.position.ReadValue();
-            float min = float.PositiveInfinity;
-            var dir = moves[0].Direction;
+            Ray ray = view.ScreenPointToRay(pointer.position.ReadValue());
+            var board = new Plane(transform.up, transform.position);
+            if (!board.Raycast(ray, out float distance)) return;
+            Cell target = ribbon.CellAt(ray.GetPoint(distance));
             for (int i = 0; i < moves.Count; i++)
             {
-                Cell target = moves[i].Target;
-                Vector2 center = ScreenPoint(target);
-                float distance = (center - tap).sqrMagnitude;
-                if (distance >= min) continue;
-                min = distance;
-                dir = moves[i].Direction;
-            }
-            if (!jumping)
-            {
-                session.TryMove(dir);
+                var move = moves[i];
+                if (move.Target != target) continue;
+                if (jumping)
+                {
+                    queued = move.Dir;
+                    queuedWindow = session.WindowIndex;
+                    expires = context.time + BufferSeconds;
+                    buffered = true;
+                }
+                else
+                {
+                    session.TryMove(move.Dir);
+                }
                 return;
             }
-            queued = dir;
-            expires = context.time + BufferSeconds;
-            buffered = true;
         }
 
-        Vector2 ScreenPoint(Cell cell) => view.WorldToScreenPoint(
-            transform.TransformPoint(new Vector3(cell.Column - 2, .031f, cell.Row - scroll)));
-
-        void BeginJump(LegalMove move, MoveResult result)
+        void BeginJump(MoveResult result)
         {
-            flight = move;
-            contact = result;
+            if (!result.Landed) return;
+            flight = result;
             elapsed = 0;
             impact = 0;
-            takeoffScroll = scroll;
             jumping = true;
-            ribbon.ShowMoves(session.GetLegalMoves());
+            ribbon.ShowMoves(session.GetLegalMoves(), false);
             Sound(theme.jump);
         }
 
-        void GameOver()
+        void GameOver(RunSummary _)
         {
+            profile.RecordRun(session);
             pendingEnd = true;
             buffered = false;
-            ribbon.ShowMoves(session.GetLegalMoves());
+            ribbon.ShowMoves(session.GetLegalMoves(), false);
             if (!jumping) ShowSummary();
         }
 
         void ShowSummary()
         {
             summary = true;
-            hud.End(session.Score);
+            hud.End(session.Summary.Score);
             Sound(theme.end);
         }
 
@@ -169,21 +170,27 @@ namespace Horse.Gameplay
         {
             float dt = Time.deltaTime;
             FitCamera();
-            if (!pendingEnd) session.Tick(dt);
+            if (!pendingEnd)
+            {
+                session.Tick(dt);
+                scroll = Mathf.MoveTowards(scroll, session.TapePosition + rules.StartLead, 8f * dt);
+                ribbon.SweepBefore(session.SweepRow);
+            }
             if (jumping) AnimateJump(dt);
             else
             {
-                if (!summary) scroll += BeltSpeed*dt;
                 impact = Mathf.Max(0, impact - dt);
                 float squash = .21f * Mathf.Sin(Mathf.PI * impact/.09f);
-                ribbon.Pose(origin.Column, origin.Row, 0, squash, scroll);
+                ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, squash, scroll);
             }
             shake = Mathf.Max(0, shake - dt);
             view.transform.position = cameraHome + new Vector3(
                 .085f*Mathf.Sin(shake*110), .045f*Mathf.Sin(shake*154), 0)*(shake/.18f);
-            hud.Status(session.Score, session.Energy);
+            UpdateStatus();
             hud.Animate(Time.unscaledDeltaTime);
         }
+
+        void UpdateStatus() => hud.Status(session.Score, (float)session.Energy / session.MaxEnergy);
 
         void AnimateJump(float dt)
         {
@@ -193,21 +200,18 @@ namespace Horse.Gameplay
             float prep = elapsed < .034f ? .24f*Mathf.Sin(Mathf.PI*elapsed/.034f) : 0;
             float lateral = Mathf.SmoothStep(0,1, Mathf.InverseLerp(.20f,1,t));
             float forward = Mathf.SmoothStep(0,1, Mathf.InverseLerp(0,.83f,t));
-            float column = origin.Column + flight.ColumnDelta*lateral;
-            float row = Mathf.Lerp(origin.Row, flight.Target.Row, forward);
-            scroll = Mathf.Lerp(takeoffScroll, Mathf.Max(takeoffScroll + BeltSpeed*JumpSeconds,
-                flight.Target.Row), Mathf.SmoothStep(0,1,t));
+            float column = Mathf.Lerp(flight.From.Col, flight.To.Col, lateral);
+            float row = Mathf.Lerp(flight.From.Row, flight.To.Row, forward);
             ribbon.Pose(column, row, .83f*arch, prep - .075f*arch, scroll);
             if (elapsed < JumpSeconds) return;
 
             jumping = false;
-            origin = flight.Target;
             impact = .09f;
-            if (contact.Hit || contact.Predicted) shake = .18f;
-            Sound(contact.Fooled ? theme.fooledSound : contact.Hit || contact.Predicted ? theme.read : theme.land);
-            hud.Feedback(contact, ScreenPoint(origin));
+            if (flight.Predicted) shake = .18f;
+            Sound(flight.Fooled ? theme.fooledSound : flight.Predicted ? theme.read : theme.land);
+            hud.Feedback(flight, view.WorldToScreenPoint(ribbon.LandingPoint(flight.To)));
             if (pendingEnd) { ShowSummary(); return; }
-            bool playNext = buffered && InputState.currentTime <= expires;
+            bool playNext = buffered && queuedWindow == session.WindowIndex && InputState.currentTime <= expires;
             buffered = false;
             if (playNext) session.TryMove(queued);
         }
@@ -217,15 +221,19 @@ namespace Horse.Gameplay
             if (paused) buffered = false;
         }
 
+        void DetachSession()
+        {
+            if (session == null) return;
+            session.OnRowSpawned -= ribbon.SpawnRow;
+            session.OnWindowStarted -= ShowMoves;
+            session.OnMoved -= BeginJump;
+            session.OnGameOver -= GameOver;
+        }
+
         void OnDestroy()
         {
             press?.Dispose();
-            if (session != null && ribbon != null)
-            {
-                session.OnRowSpawned -= ribbon.SpawnRow;
-                session.OnMoved -= BeginJump;
-                session.OnGameOver -= GameOver;
-            }
+            DetachSession();
             ribbon?.Dispose();
             if (ownsTheme) Destroy(theme);
         }
