@@ -15,6 +15,7 @@ namespace Horse.Gameplay
         readonly GameParams rules = GameParams.CreateDefault();
         readonly PlayerProfile profile = new PlayerProfile();
         GameSession session;
+        RunStatsStore stats;
         RibbonView ribbon;
         RideHud hud;
         Camera view;
@@ -42,6 +43,7 @@ namespace Horse.Gameplay
             voice.playOnAwake = false;
             ribbon = new RibbonView(transform, theme, rules.Columns);
             hud = new RideHud(transform, theme, rules.CourageStreak);
+            stats = new RunStatsStore(Application.persistentDataPath);
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
             Restart();
@@ -113,11 +115,21 @@ namespace Horse.Gameplay
         void Tap(InputAction.CallbackContext context)
         {
             if (context.control.device is not Pointer pointer) return;
-            if (summary) { Restart(); return; }
+            Vector2 position = pointer.position.ReadValue();
+            if (summary)
+            {
+                if (hud.IsExportTap(position))
+                {
+                    bool exported = stats.TryExport();
+                    hud.ShowExportResult(exported);
+                }
+                else Restart();
+                return;
+            }
             if (pendingEnd) return;
             var moves = session.GetLegalMoves();
             if (moves.Count == 0) return;
-            Ray ray = view.ScreenPointToRay(pointer.position.ReadValue());
+            Ray ray = view.ScreenPointToRay(position);
             var board = new Plane(transform.up, transform.position);
             if (!board.Raycast(ray, out float distance)) return;
             Cell target = ribbon.CellAt(ray.GetPoint(distance));
@@ -153,9 +165,11 @@ namespace Horse.Gameplay
             Sound(theme.jump);
         }
 
-        void GameOver(RunSummary _)
+        void GameOver(RunSummary run)
         {
             profile.RecordRun(session);
+            if (!stats.Record(run, session.InputLog))
+                hud.ShowStatsSaveError();
             pendingEnd = true;
             buffered = false;
             ribbon.ShowMoves(session.GetLegalMoves(), false);

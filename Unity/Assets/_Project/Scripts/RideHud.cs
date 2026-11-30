@@ -9,10 +9,10 @@ namespace Horse.Gameplay
         const float ReferenceWidth = 390, HeaderBottom = 94;
         const float FeedbackSeconds = .66f;
 
-        readonly RectTransform canvasRect, safe, track, fill;
+        readonly RectTransform canvasRect, safe, track, fill, exportButton;
         readonly RectTransform[] sparks = new RectTransform[8];
         readonly Image flash;
-        readonly Text counter, streak, result, total, guessed, bluffs, style;
+        readonly Text counter, streak, result, total, guessed, bluffs, style, exportStatus;
         readonly GameObject card;
         readonly ThemeData theme;
         readonly Font font;
@@ -62,19 +62,25 @@ namespace Horse.Gameplay
             Place(streak.rectTransform, Vector2.zero, new Vector2(14,16), new Vector2(210,19), new Vector2(0,.5f));
 
             card = Panel(safe, "Dossier", new Color(.055f,.115f,.145f,.98f)).gameObject;
-            Place((RectTransform)card.transform, Vector2.one*.5f, Vector2.zero, new Vector2(312,220), Vector2.one*.5f);
+            Place((RectTransform)card.transform, Vector2.one*.5f, Vector2.zero, new Vector2(312,264), Vector2.one*.5f);
             var title = Label(card.transform, theme.summary, 17, theme.mint, TextAnchor.MiddleCenter);
-            Center(title.rectTransform, 85, 25);
+            Center(title.rectTransform, 106, 25);
             total = Label(card.transform, "", 28, theme.ivory, TextAnchor.MiddleCenter);
-            Center(total.rectTransform, 51, 36);
+            Center(total.rectTransform, 72, 36);
             guessed = Metric("УГАДАНО", -70);
             bluffs = Metric("БЛЕФЫ", 70);
             style = Label(card.transform, "", 16, theme.ivory, TextAnchor.MiddleCenter);
-            Center(style.rectTransform, -45, 24);
+            Center(style.rectTransform, -24, 24);
             var divider = Panel(card.transform, "Divider", new Color(.17f,.28f,.31f));
-            Center(divider.rectTransform, -65, 1);
-            var prompt = Label(card.transform, theme.restart, 14, Color.white, TextAnchor.MiddleCenter);
-            Center(prompt.rectTransform, -85, 26);
+            Center(divider.rectTransform, -43, 1);
+            var prompt = Label(card.transform, theme.restart, 13, Color.white, TextAnchor.MiddleCenter);
+            Place(prompt.rectTransform, Vector2.one*.5f, new Vector2(-69,-75), new Vector2(133,42), Vector2.one*.5f);
+            exportButton = Panel(card.transform, "Export", theme.mint).rectTransform;
+            Place(exportButton, Vector2.one*.5f, new Vector2(70,-75), new Vector2(132,42), Vector2.one*.5f);
+            var exportLabel = Label(exportButton, "Экспорт", 15, theme.background, TextAnchor.MiddleCenter);
+            Stretch(exportLabel.rectTransform);
+            exportStatus = Label(card.transform, "", 12, theme.ivory, TextAnchor.MiddleCenter);
+            Center(exportStatus.rectTransform, -111, 22);
             result = Label(safe, "", 28, theme.amber, TextAnchor.MiddleCenter);
             Place(result.rectTransform, new Vector2(.5f,.23f), Vector2.zero, new Vector2(340,44), Vector2.one*.5f);
 
@@ -90,9 +96,9 @@ namespace Horse.Gameplay
         Text Metric(string label, float x)
         {
             var heading = Label(card.transform, label, 12, theme.mint, TextAnchor.MiddleCenter);
-            Place(heading.rectTransform, Vector2.one*.5f, new Vector2(x, 15), new Vector2(132, 20), Vector2.one*.5f);
+            Place(heading.rectTransform, Vector2.one*.5f, new Vector2(x, 36), new Vector2(132, 20), Vector2.one*.5f);
             var value = Label(card.transform, "", 24, Color.white, TextAnchor.MiddleCenter);
-            Place(value.rectTransform, Vector2.one*.5f, new Vector2(x, -12), new Vector2(132, 30), Vector2.one*.5f);
+            Place(value.rectTransform, Vector2.one*.5f, new Vector2(x, 9), new Vector2(132, 30), Vector2.one*.5f);
             return value;
         }
 
@@ -159,6 +165,7 @@ namespace Horse.Gameplay
         public void Reset()
         {
             card.SetActive(false);
+            exportStatus.text = "";
             result.enabled = flash.enabled = false;
             feedbackTime = 0;
             burstTime = 1;
@@ -212,6 +219,25 @@ namespace Horse.Gameplay
             bluffs.text = run.BluffCount.ToString();
             style.text = $"СТИЛЬ  •  {run.StyleTitle}";
             card.SetActive(true);
+        }
+
+        public bool IsExportTap(Vector2 position) =>
+            exportButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(exportButton, position);
+
+        public void ShowStatsSaveError() => exportStatus.text = "Статистику пока не удалось записать";
+
+        public void ShowExportResult(bool exported)
+        {
+            if (!exported)
+            {
+                exportStatus.text = "Не удалось экспортировать статистику";
+                return;
+            }
+#if UNITY_ANDROID && !UNITY_EDITOR
+            exportStatus.text = "";
+#else
+            exportStatus.text = "JSON скопирован";
+#endif
         }
 
         public void Animate(float dt)
