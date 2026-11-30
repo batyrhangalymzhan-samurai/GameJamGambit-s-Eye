@@ -12,6 +12,7 @@ namespace Horse.Gameplay
         [SerializeField] ThemeData theme;
 
         const float BufferSeconds = .1f;
+        const float KnightViewportY = .20f; // Bottom quarter of the screen
         readonly GameParams rules = GameParams.CreateDefault();
         readonly PlayerProfile profile = new PlayerProfile();
         GameSession session;
@@ -20,6 +21,7 @@ namespace Horse.Gameplay
         RideHud hud;
         Camera view;
         AudioSource voice;
+        AudioClip fallbackMimicEnter;
         InputAction press;
         MoveResult flight;
         Vector2 queuedTap;
@@ -27,7 +29,9 @@ namespace Horse.Gameplay
         long firstMoveMs;
         float scroll, jumpProgress, impact, shake;
         bool jumping, buffered, pendingEnd, summary, courageArmed;
-        bool sawClosedMimicFork;
+        bool sawClosedMimicFork, inMimicPhase;
+        int currentMimicConfidence;
+        Color backgroundMimic;
         Vector3 cameraHome;
 
         void Awake()
@@ -36,6 +40,8 @@ namespace Horse.Gameplay
             Screen.orientation = ScreenOrientation.Portrait;
             var defaults = Resources.Load<ThemeData>("Dusk");
             if (!theme) theme = defaults;
+            backgroundMimic = Color.Lerp(theme.background, new Color(.13f, .05f, .11f, 1f), .58f);
+            fallbackMimicEnter = BuildMimicEnterClip();
             BuildCamera();
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
@@ -45,6 +51,27 @@ namespace Horse.Gameplay
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
             Restart();
+        }
+
+        static AudioClip BuildMimicEnterClip()
+        {
+            const int sampleRate = 22050;
+            const float seconds = .26f;
+            int samples = (int)(sampleRate * seconds);
+            var data = new float[samples];
+            float phase = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / samples;
+                float freq = Mathf.Lerp(112f, 68f, t);
+                phase += 2f * Mathf.PI * freq / sampleRate;
+                float env = Mathf.Clamp01(t / .08f) * (1f - t) * (1f - t);
+                float tone = Mathf.Sin(phase) * .72f + Mathf.Sin(phase * .5f) * .28f;
+                data[i] = tone * env * .55f;
+            }
+            var clip = AudioClip.Create("MimicEnter", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         void BuildCamera()
@@ -59,10 +86,8 @@ namespace Horse.Gameplay
             view.orthographic = true;
             view.allowHDR = view.allowMSAA = false;
             view.nearClipPlane = .3f;
-            view.farClipPlane = 43;
+            view.farClipPlane = 48;
             rig.transform.rotation = Quaternion.Euler(60, 0, 0);
-            cameraHome = new Vector3(0, 0, 1.15f) - rig.transform.forward*18;
-            rig.transform.position = cameraHome;
             FitCamera();
             var sun = new GameObject("Key light").AddComponent<Light>();
             sun.transform.SetParent(transform, false);
@@ -72,10 +97,18 @@ namespace Horse.Gameplay
             sun.shadows = LightShadows.None;
             sun.transform.rotation = Quaternion.Euler(theme.lightAngles);
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(.65f,.68f,.7f);
+            RenderSettings.ambientLight = new Color(.65f, .68f, .7f);
         }
 
-        void FitCamera() => view.orthographicSize = Mathf.Max(3.9f, (rules.Columns * .5f + .44f) / Mathf.Max(.1f, view.aspect));
+        void FitCamera()
+        {
+            float size = Mathf.Max(3.9f, (rules.Columns * .5f + .44f) / Mathf.Max(.1f, view.aspect));
+            view.orthographicSize = size;
+            // Place knight (z ~ 0) in the bottom quarter of the viewport (KnightViewportY ~ 0.20)
+            float focusZ = (0.5f - KnightViewportY) * (2f * size) / Mathf.Sin(60f * Mathf.Deg2Rad);
+            cameraHome = new Vector3(0, 0, focusZ) - view.transform.forward * 18f;
+        }
+
         void OnEnable() => press?.Enable();
         void OnDisable()
         {
@@ -87,11 +120,17 @@ namespace Horse.Gameplay
         {
             DetachSession();
             jumping = buffered = pendingEnd = summary = courageArmed = false;
+            inMimicPhase = false;
+            currentMimicConfidence = 0;
             jumpProgress = impact = shake = 0;
             waitingSeconds = 0;
             firstMoveMs = -1;
             hud.Reset();
             ribbon.ResetRows();
+            scroll = 0;
+            FitCamera();
+            view.transform.position = cameraHome;
+            ribbon.Pose(rules.Columns / 2, 0, 0, 0, 0);
             session = new GameSession(Random.Range(0, int.MaxValue), profile, rules);
             session.OnRowSpawned += ribbon.SpawnRow;
             session.OnWindowStarted += ShowMoves;
@@ -99,9 +138,8 @@ namespace Horse.Gameplay
             session.OnGameOver += GameOver;
             session.Start();
             scroll = session.TapePosition + rules.StartLead;
-            view.transform.position = cameraHome;
-            ribbon.PlaceMimicWall(view, hud.MimicWallViewportY);
             ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, 0, scroll);
+            ribbon.UpdateMarkVisibility(session.Horse, snapReveal: true);
             UpdateStatus();
             PlaceTutorial();
         }
@@ -109,15 +147,46 @@ namespace Horse.Gameplay
         void ShowMoves(WindowInfo window)
         {
             courageArmed = false;
+            bool enteringMimic = window.Phase == WavePhase.Mimic;
+            if (enteringMimic && !inMimicPhase)
+            {
+                Sound(theme.mimicEnter ? theme.mimicEnter : fallbackMimicEnter);
+            }
+            inMimicPhase = enteringMimic;
+            ribbon.SetMimicPhase(inMimicPhase);
+
             var moves = session.GetLegalMoves();
             ribbon.ShowMoves(moves, window.IsFork, window.IsOpenPrediction ? window.OpenPrediction : null);
+            ribbon.UpdateMarkVisibility(session.Horse, snapReveal: session.InputLog.Count == 0);
             if (window.IsMimic && !window.IsOpenPrediction && !sawClosedMimicFork)
             {
                 sawClosedMimicFork = true;
                 ribbon.ShowClosedFork(moves, view.transform.rotation);
             }
-            ribbon.ShowMimicConfidence(window.MimicConfidencePercent);
+            currentMimicConfidence = window.MimicConfidencePercent;
+            SyncPhaseBackdrop();
+#if DEVELOPMENT_BUILD
+            LogWindowMoves(window, moves);
+#endif
         }
+
+#if DEVELOPMENT_BUILD
+        void LogWindowMoves(WindowInfo window, System.Collections.Generic.IReadOnlyList<LegalMove> moves)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"RideWin idx={window.Index} phase={window.Phase} fork={window.IsFork} mimic={window.IsMimic} open={window.IsOpenPrediction} openDir={(window.IsOpenPrediction ? window.OpenPrediction.Value.ToString() : "None")} conf={window.MimicConfidencePercent} moves=");
+            for (int i = 0; i < moves.Count; i++)
+            {
+                var m = moves[i];
+                Vector3 sp = view.WorldToScreenPoint(ribbon.LandingPoint(m.Target));
+                int sx = Mathf.RoundToInt(sp.x);
+                int sy = Mathf.RoundToInt(Screen.height - sp.y);
+                if (i > 0) sb.Append(';');
+                sb.Append($"{m.Dir}:{(m.HasMark ? 1 : 0)}:{sx},{sy}");
+            }
+            Debug.Log(sb.ToString());
+        }
+#endif
 
         void Tap(InputAction.CallbackContext context)
         {
@@ -172,7 +241,8 @@ namespace Horse.Gameplay
             jumping = true;
             courageArmed |= result.CourageTriggered;
             ribbon.ShowMoves(session.GetLegalMoves(), false);
-            ribbon.ShowMimicConfidence(0);
+            currentMimicConfidence = 0;
+            SyncPhaseBackdrop();
             Sound(theme.jump);
         }
 
@@ -183,10 +253,13 @@ namespace Horse.Gameplay
                 hud.ShowStatsSaveError();
             pendingEnd = true;
             buffered = false;
+            inMimicPhase = false;
+            currentMimicConfidence = 0;
+            ribbon.SetMimicPhase(false);
             hud.ShowTutorial(false);
             ribbon.HideClosedFork();
             ribbon.ShowMoves(session.GetLegalMoves(), false);
-            ribbon.ShowMimicConfidence(0);
+            SyncPhaseBackdrop();
             if (!jumping) ShowSummary();
         }
 
@@ -195,11 +268,21 @@ namespace Horse.Gameplay
             summary = true;
             hud.End(session.Summary);
             Sound(theme.end);
+#if DEVELOPMENT_BUILD
+            Debug.Log($"RideDossier score={session.Summary.Score} moves={session.Summary.MovesTotal} read={session.Summary.ReadCount} fooled={session.Summary.FooledCount}");
+#endif
         }
 
         void Sound(AudioClip clip)
         {
             if (clip) voice.PlayOneShot(clip);
+        }
+
+        void SyncPhaseBackdrop()
+        {
+            Color bg = Color.Lerp(theme.background, backgroundMimic, ribbon.MimicTintBlend);
+            view.backgroundColor = bg;
+            hud.SetMimicEye(currentMimicConfidence, inMimicPhase, bg);
         }
 
         void Update()
@@ -228,14 +311,14 @@ namespace Horse.Gameplay
             else
             {
                 impact = Mathf.Max(0, impact - dt);
-                float squash = .21f * Mathf.Sin(Mathf.PI * impact/.09f);
+                float squash = .21f * Mathf.Sin(Mathf.PI * impact / .09f);
                 ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, squash, scroll);
             }
             shake = Mathf.Max(0, shake - dt);
             view.transform.position = cameraHome + new Vector3(
-                .085f*Mathf.Sin(shake*110), .045f*Mathf.Sin(shake*154), 0)*(shake/.18f);
-            ribbon.PlaceMimicWall(view, hud.MimicWallViewportY);
-            ribbon.AnimateMimicMarkers(dt);
+                .085f * Mathf.Sin(shake * 110), .045f * Mathf.Sin(shake * 154), 0) * (shake / .18f);
+            ribbon.AnimateVisuals(dt);
+            SyncPhaseBackdrop();
             PlaceTutorial();
             UpdateStatus();
             hud.Animate(Time.unscaledDeltaTime);
@@ -252,7 +335,7 @@ namespace Horse.Gameplay
             float top = 0;
             for (int i = 0; i < moves.Count; i++)
                 top = Mathf.Max(top, view.WorldToViewportPoint(ribbon.LandingPoint(moves[i].Target)).y);
-            hud.PlaceTutorial(Mathf.Min(Mathf.Max(.64f, top + .082f), hud.MimicWallViewportY - .065f));
+            hud.PlaceTutorial(Mathf.Min(Mathf.Max(.58f, top + .16f), hud.BoardTopViewportY - .06f));
         }
 
         void UpdateStatus() => hud.Status(session.Score, (float)session.Energy / session.MaxEnergy,
@@ -262,20 +345,32 @@ namespace Horse.Gameplay
         {
             const float preparation = .136f;
             float t = Mathf.InverseLerp(preparation, 1, jumpProgress);
-            float arch = 4*t*(1-t);
-            float prep = jumpProgress < preparation ? .24f*Mathf.Sin(Mathf.PI*jumpProgress/preparation) : 0;
-            float lateral = Mathf.SmoothStep(0,1, Mathf.InverseLerp(.20f,1,t));
-            float forward = Mathf.SmoothStep(0,1, Mathf.InverseLerp(0,.83f,t));
+            float arch = 4 * t * (1 - t);
+            float prep = jumpProgress < preparation ? .24f * Mathf.Sin(Mathf.PI * jumpProgress / preparation) : 0;
+            float lateral = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.20f, 1, t));
+            float forward = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, .83f, t));
             float column = Mathf.Lerp(flight.From.Col, flight.To.Col, lateral);
             float row = Mathf.Lerp(flight.From.Row, flight.To.Row, forward);
-            ribbon.Pose(column, row, .83f*arch, prep - .075f*arch, scroll);
+            ribbon.Pose(column, row, .83f * arch, prep - .075f * arch, scroll);
             if (jumpProgress < 1) return;
 
             jumping = false;
             impact = .09f;
             if (flight.Predicted) shake = .18f;
+            if (flight.Hit)
+            {
+                Color flashCol = flight.Predicted ? theme.danger
+                    : flight.IsBluff ? theme.bluffGlow
+                    : flight.Fooled ? theme.amber
+                    : theme.mint;
+                ribbon.ConsumeMark(flight.To, flashCol);
+            }
+            ribbon.UpdateMarkVisibility(flight.To, snapReveal: false);
             Sound(flight.IsBluff ? theme.bluffSound : flight.Fooled ? theme.fooledSound : flight.Predicted ? theme.read : theme.land);
             hud.Feedback(flight, view.WorldToScreenPoint(ribbon.LandingPoint(flight.To)));
+#if DEVELOPMENT_BUILD
+            Debug.Log($"RideLand to={flight.To} hit={flight.Hit} pred={flight.Predicted} fooled={flight.Fooled} bluff={flight.IsBluff} energy={flight.Energy} score={session.Score} moves={session.InputLog.Count}");
+#endif
             if (pendingEnd) { ShowSummary(); return; }
             bool playNext = buffered && InputState.currentTime <= expires;
             buffered = false;
@@ -301,6 +396,7 @@ namespace Horse.Gameplay
             press?.Dispose();
             DetachSession();
             ribbon?.Dispose();
+            if (fallbackMimicEnter) Destroy(fallbackMimicEnter);
         }
     }
 }

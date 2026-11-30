@@ -20,7 +20,7 @@ namespace Horse.Gameplay
         public Color sunlight = new Color32(255, 242, 216, 255);
         [Range(0, 3)] public float intensity = 1.25f;
         public Vector3 lightAngles = new Vector3(51, -32, 0);
-        public AudioClip jump, land, read, fooledSound, bluffSound, end;
+        public AudioClip jump, land, read, fooledSound, bluffSound, end, mimicEnter;
         public string energy = "ЭНЕРГИЯ", score = "СЧЁТ", summary = "ДОСЬЕ";
         public string restart = "Коснитесь, чтобы начать снова";
         public string predicted = "ПРОЧИТАН!", fooled = "ОБМАНУЛ!", bluff = "БЛЕФ!";
