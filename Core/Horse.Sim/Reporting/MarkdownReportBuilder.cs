@@ -20,7 +20,7 @@ namespace Horse.Sim.Reporting
             sb.AppendLine();
             sb.AppendLine($"- **Забегов на бота:** {config.RunCount} (seeds `{config.SeedStart}..{config.SeedStart + config.RunCount - 1}`)");
             sb.AppendLine($"- **Лимит ходов на забег:** {config.MaxMovesPerRun} | **Шаг Tick:** `{config.TickDeltaTime.ToString("0.###", Inv)}s` | **Перенос профиля между забегами:** `{(config.CarryProfileAcrossRuns ? $"да ({p.ProfileCarryOverPercent}%)" : "нет (чистый GameSession(seed))")}`");
-            sb.AppendLine($"- **Параметры ядра (v0.3.1):** `MimicBlocksMax={p.MimicBlocksMax}`, `CalmBlockRows={p.CalmBlockRows}`, `BreatherBlockRows={p.BreatherBlockRows}`, `PredictorDecayPermille={p.PredictorDecayPermille}`, `PredictorMoveDecayPermille={p.PredictorMoveDecayPermille}`, `PairWeightPercent={p.PairWeightPercent}%`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, `CourageStreak={p.CourageStreak}`, `FooledGains=[{string.Join(",", p.FooledGains)}]`, блеф `≥{p.BluffConfidencePercent}%` (`+{p.BluffBonusEnergy}E`, `×{p.BluffScoreMultiplier}` очков), пощада `>{p.MercyReadPercent}%` & `avgConf≥{p.MercyMinAvgConfidencePercent}%` за `{p.MercyWindowForks}` развилок, `CalmForkPercent={p.CalmForkPercent}%`, `WindowCostIncrease=+{p.WindowCostIncrease}` с цикла `{p.WindowCostIncreaseFromCycle}`.");
+            sb.AppendLine($"- **Параметры ядра (v0.3.2):** `MimicBlocksMax={p.MimicBlocksMax}`, `CalmBlockRows={p.CalmBlockRows}`, `BreatherBlockRows={p.BreatherBlockRows}`, `PredictorDecayPermille={p.PredictorDecayPermille}`, `PredictorMoveDecayPermille={p.PredictorMoveDecayPermille}`, `PairWeightPercent={p.PairWeightPercent}%`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, `CourageStreak={p.CourageStreak}`, `FooledGains=[{string.Join(",", p.FooledGains)}]`, блеф `≥{p.BluffConfidencePercent}%` (`+{p.BluffBonusEnergy}E`, `×{p.BluffScoreMultiplier}` очков), пощада `>{p.MercyReadPercent}%` & `avgConf≥{p.MercyMinAvgConfidencePercent}%` за `{p.MercyWindowForks}` развилок, `CalmForkPercent={p.CalmForkPercent}%`, `WindowCostIncrease=+{p.WindowCostIncrease}` с цикла `{p.WindowCostIncreaseFromCycle}`.");
             sb.AppendLine("- **Метрика предсказателя:** `% угадываний = Read / (Read + Fooled)` на развилках с Мимиком (`WasMimic`).");
             sb.AppendLine("- **Цель:** `60–70%` у привычных ботов («Привычный правша», «Чередующий»), `~50%` (`45–55%`) у «Случайного».");
             sb.AppendLine();
@@ -247,13 +247,14 @@ namespace Horse.Sim.Reporting
             IReadOnlyList<BotAggregateReport> afterV031,
             SimulationConfig config)
         {
+            GameParams p = GameParams.CreateDefault();
             var sb = new StringBuilder();
-            sb.AppendLine($"## 7. Сравнение «До / После» (`v0.3.0` vs `v0.3.1`): развилок Мимика в минуту ({config.RunCount} забегов, потолок {config.MaxMovesPerRun})");
+            sb.AppendLine($"## 7. Сравнение «До / После» (`v0.3.0` vs `v0.3.2`): развилок Мимика в минуту ({config.RunCount} забегов, потолок {config.MaxMovesPerRun})");
             sb.AppendLine();
-            sb.AppendLine("- **До (`v0.3.0`):** `MimicBlocksMax=3`, `CalmBlockRows=8`, `BreatherBlockRows=8`, `WindowCostIncrease=1` (с цикла 3), `BluffBonusEnergy=6`");
-            sb.AppendLine("- **После (`v0.3.1`):** `MimicBlocksMax=1`, `CalmBlockRows=6`, `BreatherBlockRows=4`, `WindowCostIncrease=2` (с цикла 3), `BluffBonusEnergy=8`");
+            sb.AppendLine("- **До (`v0.3.0`):** `MimicBlocksMax=3`, `CalmBlockRows=8`, `BreatherBlockRows=8`, `PairWeightPercent=100%`, `WindowCostIncrease=1` (с цикла 3), `BluffBonusEnergy=6`");
+            sb.AppendLine($"- **После (`v0.3.2`):** `MimicBlocksMax={p.MimicBlocksMax}`, `CalmBlockRows={p.CalmBlockRows}`, `BreatherBlockRows={p.BreatherBlockRows}`, `PairWeightPercent={p.PairWeightPercent}%`, `WindowCostIncrease={p.WindowCostIncrease}` (с цикла {p.WindowCostIncreaseFromCycle}), `BluffBonusEnergy={p.BluffBonusEnergy}`");
             sb.AppendLine();
-            sb.AppendLine("| Стратегия | До (`v0.3.0`): разв./мин | После (`v0.3.1`): разв./мин | Изменение разв./мин | До: разв./забег (ср. длит.) | После: разв./забег (ср. длит.) | До: доля ходов с Мимиком | После: доля ходов с Мимиком |");
+            sb.AppendLine("| Стратегия | До (`v0.3.0`): разв./мин | После (`v0.3.2`): разв./мин | Изменение разв./мин | До: разв./забег (ср. длит.) | После: разв./забег (ср. длит.) | До: доля ходов с Мимиком | После: доля ходов с Мимиком |");
             sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|");
 
             for (int i = 0; i < afterV031.Count && i < beforeV030.Count; i++)

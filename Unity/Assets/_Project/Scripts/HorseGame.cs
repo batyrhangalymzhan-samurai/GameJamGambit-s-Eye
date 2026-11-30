@@ -11,7 +11,7 @@ namespace Horse.Gameplay
     {
         [SerializeField] ThemeData theme;
 
-        const float JumpSeconds = .25f, BufferSeconds = .1f;
+        const float BufferSeconds = .1f;
         readonly GameParams rules = GameParams.CreateDefault();
         readonly PlayerProfile profile = new PlayerProfile();
         GameSession session;
@@ -22,26 +22,24 @@ namespace Horse.Gameplay
         AudioSource voice;
         InputAction press;
         MoveResult flight;
-        JumpDir queued;
-        int queuedWindow;
-        double expires;
-        float scroll, elapsed, impact, shake;
-        bool jumping, buffered, pendingEnd, summary, ownsTheme, courageArmed;
+        Vector2 queuedTap;
+        double expires, waitingSeconds;
+        long firstMoveMs;
+        float scroll, jumpProgress, impact, shake;
+        bool jumping, buffered, pendingEnd, summary, courageArmed;
+        bool sawClosedMimicFork;
         Vector3 cameraHome;
 
         void Awake()
         {
             Application.targetFrameRate = 60;
             Screen.orientation = ScreenOrientation.Portrait;
-            if (!theme)
-            {
-                theme = ScriptableObject.CreateInstance<ThemeData>();
-                ownsTheme = true;
-            }
+            var defaults = Resources.Load<ThemeData>("Dusk");
+            if (!theme) theme = defaults;
             BuildCamera();
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
-            ribbon = new RibbonView(transform, theme, rules.Columns);
+            ribbon = new RibbonView(transform, theme, defaults, rules.Columns);
             hud = new RideHud(transform, theme, rules.CourageStreak);
             stats = new RunStatsStore(Application.persistentDataPath);
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
@@ -89,7 +87,9 @@ namespace Horse.Gameplay
         {
             DetachSession();
             jumping = buffered = pendingEnd = summary = courageArmed = false;
-            elapsed = impact = shake = 0;
+            jumpProgress = impact = shake = 0;
+            waitingSeconds = 0;
+            firstMoveMs = -1;
             hud.Reset();
             ribbon.ResetRows();
             session = new GameSession(Random.Range(0, int.MaxValue), profile, rules);
@@ -103,12 +103,19 @@ namespace Horse.Gameplay
             ribbon.PlaceMimicWall(view, hud.MimicWallViewportY);
             ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, 0, scroll);
             UpdateStatus();
+            PlaceTutorial();
         }
 
         void ShowMoves(WindowInfo window)
         {
             courageArmed = false;
-            ribbon.ShowMoves(session.GetLegalMoves(), window.IsFork);
+            var moves = session.GetLegalMoves();
+            ribbon.ShowMoves(moves, window.IsFork, window.IsOpenPrediction ? window.OpenPrediction : null);
+            if (window.IsMimic && !window.IsOpenPrediction && !sawClosedMimicFork)
+            {
+                sawClosedMimicFork = true;
+                ribbon.ShowClosedFork(moves, view.transform.rotation);
+            }
             ribbon.ShowMimicConfidence(window.MimicConfidencePercent);
         }
 
@@ -127,6 +134,18 @@ namespace Horse.Gameplay
                 return;
             }
             if (pendingEnd) return;
+            if (jumping)
+            {
+                queuedTap = position;
+                expires = context.time + BufferSeconds;
+                buffered = true;
+                return;
+            }
+            TryMoveAt(position);
+        }
+
+        void TryMoveAt(Vector2 position)
+        {
             var moves = session.GetLegalMoves();
             if (moves.Count == 0) return;
             Ray ray = view.ScreenPointToRay(position);
@@ -137,17 +156,7 @@ namespace Horse.Gameplay
             {
                 var move = moves[i];
                 if (move.Target != target) continue;
-                if (jumping)
-                {
-                    queued = move.Dir;
-                    queuedWindow = session.WindowIndex;
-                    expires = context.time + BufferSeconds;
-                    buffered = true;
-                }
-                else
-                {
-                    session.TryMove(move.Dir);
-                }
+                session.TryMove(move.Dir);
                 return;
             }
         }
@@ -155,8 +164,10 @@ namespace Horse.Gameplay
         void BeginJump(MoveResult result)
         {
             if (!result.Landed) return;
+            if (firstMoveMs < 0) firstMoveMs = (long)(waitingSeconds * 1000);
+            hud.ShowTutorial(session.InputLog.Count < 3);
             flight = result;
-            elapsed = 0;
+            jumpProgress = 0;
             impact = 0;
             jumping = true;
             courageArmed |= result.CourageTriggered;
@@ -168,10 +179,12 @@ namespace Horse.Gameplay
         void GameOver(RunSummary run)
         {
             profile.RecordRun(session);
-            if (!stats.Record(run, session.InputLog))
+            if (!stats.Record(run, firstMoveMs))
                 hud.ShowStatsSaveError();
             pendingEnd = true;
             buffered = false;
+            hud.ShowTutorial(false);
+            ribbon.HideClosedFork();
             ribbon.ShowMoves(session.GetLegalMoves(), false);
             ribbon.ShowMimicConfidence(0);
             if (!jumping) ShowSummary();
@@ -195,11 +208,23 @@ namespace Horse.Gameplay
             FitCamera();
             if (!pendingEnd)
             {
-                session.Tick(dt);
-                scroll = Mathf.MoveTowards(scroll, session.TapePosition + rules.StartLead, 8f * dt);
-                ribbon.SweepBefore(session.SweepRow);
+                if (firstMoveMs < 0)
+                    waitingSeconds += Time.unscaledDeltaTime;
+                else
+                {
+                    session.Tick(dt);
+                    scroll = session.TapePosition + rules.StartLead;
+                    ribbon.SweepBefore(session.SweepRow);
+                }
             }
-            if (jumping) AnimateJump(dt);
+            if (jumping)
+            {
+                float duration = rules.JumpDurationMs / 1000f;
+                jumpProgress = pendingEnd && duration > 0
+                    ? Mathf.Min(1, jumpProgress + dt / duration)
+                    : session.IsJumping ? session.JumpProgress : 1;
+                AnimateJump();
+            }
             else
             {
                 impact = Mathf.Max(0, impact - dt);
@@ -210,25 +235,41 @@ namespace Horse.Gameplay
             view.transform.position = cameraHome + new Vector3(
                 .085f*Mathf.Sin(shake*110), .045f*Mathf.Sin(shake*154), 0)*(shake/.18f);
             ribbon.PlaceMimicWall(view, hud.MimicWallViewportY);
+            ribbon.AnimateMimicMarkers(dt);
+            PlaceTutorial();
             UpdateStatus();
             hud.Animate(Time.unscaledDeltaTime);
+#if DEVELOPMENT_BUILD
+            hud.SampleFps(Time.unscaledDeltaTime, pendingEnd ? "dossier" : firstMoveMs < 0 ? "idle" : "play");
+#endif
+        }
+
+        void PlaceTutorial()
+        {
+            if (pendingEnd || session.InputLog.Count >= 3) return;
+            var moves = session.GetLegalMoves();
+            if (moves.Count == 0) return;
+            float top = 0;
+            for (int i = 0; i < moves.Count; i++)
+                top = Mathf.Max(top, view.WorldToViewportPoint(ribbon.LandingPoint(moves[i].Target)).y);
+            hud.PlaceTutorial(Mathf.Min(Mathf.Max(.64f, top + .082f), hud.MimicWallViewportY - .065f));
         }
 
         void UpdateStatus() => hud.Status(session.Score, (float)session.Energy / session.MaxEnergy,
             session.FooledStreak, !pendingEnd && (courageArmed || session.IsCourageActive));
 
-        void AnimateJump(float dt)
+        void AnimateJump()
         {
-            elapsed += dt;
-            float t = Mathf.Clamp01((elapsed-.034f)/(JumpSeconds-.034f));
+            const float preparation = .136f;
+            float t = Mathf.InverseLerp(preparation, 1, jumpProgress);
             float arch = 4*t*(1-t);
-            float prep = elapsed < .034f ? .24f*Mathf.Sin(Mathf.PI*elapsed/.034f) : 0;
+            float prep = jumpProgress < preparation ? .24f*Mathf.Sin(Mathf.PI*jumpProgress/preparation) : 0;
             float lateral = Mathf.SmoothStep(0,1, Mathf.InverseLerp(.20f,1,t));
             float forward = Mathf.SmoothStep(0,1, Mathf.InverseLerp(0,.83f,t));
             float column = Mathf.Lerp(flight.From.Col, flight.To.Col, lateral);
             float row = Mathf.Lerp(flight.From.Row, flight.To.Row, forward);
             ribbon.Pose(column, row, .83f*arch, prep - .075f*arch, scroll);
-            if (elapsed < JumpSeconds) return;
+            if (jumpProgress < 1) return;
 
             jumping = false;
             impact = .09f;
@@ -236,9 +277,9 @@ namespace Horse.Gameplay
             Sound(flight.IsBluff ? theme.bluffSound : flight.Fooled ? theme.fooledSound : flight.Predicted ? theme.read : theme.land);
             hud.Feedback(flight, view.WorldToScreenPoint(ribbon.LandingPoint(flight.To)));
             if (pendingEnd) { ShowSummary(); return; }
-            bool playNext = buffered && queuedWindow == session.WindowIndex && InputState.currentTime <= expires;
+            bool playNext = buffered && InputState.currentTime <= expires;
             buffered = false;
-            if (playNext) session.TryMove(queued);
+            if (playNext) TryMoveAt(queuedTap);
         }
 
         void OnApplicationPause(bool paused)
@@ -260,7 +301,6 @@ namespace Horse.Gameplay
             press?.Dispose();
             DetachSession();
             ribbon?.Dispose();
-            if (ownsTheme) Destroy(theme);
         }
     }
 }

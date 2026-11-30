@@ -9,13 +9,19 @@ namespace Horse.Gameplay
         const float ReferenceWidth = 390, HeaderBottom = 94;
         const float FeedbackSeconds = .66f;
 
-        readonly RectTransform canvasRect, safe, track, fill, exportButton;
+        readonly RectTransform canvasRect, safe, track, fill, exportButton, tutorial;
         readonly RectTransform[] sparks = new RectTransform[8];
         readonly Image flash;
         readonly Text counter, streak, result, total, guessed, bluffs, style, exportStatus;
         readonly GameObject card;
         readonly ThemeData theme;
         readonly Font font;
+#if DEVELOPMENT_BUILD
+        readonly Text fpsLabel;
+        float fpsSeconds;
+        int fpsFrames;
+        string fpsPhase;
+#endif
         Rect cachedSafe;
         Vector2Int screenSize;
         Vector2 burstOrigin;
@@ -61,6 +67,12 @@ namespace Horse.Gameplay
             streak = Label(header, "", 12, theme.ivory, TextAnchor.MiddleLeft);
             Place(streak.rectTransform, Vector2.zero, new Vector2(14,16), new Vector2(210,19), new Vector2(0,.5f));
 
+            tutorial = Panel(canvasRect, "First moves", new Color(.035f, .09f, .13f, .98f)).rectTransform;
+            Place(tutorial, new Vector2(.5f, .64f), Vector2.zero, new Vector2(362, 51), Vector2.one * .5f);
+            var tutorialLabel = Label(tutorial, "Нажми на светящуюся клетку", 21, Color.white, TextAnchor.MiddleCenter);
+            tutorialLabel.fontStyle = FontStyle.Bold;
+            Stretch(tutorialLabel.rectTransform);
+
             card = Panel(safe, "Dossier", new Color(.055f,.115f,.145f,.98f)).gameObject;
             Place((RectTransform)card.transform, Vector2.one*.5f, Vector2.zero, new Vector2(312,264), Vector2.one*.5f);
             var title = Label(card.transform, theme.summary, 17, theme.mint, TextAnchor.MiddleCenter);
@@ -90,8 +102,36 @@ namespace Horse.Gameplay
                 Place(spark, Vector2.one*.5f, Vector2.zero, new Vector2(5,9), Vector2.one*.5f);
                 spark.localRotation = Quaternion.Euler(0,0,35 + 12*i);
             }
+#if DEVELOPMENT_BUILD
+            var meter = Panel(safe, "FPS counter", new Color(.035f, .09f, .13f, .95f)).rectTransform;
+            Place(meter, new Vector2(1, 0), new Vector2(-12, 12), new Vector2(94, 31), new Vector2(1, 0));
+            fpsLabel = Label(meter, "FPS", 17, Color.white, TextAnchor.MiddleCenter);
+            Stretch(fpsLabel.rectTransform);
+#endif
             Reset();
         }
+
+#if DEVELOPMENT_BUILD
+        public void SampleFps(float dt, string phase)
+        {
+            if (phase != fpsPhase)
+            {
+                fpsPhase = phase;
+                fpsSeconds = 0;
+                fpsFrames = 0;
+            }
+            fpsSeconds += dt;
+            fpsFrames++;
+            if (fpsSeconds < 1) return;
+
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            string fps = (fpsFrames / fpsSeconds).ToString("0.0", culture);
+            fpsLabel.text = $"FPS {fps}";
+            Debug.Log($"RideFPS phase={phase} frames={fpsFrames} seconds={fpsSeconds.ToString("0.000", culture)} fps={fps}");
+            fpsSeconds = 0;
+            fpsFrames = 0;
+        }
+#endif
 
         Text Metric(string label, float x)
         {
@@ -165,12 +205,18 @@ namespace Horse.Gameplay
         public void Reset()
         {
             card.SetActive(false);
+            ShowTutorial(true);
             exportStatus.text = "";
             result.enabled = flash.enabled = false;
             feedbackTime = 0;
             burstTime = 1;
             foreach (var spark in sparks) spark.gameObject.SetActive(false);
         }
+
+        public void ShowTutorial(bool visible) => tutorial.gameObject.SetActive(visible);
+
+        public void PlaceTutorial(float viewportY) =>
+            tutorial.anchorMin = tutorial.anchorMax = new Vector2(.5f, viewportY);
 
         public void Status(int score, float energy, int fooledStreak, bool courage)
         {

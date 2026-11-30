@@ -41,18 +41,24 @@ namespace Horse.Core
         /// <summary>Куда прыгнул игрок (null — не прыгал).</summary>
         public JumpDir? Chosen { get; private set; }
 
-        /// <summary>Прогноз Мимика. null, пока окно не разрешено — чтобы UI не мог подсмотреть.</summary>
-        public JumpDir? Prediction => IsResolved ? _prediction : (JumpDir?)null;
+        /// <summary>
+        /// Обучающая развилка: прогноз открыт игроку до хода (первые развилки нового профиля).
+        /// </summary>
+        public bool IsOpen { get; }
 
-        /// <summary>Уверенность Мимика 50..100%. -1, пока окно не разрешено.</summary>
-        public int ConfidencePercent => IsResolved ? _confidence : -1;
+        /// <summary>Прогноз Мимика. null, пока окно не разрешено — чтобы UI не мог подсмотреть (кроме открытых развилок).</summary>
+        public JumpDir? Prediction => IsResolved || IsOpen ? _prediction : (JumpDir?)null;
+
+        /// <summary>Уверенность Мимика 50..100%. -1, пока окно не разрешено (кроме открытых развилок).</summary>
+        public int ConfidencePercent => IsResolved || IsOpen ? _confidence : -1;
 
         /// <summary>Прогноз без проверки раскрытия — для логики сессии и серверных проверок.</summary>
         internal JumpDir SealedPrediction => _prediction;
         internal int SealedConfidence => _confidence;
 
-        internal MimicJournalEntry(int windowIndex, long committedAt, Cell from, JumpDir a, JumpDir b, JumpDir prediction, int confidence)
+        internal MimicJournalEntry(int windowIndex, long committedAt, Cell from, JumpDir a, JumpDir b, JumpDir prediction, int confidence, bool isOpen = false)
         {
+            IsOpen = isOpen;
             WindowIndex = windowIndex;
             CommittedAtMicros = committedAt;
             From = from;
@@ -73,7 +79,7 @@ namespace Horse.Core
 
         public override string ToString()
         {
-            string pred = IsResolved ? _prediction.ToString() : "?";
+            string pred = IsResolved || IsOpen ? _prediction.ToString() : "?";
             return "#" + WindowIndex + " " + From + " " + CandidateA + "|" + CandidateB + " -> predicted " + pred + ", " + Verdict;
         }
     }
@@ -87,9 +93,9 @@ namespace Horse.Core
         public MimicJournalEntry this[int index] => _entries[index];
         public MimicJournalEntry Last => _entries.Count > 0 ? _entries[_entries.Count - 1] : null;
 
-        internal MimicJournalEntry Commit(int windowIndex, long at, Cell from, JumpDir a, JumpDir b, JumpDir prediction, int confidence)
+        internal MimicJournalEntry Commit(int windowIndex, long at, Cell from, JumpDir a, JumpDir b, JumpDir prediction, int confidence, bool isOpen = false)
         {
-            var e = new MimicJournalEntry(windowIndex, at, from, a, b, prediction, confidence);
+            var e = new MimicJournalEntry(windowIndex, at, from, a, b, prediction, confidence, isOpen);
             _entries.Add(e);
             return e;
         }

@@ -154,11 +154,16 @@ namespace Horse.Core
         public readonly int MimicConfidencePercent;
         /// <summary>Сколько энергии спишет это окно как расход (0 под куражом; с позднего цикла больше).</summary>
         public readonly int WindowCost;
+        /// <summary>Обучающий Мимик: прогноз этого окна открыт игроку до хода (см. OpenPrediction).</summary>
+        public bool IsOpenPrediction => OpenPrediction.HasValue;
+        /// <summary>Направление прогноза, если он открыт (обучающие развилки нового профиля); иначе null.</summary>
+        public readonly JumpDir? OpenPrediction;
 
         internal WindowInfo(int index, long openMicros, long deadlineMicros, WavePhase phase, int cycle, Cell from,
             int markTargets, bool isFork, bool isMimic, JumpDir forkA, JumpDir forkB, bool courageActive, bool mercyActive,
-            int mimicConfidencePercent, int windowCost)
+            int mimicConfidencePercent, int windowCost, JumpDir? openPrediction = null)
         {
+            OpenPrediction = openPrediction;
             Index = index;
             OpenMicros = openMicros;
             DeadlineMicros = deadlineMicros;
@@ -176,6 +181,7 @@ namespace Horse.Core
             WindowCost = windowCost;
         }
 
+        /// <summary>Максимум на решение, с (ход раньше сразу закрывает окно).</summary>
         public float DurationSeconds => (DeadlineMicros - OpenMicros) / 1_000_000f;
 
         public override string ToString()

@@ -25,6 +25,9 @@ namespace Horse.Core.Tests
             Test("Директор волн: спокойно → Мимик → передышка, длины блоков, окна короче", WaveDirectorCycle);
             Test("Ходы: только вперёд буквой Г, край ленты, один ход за окно", LegalMoves);
             Test("Энергия: попадание, промах, таймаут, ограничение 0..100", EnergyRules);
+            Test("Темп: ход закрывает окно, следующее — после прыжка; таймаут — сразу", EarlyMoveTiming);
+            Test("Темп: дистанция не зависит от скорости реакции", TempoNeutralEnergy);
+            Test("Обучающий Мимик: 2 открытых прогноза, 6 мягких «ПРОЧИТАН»", TutorialMimic);
             Test("Мимик: прогноз записан в начале окна и не меняется", MimicCommitBeforeInput);
             Test("Мимик: ПРОЧИТАН = −8 − расход окна", ReadOutcome);
             Test("Мимик: ОБМАНУЛ по серии 6/10/14, очки × серия, блеф, кураж на 4-м", FooledOutcome);
@@ -417,7 +420,7 @@ namespace Horse.Core.Tests
             {
                 Eq(windowFlag, m.CostWaived, "расход списан/не списан по флагу окна");
                 if (!m.CourageTriggered) return;
-                long st = s.CurrentWindow.DeadlineMicros;
+                long st = s.ClockMicros + p.JumpDurationMs * 1000L;   // кураж — со следующего окна, после приземления
                 if (start <= st && st < end) end = Math.Max(end, st + 4_500_000);
                 else { start = st; end = st + 4_500_000; }
             };
@@ -602,7 +605,134 @@ namespace Horse.Core.Tests
                     RunSummary replay = GameSession.Replay(seed, s.InputLog, s.ClockMicros);
                     Eq(s.Summary.ToJson(false), replay.ToJson(false), "seed " + seed);
                 }
+                // разная реакция на каждом ходу (время хода меняет, когда откроются следующие окна) + профиль
+                var rng = new Pcg32((ulong)seed, 3);
+                var profile = new PlayerProfile();
+                var v = new GameSession(seed, profile);
+                Bot mark = MarkBot(seed);
+                v.Start();
+                long wait = 0;
+                int lastWindow = -1;
+                while (v.IsRunning && v.ClockSeconds < 120)
+                {
+                    if (v.WindowIndex != lastWindow) { lastWindow = v.WindowIndex; wait = (100 + rng.NextInt(800)) * 1000L; }
+                    if (v.CanMove && v.ClockMicros - v.CurrentWindow.OpenMicros >= wait) v.TryMove(mark(v).Value);
+                    v.TickMicros(7_919);
+                }
+                if (v.IsRunning) v.Quit();
+                Check(v.Summary.Timeouts > 0, "были и таймауты");
+                RunSummary r2 = GameSession.Replay(seed, v.InputLog, v.ClockMicros, new PlayerProfile());
+                Eq(v.Summary.ToJson(false), r2.ToJson(false), "повтор с переменной реакцией, seed " + seed);
             }
+        }
+
+        private static void EarlyMoveTiming()
+        {
+            var p = GameParams.CreateDefault();
+            var s = new GameSession(14);
+            long expectedOpen = 0;
+            int windows = 0, afterJump = 0, afterTimeout = 0;
+            float lastTape = float.MinValue;
+            s.OnWindowStarted += w =>
+            {
+                Eq(expectedOpen, w.OpenMicros, "окно #" + w.Index + " открылось вовремя");
+                if (w.Index == 0) Eq(800_000L, w.DeadlineMicros - w.OpenMicros, "стартовый максимум на решение 800 мс");
+                windows++;
+            };
+            s.OnMoved += m =>
+            {
+                if (m.Landed) { expectedOpen = s.ClockMicros + p.JumpDurationMs * 1000L; afterJump++; Check(s.IsJumping && !s.CanMove, "после хода — прыжок"); }
+                else { expectedOpen = s.CurrentWindow.DeadlineMicros; afterTimeout++; }
+            };
+            var rng = new Pcg32(14, 1);
+            Bot mark = MarkBot(14);
+            s.Start();
+            int skipWindow = -1;
+            while (s.IsRunning && s.ClockSeconds < 60)
+            {
+                if (s.CanMove && s.WindowIndex != skipWindow && s.ClockMicros - s.CurrentWindow.OpenMicros >= 120_000)
+                {
+                    if (rng.NextInt(12) == 0) skipWindow = s.WindowIndex;   // иногда ждём таймаута
+                    else s.TryMove(mark(s).Value);
+                }
+                float tape = s.TapePosition;
+                Check(tape >= lastTape - 1e-4f, "лента не едет назад: " + lastTape + " → " + tape);
+                Check(tape - lastTape < 0.6f || lastTape == float.MinValue, "лента без скачков: " + lastTape + " → " + tape);
+                lastTape = tape;
+                s.TickMicros(16_667);
+            }
+            Info("окон " + windows + ": после прыжка " + afterJump + ", после таймаута " + afterTimeout);
+            Check(afterJump > 20 && afterTimeout > 2, "оба случая проверены");
+        }
+
+        private static void TempoNeutralEnergy()
+        {
+            // Расход привязан к шагу ленты (одно окно = один ряд ленты), а не ко времени: быстрый игрок
+            // проходит столько же рядов, просто быстрее.
+            var fast = new List<int>();
+            var slow = new List<int>();
+            for (int seed = 1; seed <= 40; seed++)
+            {
+                var a = new GameSession(seed); Play(a, MarkBot(seed, 50), reactionMs: 150); fast.Add(a.Summary.Distance);
+                var b = new GameSession(seed); Play(b, MarkBot(seed, 50), reactionMs: 450); slow.Add(b.Summary.Distance);
+            }
+            fast.Sort(); slow.Sort();
+            int mf = fast[20], ms = slow[20];
+            Info("медиана рядов: реакция 150 мс — " + mf + ", 450 мс — " + ms);
+            Check(Math.Abs(mf - ms) * 100 <= 5 * Math.Max(mf, ms), "дистанция не должна зависеть от темпа больше чем на 5%");
+        }
+
+        private static void TutorialMimic()
+        {
+            int openSeen = 0, sealedSeen = 0, softReads = 0, hardReads = 0;
+            var s = new GameSession(21, new PlayerProfile());
+            s.OnWindowStarted += w =>
+            {
+                if (!w.IsMimic) { Check(!w.IsOpenPrediction, "без Мимика прогноз не открыт"); return; }
+                int n = s.Journal.Count;   // номер развилки в забеге (1..)
+                MimicJournalEntry e = s.Journal.Last;
+                if (n <= 2)
+                {
+                    Check(w.IsOpenPrediction && w.OpenPrediction == e.SealedPrediction, "развилка " + n + ": прогноз открыт до хода");
+                    Check(e.IsOpen && e.Prediction == e.SealedPrediction && s.OpenPrediction == e.SealedPrediction, "журнал и сессия отдают открытый прогноз");
+                    openSeen++;
+                }
+                else
+                {
+                    Check(!w.IsOpenPrediction && s.OpenPrediction == null && e.Prediction == null, "развилка " + n + ": запечатан");
+                    sealedSeen++;
+                }
+            };
+            s.OnMoved += m =>
+            {
+                if (m.Outcome != MoveOutcome.Read || m.Energy == 0) return;
+                int n = s.Journal.Count;
+                int cost = s.CurrentWindow.WindowCost;
+                if (n <= 6) { Eq(-4 - cost, m.EnergyDelta, "развилка " + n + ": мягкий «ПРОЧИТАН»"); softReads++; }
+                else { Eq(-8 - cost, m.EnergyDelta, "развилка " + n + ": обычный «ПРОЧИТАН»"); hardReads++; }
+                Check(!m.IsBluff, "на «ПРОЧИТАН» блефа нет");
+            };
+            Play(s, ReadBot(4), maxSeconds: 300);
+            Check(openSeen == 2 && sealedSeen >= 1 && softReads >= 5 && hardReads >= 1, "открытых " + openSeen + ", запечатанных " + sealedSeen + ", мягких " + softReads + ", обычных " + hardReads);
+
+            // открытый прогноз: обойти его — «ОБМАНУЛ», но без бонуса блефа
+            var f = new GameSession(21, new PlayerProfile());
+            f.OnMoved += m => { if (m.WasMimic && f.Journal.Last.IsOpen) { Eq(MoveOutcome.Fooled, m.Outcome, "обошёл открытый прогноз"); Check(!m.IsBluff, "открытый прогноз — не блеф"); } };
+            Play(f, FoolBot(4), maxSeconds: 60);
+
+            // обучение считается по жизни профиля: у профиля с 1 развилкой открыт ещё 1 прогноз; с 6+ — ничего
+            Eq(1, CountOpen(new PlayerProfile { MimicForks = 1 }), "профиль с 1 развилкой — ещё 1 открытая");
+            Eq(0, CountOpen(new PlayerProfile { MimicForks = 6 }), "опытный профиль — без обучения");
+            Eq(0, CountOpen(null), "без профиля (сервер/боты) — без обучения");
+        }
+
+        private static int CountOpen(PlayerProfile profile)
+        {
+            var s = new GameSession(21, profile);
+            int open = 0;
+            s.OnWindowStarted += w => { if (w.IsOpenPrediction) open++; };
+            Play(s, MarkBot(4), maxSeconds: 120);
+            return open;
         }
 
         private static void ProfileRoundTrip()

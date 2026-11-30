@@ -8,6 +8,7 @@ namespace Horse.Gameplay
         [Header("Optional prefabs: unit tile and ground-pivot rider")]
         public GameObject tileModel, horseModel, forkModel;
         public Material tileDark, tileLight, riderMaterial, highlightMaterial, forkMaterial;
+        public Material inkMaterial, runeMaterial;
         public Color background = new Color32(17, 31, 38, 255);
         public Color dark = new Color32(48, 72, 79, 255);
         public Color lightTile = new Color32(61, 90, 94, 255);

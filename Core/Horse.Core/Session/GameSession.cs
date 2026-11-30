@@ -14,7 +14,9 @@ namespace Horse.Core
     /// Один забег. Детерминирован: результат — чистая функция от (seed, GameParams, профиль
     /// на момент создания, последовательность Tick/TryMove). Не потокобезопасен.
     ///
-    /// Время делится на окна решения фиксированной длины (задаёт директор волн). В начале окна
+    /// Время делится на окна решения. Длина окна (задаёт директор волн) — это МАКСИМУМ на решение:
+    /// ход сразу закрывает окно, конь прыгает JumpDurationMs, после приземления открывается следующее
+    /// окно. Не сходил до дедлайна — таймаут, следующее окно открывается сразу. В начале окна
     /// вычисляются легальные ходы; если это развилка (ровно 2 метки) в фазе Мимика и Мимик не
     /// отступил по правилу пощады — предсказатель записывает прогноз в журнал. В течение окна
     /// принимается один ход; в конце окна лента сдвигается. Не сходил — таймаут: штраф, конь стоит,
@@ -65,6 +67,11 @@ namespace Horse.Core
         private long _windowOpenAt;
         private long _windowDeadline;
         private bool _windowMoved;
+        private bool _jumped;          // окно закрыто ходом (а не таймаутом); конь в прыжке до _nextOpenAt
+        private long _moveAt;
+        private long _nextOpenAt;
+        private bool _softRead;
+        private readonly long _tutorialBase;   // сколько развилок Мимика у профиля было до забега; −1 — без обучения
         private bool _costWaived;
         private int _windowCost;
         private bool _isFork;
@@ -106,6 +113,7 @@ namespace Horse.Core
             _predictor = new MimicPredictor(_p);
             if (profile != null) _predictor.ImportCounts(profile.PredictorGlobal, profile.PredictorPair, _p.ProfileCarryOverPercent);
             _courageRng = SeedMix.Create(seed, RngStream.Courage, 0);
+            _tutorialBase = profile != null ? Math.Max(0L, profile.MimicForks) : -1L;
             _state = SessionState.NotStarted;
             _horse = new Cell(_p.Columns / 2, 0);
             _energy = _p.StartEnergy;
@@ -136,25 +144,54 @@ namespace Horse.Core
         public int SweepRow => _sweepRow;
         /// <summary>Запас рядов до края ленты (0 — следующий таймаут смертелен).</summary>
         public int Lead => _horse.Row - _sweepRow;
-        /// <summary>Плавная позиция ленты для рендера: SweepRow + доля текущего окна.</summary>
-        public float TapePosition => _sweepRow + (_state == SessionState.Running ? WindowProgress : 0f);
+        /// <summary>
+        /// Плавная позиция ленты для рендера. Пока игрок думает, лента едет по доле окна; после хода — плавно
+        /// доезжает к приземлению до SweepRow следующего окна (включая догон, если конь убежал дальше MaxLead).
+        /// </summary>
+        public float TapePosition
+        {
+            get
+            {
+                if (_state != SessionState.Running) return _sweepRow;
+                if (!_jumped) return _sweepRow + WindowProgress;
+                // во время прыжка лента плавно едет туда, где окажется при приземлении (с учётом догона MaxLead)
+                float from = _sweepRow + WindowProgress;
+                int target = Math.Max(_sweepRow + _p.TapeRowsPerWindow, _horse.Row - _p.MaxLead);
+                return from + (target - from) * JumpProgress;
+            }
+        }
 
         public int WindowIndex => _windowIndex;
         public WindowInfo CurrentWindow => _window;
-        /// <summary>В текущем окне ещё можно сходить.</summary>
+        /// <summary>В текущем окне ещё можно сходить (окно открыто и конь не в прыжке).</summary>
         public bool CanMove => _state == SessionState.Running && !_windowMoved;
-        /// <summary>0..1 — сколько прошло от текущего окна.</summary>
+        /// <summary>Конь в прыжке: ход сделан, следующее окно откроется при приземлении.</summary>
+        public bool IsJumping => _state == SessionState.Running && _jumped;
+        /// <summary>0..1 — сколько из максимума на решение уже прошло (после хода замирает на моменте хода).</summary>
         public float WindowProgress
         {
             get
             {
                 long len = _windowDeadline - _windowOpenAt;
                 if (len <= 0) return 0f;
-                long t = _clock - _windowOpenAt;
+                long t = (_jumped ? _moveAt : _clock) - _windowOpenAt;
                 return t <= 0 ? 0f : (t >= len ? 1f : (float)t / len);
             }
         }
-        public float WindowTimeLeftSeconds => Math.Max(0L, _windowDeadline - _clock) / 1_000_000f;
+        /// <summary>0..1 — сколько прошло от прыжка (0, если конь не прыгает).</summary>
+        public float JumpProgress
+        {
+            get
+            {
+                if (!_jumped) return 0f;
+                long len = _nextOpenAt - _moveAt;
+                if (len <= 0) return 1f;
+                long t = _clock - _moveAt;
+                return t <= 0 ? 0f : (t >= len ? 1f : (float)t / len);
+            }
+        }
+        /// <summary>Сколько осталось на решение (0 после хода).</summary>
+        public float WindowTimeLeftSeconds => _windowMoved ? 0f : Math.Max(0L, _windowDeadline - _clock) / 1_000_000f;
 
         public bool IsCourageActive => _courageShown;
         /// <summary>Текущая серия «ОБМАНУЛ» подряд (от неё зависит награда за следующий «ОБМАНУЛ»).</summary>
@@ -165,6 +202,12 @@ namespace Horse.Core
         /// Направление прогноза скрыто до конца окна; это только «насколько он уверен».
         /// </summary>
         public int MimicConfidencePercent => _window.MimicConfidencePercent;
+
+        /// <summary>
+        /// Обучающий Мимик: в этом окне прогноз ОТКРЫТ — направление доступно интерфейсу до хода
+        /// (первые TutorialOpenForks развилок нового профиля). Иначе null: прогноз запечатан до конца окна.
+        /// </summary>
+        public JumpDir? OpenPrediction => _window.OpenPrediction;
 
         /// <summary>Пощада: Мимик отступил и не делает прогнозов, пока конь не дойдёт до конца фазы Мимика.</summary>
         public bool IsMercyActive => _state == SessionState.Running && _director.IsMercyActive(_horse.Row);
@@ -217,9 +260,12 @@ namespace Horse.Core
             try
             {
                 long target = _clock + micros;
-                while (_state == SessionState.Running && _windowDeadline <= target)
+                while (_state == SessionState.Running)
                 {
-                    _clock = _windowDeadline;
+                    // ход закрыл окно → следующее при приземлении; иначе — по дедлайну (таймаут)
+                    long next = _jumped ? _nextOpenAt : _windowDeadline;
+                    if (next > target) break;
+                    _clock = next;
                     CloseWindow();
                     if (_state == SessionState.Running) OpenWindow(_clock);
                 }
@@ -249,6 +295,9 @@ namespace Horse.Core
             bool hit = move.HasMark;
             _horse = to;
             _windowMoved = true;
+            _jumped = true;
+            _moveAt = _clock;
+            _nextOpenAt = _clock + _p.JumpDurationMs * 1000L;
 
             MoveOutcome outcome;
             MimicVerdict verdict = MimicVerdict.Pending;
@@ -264,12 +313,14 @@ namespace Horse.Core
             }
 
             int streak = outcome == MoveOutcome.Fooled ? _fooledRun + 1 : 0;
-            bool bluff = outcome == MoveOutcome.Fooled && _pendingMimic.SealedConfidence >= _p.BluffConfidencePercent;
+            bool bluff = outcome == MoveOutcome.Fooled && !_pendingMimic.IsOpen && _pendingMimic.SealedConfidence >= _p.BluffConfidencePercent;
             int delta;
             switch (outcome)
             {
                 case MoveOutcome.Hit: delta = _p.HitGain; break;
-                case MoveOutcome.Read: delta = -_p.ReadPenalty; break;
+                case MoveOutcome.Read:
+                    delta = _softRead ? -((_p.ReadPenalty * _p.TutorialReadPenaltyPercent + 50) / 100) : -_p.ReadPenalty;
+                    break;
                 case MoveOutcome.Fooled:
                     delta = _p.FooledGains[Math.Min(streak, _p.FooledGains.Length) - 1] + (bluff ? _p.BluffBonusEnergy : 0);
                     break;
@@ -326,6 +377,7 @@ namespace Horse.Core
             _windowDeadline = at + _director.GetWindowMs(plan) * 1000L;
             _windowCost = _p.WindowCost + (plan.Cycle >= _p.WindowCostIncreaseFromCycle ? _p.WindowCostIncrease : 0);
             _windowMoved = false;
+            _jumped = false;
             BuildLegalMoves();
 
             bool courage = at >= _courageStart && at < _courageEnd;
@@ -339,17 +391,25 @@ namespace Horse.Core
             bool mercy = _director.IsMercyActive(_horse.Row);
             if (_isFork) _forks++;
             int mimicConfidence = 0;
+            _softRead = false;
+            JumpDir? openPrediction = null;
             if (_isFork && plan.Phase == WavePhase.Mimic && !mercy)
             {
                 JumpDir prediction = _predictor.Predict(_forkA, _forkB, out int confidence);
                 mimicConfidence = confidence;
-                _pendingMimic = _journal.Commit(_windowIndex, at, _horse, _forkA, _forkB, prediction, confidence);
+                // обучающий Мимик: номер развилки за всю жизнь профиля (без профиля — обучения нет)
+                long lifetimeFork = _tutorialBase < 0 ? long.MaxValue : _tutorialBase + _mimicForks;
+                bool open = lifetimeFork < _p.TutorialOpenForks;
+                _softRead = lifetimeFork < _p.TutorialSoftReadForks;
+                if (open) openPrediction = prediction;
+                _pendingMimic = _journal.Commit(_windowIndex, at, _horse, _forkA, _forkB, prediction, confidence, open);
                 _mimicForks++;
                 _confidenceSum += confidence;
             }
 
             _window = new WindowInfo(_windowIndex, at, _windowDeadline, plan.Phase, plan.Cycle, _horse, _markTargets,
-                _isFork, _pendingMimic != null, _forkA, _forkB, courage, mercy, mimicConfidence, _costWaived ? 0 : _windowCost);
+                _isFork, _pendingMimic != null, _forkA, _forkB, courage, mercy, mimicConfidence, _costWaived ? 0 : _windowCost,
+                openPrediction);
 
             if (courageChanged) OnCourageChanged?.Invoke(courage);
             if (_state == SessionState.Running) OnWindowStarted?.Invoke(_window);
@@ -445,13 +505,13 @@ namespace Horse.Core
         }
 
         /// <summary>
-        /// Кураж начинается со следующего окна и длится 4–5 с (из потока seed): окна, открывшиеся
-        /// в этом интервале, не списывают расход энергии. Повторный кураж продлевает текущий.
+        /// Кураж начинается со следующего окна (после приземления) и длится 4–5 с (из потока seed): окна,
+        /// открывшиеся в этом интервале, не списывают расход энергии. Повторный кураж продлевает текущий.
         /// </summary>
         private void TriggerCourage()
         {
             long durationUs = _courageRng.Range(_p.CourageMinMs, _p.CourageMaxMs) * 1000L;
-            long start = _windowDeadline;
+            long start = _jumped ? _nextOpenAt : _windowDeadline;
             bool active = _courageStart <= start && start < _courageEnd;
             if (active) _courageEnd = Math.Max(_courageEnd, start + durationUs);
             else

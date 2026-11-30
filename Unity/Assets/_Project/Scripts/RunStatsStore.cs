@@ -31,7 +31,7 @@ namespace Horse.Gameplay
 
         public RunStatsStore(string directory) => path = Path.Combine(directory, "ride-runs.json");
 
-        public bool Record(RunSummary run, IReadOnlyList<InputRecord> inputs)
+        public bool Record(RunSummary run, long firstMoveMs)
         {
             pending.Add(new Entry
             {
@@ -41,7 +41,7 @@ namespace Horse.Gameplay
                 mimicGuessesResolved = run.ReadCount + run.FooledCount,
                 bluffs = run.BluffCount,
                 markMisses = run.Misses,
-                firstMoveMs = inputs.Count == 0 ? -1L : inputs[0].ClockMicros / 1000
+                firstMoveMs = firstMoveMs
             });
             return Flush();
         }

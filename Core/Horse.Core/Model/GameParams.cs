@@ -65,8 +65,10 @@ namespace Horse.Core
 
         // ---------------- Темп (окна решения) ----------------
 
-        /// <summary>Длительность окна в первом цикле волн, мс.</summary>
-        public int BaseWindowMs = 1000;
+        /// <summary>Максимум на решение в первом цикле волн, мс. Ход раньше сразу закрывает окно.</summary>
+        public int BaseWindowMs = 800;
+        /// <summary>Длительность прыжка, мс: после хода следующее окно открывается через столько (после таймаута — сразу).</summary>
+        public int JumpDurationMs = 250;
         /// <summary>На сколько мс окно короче с каждым циклом волн.</summary>
         public int WindowStepMsPerCycle = 60;
         public int MinWindowMs = 550;
@@ -136,6 +138,18 @@ namespace Horse.Core
 
         /// <summary>Сколько «ОБМАНУЛ» подряд включают кураж.</summary>
         public int CourageStreak = 4;
+
+        // ---------------- Обучающий Мимик (новый профиль) ----------------
+
+        /// <summary>
+        /// Сколько первых развилок Мимика нового профиля (по PlayerProfile.MimicForks за всю жизнь) идут с ОТКРЫТЫМ
+        /// прогнозом: WindowInfo.OpenPrediction виден до хода. Без профиля обучения нет.
+        /// </summary>
+        public int TutorialOpenForks = 2;
+        /// <summary>На скольких первых развилках нового профиля «ПРОЧИТАН» мягче.</summary>
+        public int TutorialSoftReadForks = 6;
+        /// <summary>Штраф «ПРОЧИТАН» на этих развилках, % от ReadPenalty (50 — вдвое меньше).</summary>
+        public int TutorialReadPenaltyPercent = 50;
         /// <summary>Длительность куража выбирается равномерно из [Min, Max] мс (детерминированно от seed).</summary>
         public int CourageMinMs = 4000;
         public int CourageMaxMs = 5000;
@@ -219,6 +233,8 @@ namespace Horse.Core
             Require(BluffConfidencePercent >= 0 && BluffConfidencePercent <= 101 && BluffBonusEnergy >= 0 && BluffScoreMultiplier >= 1, "параметры блефа (101 — блеф выключен)");
             Require(MercyMinAvgConfidencePercent >= 0 && MercyMinAvgConfidencePercent <= 100, "MercyMinAvgConfidencePercent 0..100");
             Require(MinWindowMs >= 50 && BaseWindowMs >= MinWindowMs, "50 ≤ MinWindowMs ≤ BaseWindowMs");
+            Require(JumpDurationMs >= 0, "JumpDurationMs ≥ 0");
+            Require(TutorialOpenForks >= 0 && TutorialSoftReadForks >= 0 && TutorialReadPenaltyPercent >= 0 && TutorialReadPenaltyPercent <= 100, "параметры обучения");
             Require(WindowStepMsPerCycle >= 0 && MimicExtraMs >= 0 && BreatherExtraMs >= 0, "добавки к окну ≥ 0");
             Require(IntroCalmBlocks >= 0 && CalmBlocksMin >= 0 && CalmBlocksMax >= CalmBlocksMin, "блоки спокойной фазы");
             Require(MimicBlocksStart >= 0 && MimicBlocksMax >= MimicBlocksStart && MimicGrowEveryCycles >= 0, "блоки фазы Мимика");

@@ -112,13 +112,15 @@ namespace Horse.Sim
                     + Environment.NewLine
                     + MarkdownReportBuilder.BuildLongevityStudySection(longReports, longCfg);
 
-                // Before / After comparison: exact v0.3.0 baseline params vs v0.3.1 defaults
+                // Before / After comparison: exact v0.3.0 baseline params vs current defaults
                 Horse.Core.GameParams v030Params = Horse.Core.GameParams.CreateDefault();
                 v030Params.MimicBlocksMax = 3;
+                v030Params.WindowCostIncreaseFromCycle = 3;
                 v030Params.WindowCostIncrease = 1;
                 v030Params.BluffBonusEnergy = 6;
                 v030Params.CalmBlockRows = 8;
                 v030Params.BreatherBlockRows = 8;
+                v030Params.PairWeightPercent = 100;
 
                 var beforeCfg = new SimulationConfig
                 {

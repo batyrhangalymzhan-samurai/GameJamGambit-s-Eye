@@ -15,17 +15,19 @@ MonoBehaviour:
   tileModel: {fileID: 0}
   horseModel: {fileID: 0}
   forkModel: {fileID: 0}
-  tileDark: {fileID: 0}
-  tileLight: {fileID: 0}
-  riderMaterial: {fileID: 0}
-  highlightMaterial: {fileID: 0}
-  forkMaterial: {fileID: 0}
-  background: {r: 0.06666667, g: 0.12156863, b: 0.14901961, a: 1}
-  dark: {r: 0.1882353, g: 0.28235295, b: 0.30980393, a: 1}
-  lightTile: {r: 0.23921569, g: 0.3529412, b: 0.36862746, a: 1}
-  ivory: {r: 0.9843137, g: 0.87058824, b: 0.6431373, a: 1}
-  mint: {r: 0.5137255, g: 0.9372549, b: 0.7921569, a: 1}
-  amber: {r: 1, g: 0.69411767, b: 0.27450982, a: 1}
+  tileDark: {fileID: 2100000, guid: aa859fe09c2b4cfba3ab3b1a101d9724, type: 2}
+  tileLight: {fileID: 2100000, guid: 46a5c24654aa4b9eb75986bc529ab525, type: 2}
+  riderMaterial: {fileID: 2100000, guid: f7fab303a49748378def8a296f4530d8, type: 2}
+  highlightMaterial: {fileID: 2100000, guid: 380013c7293e4f5884f1c3d2f0bb0e27, type: 2}
+  forkMaterial: {fileID: 2100000, guid: 9cecaf717e5548638a0066507a1505f8, type: 2}
+  inkMaterial: {fileID: 2100000, guid: d1749afd208e478d99ef579ce00552e9, type: 2}
+  runeMaterial: {fileID: 2100000, guid: dfecc0d8dc2949e68ef9625393df54a6, type: 2}
+  background: {r: 0.04705882, g: 0.09411765, b: 0.12941176, a: 1}
+  dark: {r: 0.09411765, g: 0.20000000, b: 0.26666667, a: 1}
+  lightTile: {r: 0.23137255, g: 0.35686275, b: 0.41960784, a: 1}
+  ivory: {r: 1.00000000, g: 0.97647059, b: 0.90980392, a: 1}
+  mint: {r: 0.37254902, g: 0.98823529, b: 0.68235294, a: 1}
+  amber: {r: 1.00000000, g: 0.72941176, b: 0.16862745, a: 1}
   danger: {r: 1, g: 0.27058825, b: 0.2901961, a: 1}
   bluffGlow: {r: 0.81960785, g: 0.6431373, b: 1, a: 1}
   sunlight: {r: 1, g: 0.9490196, b: 0.84705883, a: 1}
