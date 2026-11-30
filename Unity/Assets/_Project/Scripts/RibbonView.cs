@@ -24,6 +24,7 @@ namespace Horse.Gameplay
         readonly float[,] markReveal;
 
         readonly Transform[] hints = new Transform[JumpDirs.Count], badges = new Transform[JumpDirs.Count];
+        readonly MeshRenderer[] hintInsetRenderers = new MeshRenderer[JumpDirs.Count];
         readonly Transform[] jaws = new Transform[2], closedEyes = new Transform[2];
         readonly Transform actor, belt;
         readonly Transform mimicTile, captureFlash;
@@ -33,19 +34,20 @@ namespace Horse.Gameplay
         readonly MaterialPropertyBlock tileTint = new MaterialPropertyBlock();
         readonly MaterialPropertyBlock markTint = new MaterialPropertyBlock();
         readonly MaterialPropertyBlock captureTint = new MaterialPropertyBlock();
+        readonly MaterialPropertyBlock hintPulseTint = new MaterialPropertyBlock();
         static readonly int SurfaceColor = Shader.PropertyToID("_Color");
 
-        readonly Color tileCalmColor, tileMimicColor, markGoldColor, flashDefaultColor;
+        readonly Color tileCalmColor, tileMimicColor, markGoldColor, flashDefaultColor, hintGlowColor, hintGlowBrightColor;
         readonly int columns;
         readonly float centerColumn;
 
         int firstVisibleRow;
         float mouthOpening, closedEyeSeconds;
         float mimicBlend, mimicTarget;
-        float forkPulseClock;
+        float forkPulseClock, startPulseClock;
         float captureFlashTime;
         Color captureFlashColor;
-        bool forkActive;
+        bool forkActive, startPulseActive;
 
         public RibbonView(Transform root, ThemeData theme, ThemeData defaults, int columns)
         {
@@ -77,6 +79,8 @@ namespace Horse.Gameplay
             tileMimicColor = Color.Lerp(tileCalmColor, new Color(.31f, .14f, .24f, 1f), .48f);
             markGoldColor = theme.amber;
             flashDefaultColor = theme.mint;
+            hintGlowColor = theme.mint;
+            hintGlowBrightColor = Color.Lerp(theme.mint, Color.white, .46f);
             tileTint.SetColor(SurfaceColor, tileCalmColor);
 
             Mesh strip = theme.tileModel ? null : MakeUniformStrip(columns);
@@ -123,7 +127,8 @@ namespace Horse.Gameplay
             {
                 var hint = hints[i] = Group(belt, "Legal landing");
                 Box(hint, "Border", Vector3.zero, new Vector3(.92f, .025f, .92f), ink);
-                Box(hint, "Inset", new Vector3(0, .012f, 0), new Vector3(.83f, .025f, .83f), glow);
+                var inset = Box(hint, "Inset", new Vector3(0, .012f, 0), new Vector3(.83f, .025f, .83f), glow);
+                hintInsetRenderers[i] = inset.GetComponent<MeshRenderer>();
                 if (theme.forkModel)
                 {
                     var badge = badges[i] = Object.Instantiate(theme.forkModel, hint).transform;
@@ -267,12 +272,32 @@ namespace Horse.Gameplay
             mimicTarget = active ? 1f : 0f;
         }
 
+        public void SetStartPulse(bool active)
+        {
+            if (startPulseActive == active) return;
+            startPulseActive = active;
+            startPulseClock = 0;
+            if (!active) ResetHintPulseVisuals();
+        }
+
+        void ResetHintPulseVisuals()
+        {
+            for (int i = 0; i < hints.Length; i++)
+            {
+                hints[i].localScale = Vector3.one;
+                Vector3 p = hints[i].localPosition;
+                hints[i].localPosition = new Vector3(p.x, .018f, p.z);
+                if (hintInsetRenderers[i]) hintInsetRenderers[i].SetPropertyBlock(null);
+            }
+        }
+
         public void ResetRows()
         {
             firstVisibleRow = 0;
             mimicBlend = mimicTarget = 0;
-            forkPulseClock = 0;
-            forkActive = false;
+            forkPulseClock = startPulseClock = 0;
+            forkActive = startPulseActive = false;
+            ResetHintPulseVisuals();
             captureFlashTime = 0;
             captureFlash.gameObject.SetActive(false);
             HideClosedFork();
@@ -425,6 +450,8 @@ namespace Horse.Gameplay
                 if (!show) continue;
                 var move = moves[i];
                 hints[i].localPosition = new Vector3(move.Target.Col - centerColumn, .018f, move.Target.Row);
+                hints[i].localScale = Vector3.one;
+                if (!startPulseActive && hintInsetRenderers[i]) hintInsetRenderers[i].SetPropertyBlock(null);
                 bool revealed = move.Dir == openPrediction;
                 bool showBadge = isFork && move.HasMark && !revealed;
                 badges[i].gameObject.SetActive(showBadge);
@@ -506,6 +533,24 @@ namespace Horse.Gameplay
                     if (!badges[i].gameObject.activeSelf) continue;
                     badges[i].localScale = new Vector3(scaleMul, 1f + .18f * wave, scaleMul);
                     badges[i].localPosition = new Vector3(0, hoverY, 0);
+                }
+            }
+
+            // 3b. Gentle start pulsation on the 2..4 highlighted cells before the first move
+            if (startPulseActive)
+            {
+                startPulseClock += dt;
+                float wave = .5f + .5f * Mathf.Sin(startPulseClock * 4.2f);
+                float scale = Mathf.Lerp(.94f, 1.07f, wave);
+                float liftY = Mathf.Lerp(.016f, .042f, wave);
+                hintPulseTint.SetColor(SurfaceColor, Color.Lerp(hintGlowColor, hintGlowBrightColor, wave));
+                for (int i = 0; i < hints.Length; i++)
+                {
+                    if (!hints[i].gameObject.activeSelf) continue;
+                    Vector3 p = hints[i].localPosition;
+                    hints[i].localPosition = new Vector3(p.x, liftY, p.z);
+                    hints[i].localScale = new Vector3(scale, 1f, scale);
+                    if (hintInsetRenderers[i]) hintInsetRenderers[i].SetPropertyBlock(hintPulseTint);
                 }
             }
 

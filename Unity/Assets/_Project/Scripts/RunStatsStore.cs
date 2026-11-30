@@ -18,6 +18,10 @@ namespace Horse.Gameplay
             public int bluffs;
             public int markMisses;
             public long firstMoveMs; // -1 if the run ended before the first accepted move.
+            public string deathReason; // "energy" | "tape" | "quit" | "none"
+            public float avgFps;
+            public float minFps;
+            public string deviceModel;
         }
 
         [Serializable]
@@ -31,7 +35,7 @@ namespace Horse.Gameplay
 
         public RunStatsStore(string directory) => path = Path.Combine(directory, "ride-runs.json");
 
-        public bool Record(RunSummary run, long firstMoveMs)
+        public bool Record(RunSummary run, long firstMoveMs, float avgFps, float minFps)
         {
             pending.Add(new Entry
             {
@@ -41,10 +45,25 @@ namespace Horse.Gameplay
                 mimicGuessesResolved = run.ReadCount + run.FooledCount,
                 bluffs = run.BluffCount,
                 markMisses = run.Misses,
-                firstMoveMs = firstMoveMs
+                firstMoveMs = firstMoveMs,
+                deathReason = FormatDeathReason(run.Reason),
+                avgFps = RoundTenth(avgFps),
+                minFps = RoundTenth(minFps),
+                deviceModel = SystemInfo.deviceModel ?? string.Empty
             });
             return Flush();
         }
+
+        static string FormatDeathReason(GameOverReason reason) => reason switch
+        {
+            GameOverReason.Exhausted => "energy",
+            GameOverReason.Swept => "tape",
+            GameOverReason.Quit => "quit",
+            _ => "none"
+        };
+
+        static float RoundTenth(float value) =>
+            float.IsFinite(value) && value > 0f ? Mathf.Round(value * 10f) / 10f : 0f;
 
         public bool TryExport()
         {

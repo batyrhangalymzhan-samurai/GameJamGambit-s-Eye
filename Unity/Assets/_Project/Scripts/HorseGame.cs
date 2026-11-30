@@ -1,8 +1,11 @@
+using System;
+using System.IO;
 using Horse.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.Rendering;
+using Random = UnityEngine.Random;
 
 namespace Horse.Gameplay
 {
@@ -12,9 +15,10 @@ namespace Horse.Gameplay
         [SerializeField] ThemeData theme;
 
         const float BufferSeconds = .1f;
-        const float KnightViewportY = .20f; // Bottom quarter of the screen
+        const float FpsBucketSeconds = .5f;
         readonly GameParams rules = GameParams.CreateDefault();
-        readonly PlayerProfile profile = new PlayerProfile();
+        PlayerProfile profile;
+        string profilePath;
         GameSession session;
         RunStatsStore stats;
         RibbonView ribbon;
@@ -28,6 +32,8 @@ namespace Horse.Gameplay
         double expires, waitingSeconds;
         long firstMoveMs;
         float scroll, jumpProgress, impact, shake;
+        int runFpsFrames, fpsBucketFrames;
+        float runFpsSeconds, fpsBucketSeconds, runMinFps;
         bool jumping, buffered, pendingEnd, summary, courageArmed;
         bool sawClosedMimicFork, inMimicPhase;
         int currentMimicConfidence;
@@ -48,9 +54,54 @@ namespace Horse.Gameplay
             ribbon = new RibbonView(transform, theme, defaults, rules.Columns);
             hud = new RideHud(transform, theme, rules.CourageStreak);
             stats = new RunStatsStore(Application.persistentDataPath);
+            profilePath = Path.Combine(Application.persistentDataPath, "player-profile.json");
+            profile = LoadProfile();
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
             Restart();
+        }
+
+        PlayerProfile LoadProfile()
+        {
+            try
+            {
+                if (File.Exists(profilePath))
+                {
+                    var loaded = PlayerProfile.FromJson(File.ReadAllText(profilePath));
+#if DEVELOPMENT_BUILD
+                    Debug.Log($"RideProfile loaded runs={loaded.RunsPlayed} mimicForks={loaded.MimicForks}");
+#endif
+                    return loaded;
+                }
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"Ride profile load failed, starting fresh: {error.Message}");
+            }
+#if DEVELOPMENT_BUILD
+            Debug.Log("RideProfile fresh runs=0 mimicForks=0");
+#endif
+            return new PlayerProfile();
+        }
+
+        void SaveProfile()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(profilePath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string temporary = profilePath + ".tmp";
+                File.WriteAllText(temporary, profile.ToJson(false));
+                if (File.Exists(profilePath)) File.Replace(temporary, profilePath, null);
+                else File.Move(temporary, profilePath);
+#if DEVELOPMENT_BUILD
+                Debug.Log($"RideProfile saved runs={profile.RunsPlayed} mimicForks={profile.MimicForks}");
+#endif
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"Ride profile save failed: {error.Message}");
+            }
         }
 
         static AudioClip BuildMimicEnterClip()
@@ -104,8 +155,11 @@ namespace Horse.Gameplay
         {
             float size = Mathf.Max(3.9f, (rules.Columns * .5f + .44f) / Mathf.Max(.1f, view.aspect));
             view.orthographicSize = size;
-            // Place knight (z ~ 0) in the bottom quarter of the viewport (KnightViewportY ~ 0.20)
-            float focusZ = (0.5f - KnightViewportY) * (2f * size) / Mathf.Sin(60f * Mathf.Deg2Rad);
+            // Place knight squarely in the bottom quarter with at most 1 passed row visible below him
+            float sinPitch = Mathf.Sin(60f * Mathf.Deg2Rad);
+            float rowViewportHeight = sinPitch / (2f * size);
+            float knightViewportY = Mathf.Clamp(.055f + 1.55f * rowViewportHeight, .14f, .21f);
+            float focusZ = (0.5f - knightViewportY) * (2f * size) / sinPitch;
             cameraHome = new Vector3(0, 0, focusZ) - view.transform.forward * 18f;
         }
 
@@ -125,6 +179,9 @@ namespace Horse.Gameplay
             jumpProgress = impact = shake = 0;
             waitingSeconds = 0;
             firstMoveMs = -1;
+            runFpsFrames = fpsBucketFrames = 0;
+            runFpsSeconds = fpsBucketSeconds = 0;
+            runMinFps = float.PositiveInfinity;
             hud.Reset();
             ribbon.ResetRows();
             scroll = 0;
@@ -137,9 +194,10 @@ namespace Horse.Gameplay
             session.OnMoved += BeginJump;
             session.OnGameOver += GameOver;
             session.Start();
-            scroll = session.TapePosition + rules.StartLead;
+            scroll = Mathf.Max(session.Horse.Row, session.TapePosition + rules.StartLead);
             ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, 0, scroll);
             ribbon.UpdateMarkVisibility(session.Horse, snapReveal: true);
+            ribbon.SetStartPulse(true);
             UpdateStatus();
             PlaceTutorial();
         }
@@ -233,7 +291,11 @@ namespace Horse.Gameplay
         void BeginJump(MoveResult result)
         {
             if (!result.Landed) return;
-            if (firstMoveMs < 0) firstMoveMs = (long)(waitingSeconds * 1000);
+            if (firstMoveMs < 0)
+            {
+                firstMoveMs = (long)(waitingSeconds * 1000);
+                ribbon.SetStartPulse(false);
+            }
             hud.ShowTutorial(session.InputLog.Count < 3);
             flight = result;
             jumpProgress = 0;
@@ -249,18 +311,48 @@ namespace Horse.Gameplay
         void GameOver(RunSummary run)
         {
             profile.RecordRun(session);
-            if (!stats.Record(run, firstMoveMs))
+            SaveProfile();
+            ComputeRunFps(out float avgFps, out float minFps);
+            if (!stats.Record(run, firstMoveMs, avgFps, minFps))
                 hud.ShowStatsSaveError();
             pendingEnd = true;
             buffered = false;
             inMimicPhase = false;
             currentMimicConfidence = 0;
+            ribbon.SetStartPulse(false);
             ribbon.SetMimicPhase(false);
             hud.ShowTutorial(false);
             ribbon.HideClosedFork();
             ribbon.ShowMoves(session.GetLegalMoves(), false);
             SyncPhaseBackdrop();
             if (!jumping) ShowSummary();
+        }
+
+        void SampleRunFps(float unscaledDt)
+        {
+            if (unscaledDt <= 0f || unscaledDt > .5f) return;
+            runFpsFrames++;
+            runFpsSeconds += unscaledDt;
+            fpsBucketFrames++;
+            fpsBucketSeconds += unscaledDt;
+            if (fpsBucketSeconds >= FpsBucketSeconds)
+            {
+                float bucketFps = fpsBucketFrames / fpsBucketSeconds;
+                if (bucketFps < runMinFps) runMinFps = bucketFps;
+                fpsBucketFrames = 0;
+                fpsBucketSeconds = 0f;
+            }
+        }
+
+        void ComputeRunFps(out float avgFps, out float minFps)
+        {
+            avgFps = runFpsSeconds > 0f ? runFpsFrames / runFpsSeconds : 0f;
+            if (fpsBucketSeconds >= .2f)
+            {
+                float tailFps = fpsBucketFrames / fpsBucketSeconds;
+                if (tailFps < runMinFps) runMinFps = tailFps;
+            }
+            minFps = float.IsFinite(runMinFps) ? Mathf.Min(runMinFps, avgFps) : avgFps;
         }
 
         void ShowSummary()
@@ -288,16 +380,16 @@ namespace Horse.Gameplay
         void Update()
         {
             float dt = Time.deltaTime;
+            float unscaledDt = Time.unscaledDeltaTime;
             FitCamera();
             if (!pendingEnd)
             {
                 if (firstMoveMs < 0)
-                    waitingSeconds += Time.unscaledDeltaTime;
+                    waitingSeconds += unscaledDt;
                 else
                 {
+                    SampleRunFps(unscaledDt);
                     session.Tick(dt);
-                    scroll = session.TapePosition + rules.StartLead;
-                    ribbon.SweepBefore(session.SweepRow);
                 }
             }
             if (jumping)
@@ -310,6 +402,11 @@ namespace Horse.Gameplay
             }
             else
             {
+                if (!pendingEnd && firstMoveMs >= 0)
+                {
+                    scroll = Mathf.Max(session.Horse.Row, session.TapePosition + rules.StartLead);
+                    ribbon.SweepBefore(Mathf.Max(session.SweepRow, session.Horse.Row - 1));
+                }
                 impact = Mathf.Max(0, impact - dt);
                 float squash = .21f * Mathf.Sin(Mathf.PI * impact / .09f);
                 ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, squash, scroll);
@@ -321,9 +418,9 @@ namespace Horse.Gameplay
             SyncPhaseBackdrop();
             PlaceTutorial();
             UpdateStatus();
-            hud.Animate(Time.unscaledDeltaTime);
+            hud.Animate(unscaledDt);
 #if DEVELOPMENT_BUILD
-            hud.SampleFps(Time.unscaledDeltaTime, pendingEnd ? "dossier" : firstMoveMs < 0 ? "idle" : "play");
+            hud.SampleFps(unscaledDt, pendingEnd ? "dossier" : firstMoveMs < 0 ? "idle" : "play");
 #endif
         }
 
@@ -351,10 +448,15 @@ namespace Horse.Gameplay
             float forward = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, .83f, t));
             float column = Mathf.Lerp(flight.From.Col, flight.To.Col, lateral);
             float row = Mathf.Lerp(flight.From.Row, flight.To.Row, forward);
+            scroll = Mathf.Max(row, session.TapePosition + rules.StartLead);
+            ribbon.SweepBefore(Mathf.Max(session.SweepRow, flight.From.Row - 1));
             ribbon.Pose(column, row, .83f * arch, prep - .075f * arch, scroll);
             if (jumpProgress < 1) return;
 
             jumping = false;
+            scroll = Mathf.Max(flight.To.Row, session.TapePosition + rules.StartLead);
+            ribbon.SweepBefore(Mathf.Max(session.SweepRow, flight.To.Row - 1));
+            ribbon.Pose(flight.To.Col, flight.To.Row, 0, 0, scroll);
             impact = .09f;
             if (flight.Predicted) shake = .18f;
             if (flight.Hit)

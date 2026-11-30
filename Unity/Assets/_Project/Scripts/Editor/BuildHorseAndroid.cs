@@ -8,12 +8,12 @@ internal static class BuildHorseAndroid
 {
     public static void BuildDebugApk()
     {
-        string outputPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Builds", "Horse-Ride-0.4.1-debug.apk"));
+        string outputPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Builds", "Horse-Ride-0.4.2-debug.apk"));
         string dir = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-        PlayerSettings.bundleVersion = "0.4.1";
-        PlayerSettings.Android.bundleVersionCode = 6;
+        PlayerSettings.bundleVersion = "0.4.2";
+        PlayerSettings.Android.bundleVersionCode = 7;
         AssetDatabase.SaveAssets();
 
         var options = new BuildPlayerOptions
