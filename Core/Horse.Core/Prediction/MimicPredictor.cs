@@ -18,6 +18,10 @@ namespace Horse.Core
     /// где сгладить(c, P)[d] = (c[d] + κ·P[d]) / (Σc + κ). Пустой контекст оставляет P без
     /// изменений, поэтому редкие контексты автоматически откатываются к более общим.
     /// Прогноз — та из двух меток развилки, у которой P больше; ничья → по стартовым весам.
+    ///
+    /// Забывание: на каждой развилке все счётчики умножаются на PredictorDecayPermille/1000
+    /// (по умолчанию ×0.90), то есть Мимик помнит примерно последние 1/(1−0.90) = 10 развилок.
+    /// Счётчики хранятся в фиксированной точке: одно наблюдение = <see cref="CountScale"/>.
     /// </summary>
     public sealed class MimicPredictor
     {
@@ -30,7 +34,10 @@ namespace Horse.Core
         public const int PairTableSize = Pairs * Contexts * Directions;
 
         internal const long One = 1_000_000;
-        private const int CountCap = 1_000_000;
+        /// <summary>Одно наблюдение в таблицах счётчиков (фиксированная точка, чтобы затухание было целочисленным).</summary>
+        public const int CountScale = 1000;
+        /// <summary>Потолок счётчика (в наблюдениях): дальше контекст делится пополам. 1e6 × 1000 помещается в int.</summary>
+        private const int CountCap = 1_000_000 * CountScale;
 
         private static readonly int[,] PairIndexTable =
         {
@@ -45,6 +52,7 @@ namespace Horse.Core
         private readonly long[] _prior = new long[Directions];
         private readonly int[] _kGlobal;
         private readonly int[] _kPair;
+        private readonly int _decayPermille;
         private readonly int[] _hist = new int[3]; // _hist[0] — последний ход
         private int _histLen;
         private readonly long[] _p = new long[Directions];
@@ -54,6 +62,7 @@ namespace Horse.Core
             if (p == null) throw new ArgumentNullException(nameof(p));
             _kGlobal = (int[])p.GlobalSmoothing.Clone();
             _kPair = (int[])p.PairSmoothing.Clone();
+            _decayPermille = p.PredictorDecayPermille;
             long r = p.PriorRightPercent, l = p.PriorLongPercent;
             // единицы: % × % = 1/10000 → ×100 = ppm
             _prior[(int)JumpDir.LongRight] = r * l * 100;
@@ -108,10 +117,12 @@ namespace Horse.Core
         /// <summary>
         /// Учесть сделанный ход. Вызывается ПОСЛЕ разрешения окна — прогноз к этому моменту уже записан.
         /// forkA/forkB учитываются, только если wasFork и ход пришёлся на одну из меток развилки.
+        /// Ход с развилки сначала «состаривает» всю статистику (затухание), потом добавляется сам.
         /// </summary>
         public void Observe(JumpDir dir, bool wasFork, JumpDir forkA, JumpDir forkB)
         {
             if (!dir.IsValid()) throw new ArgumentOutOfRangeException(nameof(dir));
+            if (wasFork) Decay();
             int d = (int)dir;
             int levels = _histLen;
             for (int n = 0; n <= levels; n++) Inc(_global, Ctx(n) * Directions, d);
@@ -133,10 +144,21 @@ namespace Horse.Core
             _hist[0] = _hist[1] = _hist[2] = 0;
         }
 
+        /// <summary>Умножить все счётчики на decay ‰ (округление вниз — старое со временем обнуляется).</summary>
+        private void Decay()
+        {
+            int k = _decayPermille;
+            if (k >= 1000) return;
+            for (int i = 0; i < _global.Length; i++)
+                if (_global[i] != 0) _global[i] = (int)((long)_global[i] * k / 1000);
+            for (int i = 0; i < _pair.Length; i++)
+                if (_pair[i] != 0) _pair[i] = (int)((long)_pair[i] * k / 1000);
+        }
+
         internal int[] ExportGlobal() => (int[])_global.Clone();
         internal int[] ExportPair() => (int[])_pair.Clone();
 
-        /// <summary>Загрузить статистику из профиля, оставив carryPercent % от каждого счётчика.</summary>
+        /// <summary>Загрузить статистику из профиля (в единицах CountScale), оставив carryPercent % от каждого счётчика.</summary>
         internal void ImportCounts(int[] global, int[] pair, int carryPercent)
         {
             if (global != null && global.Length == GlobalTableSize)
@@ -169,16 +191,17 @@ namespace Horse.Core
             long total = 0;
             for (int d = 0; d < Directions; d++) total += table[offset + d];
             if (total == 0) return;
-            long denom = total + k;
+            long kScaled = (long)k * CountScale;
+            long denom = total + kScaled;
             for (int d = 0; d < Directions; d++)
-                p[d] = (table[offset + d] * One + k * p[d]) / denom;
+                p[d] = (table[offset + d] * One + kScaled * p[d]) / denom;
         }
 
         private static void Inc(int[] table, int offset, int d)
         {
-            if (table[offset + d] >= CountCap)
+            if (table[offset + d] > CountCap - CountScale)
                 for (int i = 0; i < Directions; i++) table[offset + i] /= 2;
-            table[offset + d]++;
+            table[offset + d] += CountScale;
         }
     }
 }

@@ -59,10 +59,12 @@ namespace Horse.Core
         public bool CostWaived { get; }
         /// <summary>Этот ход включил кураж.</summary>
         public bool CourageTriggered { get; }
+        /// <summary>Этот ход включил пощаду: Мимик отступает до конца фазы (см. GameSession.OnMercy).</summary>
+        public bool MercyTriggered { get; }
 
         internal MoveResult(bool landed, bool hit, bool predicted, bool fooled, int energy, MoveOutcome outcome,
             MoveReject reject, JumpDir dir, Cell from, Cell to, int energyDelta, int windowIndex, bool wasFork,
-            bool wasMimic, bool costWaived, bool courageTriggered)
+            bool wasMimic, bool costWaived, bool courageTriggered, bool mercyTriggered = false)
         {
             Landed = landed;
             Hit = hit;
@@ -80,6 +82,7 @@ namespace Horse.Core
             WasMimic = wasMimic;
             CostWaived = costWaived;
             CourageTriggered = courageTriggered;
+            MercyTriggered = mercyTriggered;
         }
 
         internal static MoveResult Rejected(MoveReject reason, JumpDir dir, Cell at, int energy, int window)
@@ -136,9 +139,11 @@ namespace Horse.Core
         public readonly JumpDir ForkB;
         /// <summary>Кураж: расход этого окна не списывается.</summary>
         public readonly bool CourageActive;
+        /// <summary>Пощада: Мимик отступил, развилки в этом окне без прогноза (до конца фазы Мимика).</summary>
+        public readonly bool MercyActive;
 
         internal WindowInfo(int index, long openMicros, long deadlineMicros, WavePhase phase, int cycle, Cell from,
-            int markTargets, bool isFork, bool isMimic, JumpDir forkA, JumpDir forkB, bool courageActive)
+            int markTargets, bool isFork, bool isMimic, JumpDir forkA, JumpDir forkB, bool courageActive, bool mercyActive)
         {
             Index = index;
             OpenMicros = openMicros;
@@ -152,6 +157,7 @@ namespace Horse.Core
             ForkA = forkA;
             ForkB = forkB;
             CourageActive = courageActive;
+            MercyActive = mercyActive;
         }
 
         public float DurationSeconds => (DeadlineMicros - OpenMicros) / 1_000_000f;

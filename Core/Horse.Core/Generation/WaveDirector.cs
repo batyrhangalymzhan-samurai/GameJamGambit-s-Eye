@@ -28,8 +28,14 @@ namespace Horse.Core
 
     /// <summary>
     /// Директор волн. Циклы: спокойно → развилки с Мимиком → передышка. С каждым циклом окна
-    /// короче, фаза Мимика длиннее. Всё привязано к номеру ряда/блока (а не ко времени),
-    /// поэтому генератор может забегать вперёд, а результат зависит только от seed.
+    /// короче, фаза Мимика длиннее. План привязан к номеру ряда/блока (а не ко времени),
+    /// поэтому генератор может забегать вперёд, а лента зависит только от seed.
+    ///
+    /// Правило пощады (единственная часть директора, зависящая от игрока): если среди последних
+    /// MercyWindowForks развилок Мимик угадал строго больше MercyReadPercent %, Мимик отступает
+    /// до конца текущей фазы Мимика — развилки остаются, но прогнозов нет; затем идёт обычная
+    /// передышка. Ленту (метки, фазы рядов, темп) пощада не меняет: у всех игроков с одним seed
+    /// лента одинакова.
     /// </summary>
     public sealed class WaveDirector
     {
@@ -38,10 +44,17 @@ namespace Horse.Core
         private readonly List<BlockPlan> _plans = new List<BlockPlan>(64);
         private int _nextCycle;
 
+        // пощада: кольцо исходов последних развилок (true — «ПРОЧИТАН»)
+        private readonly bool[] _mercyRing;
+        private int _mercyHead, _mercyFill, _mercyReads;
+        private int _mercyUntilRow = int.MinValue;
+        private int _mercyCount;
+
         public WaveDirector(int seed, GameParams p)
         {
             _seed = seed;
             _p = p ?? throw new ArgumentNullException(nameof(p));
+            _mercyRing = new bool[Math.Max(0, p.MercyWindowForks)];
         }
 
         public BlockPlan GetBlock(int block)
@@ -65,6 +78,55 @@ namespace Horse.Core
             if (plan.Phase == WavePhase.Mimic) ms += _p.MimicExtraMs;
             else if (plan.Phase == WavePhase.Breather) ms += _p.BreatherExtraMs;
             return (int)ms;
+        }
+
+        /// <summary>Первый ряд после фазы Мимика, в которой лежит row (row, если это не Мимик).</summary>
+        public int GetMimicPhaseEndRow(int row)
+        {
+            BlockPlan plan = GetBlockForRow(row);
+            if (plan.Phase != WavePhase.Mimic) return row;
+            return (plan.Block + plan.PhaseBlocks - plan.IndexInPhase) * _p.BlockRows;
+        }
+
+        // ------------------------------------------------------------------ пощада
+
+        /// <summary>Мимик отступил и не делает прогнозов для коня в ряду row.</summary>
+        public bool IsMercyActive(int row) => row < _mercyUntilRow;
+
+        /// <summary>До какого ряда (не включая) действует последняя пощада; int.MinValue — не было.</summary>
+        public int MercyUntilRow => _mercyUntilRow;
+
+        /// <summary>Сколько раз за забег сработала пощада.</summary>
+        public int MercyCount => _mercyCount;
+
+        /// <summary>Сколько из последних учтённых развилок угадано / сколько учтено.</summary>
+        public int RecentReads => _mercyReads;
+        public int RecentForks => _mercyFill;
+
+        /// <summary>
+        /// Учесть исход развилки Мимика (только «ПРОЧИТАН»/«ОБМАНУЛ»; промахи и таймауты не считаются).
+        /// row — ряд, откуда прыгал конь. Возвращает true, если этим исходом включилась пощада.
+        /// </summary>
+        public bool RecordMimicVerdict(bool read, int row)
+        {
+            int n = _mercyRing.Length;
+            if (n == 0) return false;
+            if (_mercyFill == n)
+            {
+                if (_mercyRing[_mercyHead]) _mercyReads--;
+            }
+            else _mercyFill++;
+            _mercyRing[_mercyHead] = read;
+            if (read) _mercyReads++;
+            _mercyHead = (_mercyHead + 1) % n;
+
+            if (_mercyFill < n || (long)_mercyReads * 100 <= (long)_p.MercyReadPercent * n) return false;
+
+            // пощада: до конца текущей фазы Мимика; окно наблюдения начинается заново
+            _mercyUntilRow = GetMimicPhaseEndRow(row);
+            _mercyCount++;
+            _mercyFill = _mercyReads = _mercyHead = 0;
+            return true;
         }
 
         private void AppendCycle()

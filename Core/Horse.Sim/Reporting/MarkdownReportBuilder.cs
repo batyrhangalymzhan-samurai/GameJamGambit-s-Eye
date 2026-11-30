@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Horse.Core;
 using Horse.Sim.Simulation;
 
 namespace Horse.Sim.Reporting
@@ -13,11 +14,13 @@ namespace Horse.Sim.Reporting
             IReadOnlyList<BotAggregateReport> reports,
             SimulationConfig config)
         {
+            GameParams p = GameParams.CreateDefault();
             var sb = new StringBuilder();
             sb.AppendLine("# Отчёт симуляции Horse.Sim");
             sb.AppendLine();
             sb.AppendLine($"- **Забегов на бота:** {config.RunCount} (seeds `{config.SeedStart}..{config.SeedStart + config.RunCount - 1}`)");
-            sb.AppendLine($"- **Лимит ходов на забег:** {config.MaxMovesPerRun} | **Шаг Tick:** `{config.TickDeltaTime.ToString("0.###", Inv)}s` | **Перенос профиля между забегами:** `{(config.CarryProfileAcrossRuns ? "да" : "нет (чистый GameSession(seed))")}`");
+            sb.AppendLine($"- **Лимит ходов на забег:** {config.MaxMovesPerRun} | **Шаг Tick:** `{config.TickDeltaTime.ToString("0.###", Inv)}s` | **Перенос профиля между забегами:** `{(config.CarryProfileAcrossRuns ? $"да ({p.ProfileCarryOverPercent}%)" : "нет (чистый GameSession(seed))")}`");
+            sb.AppendLine($"- **Параметры ядра:** `PredictorDecayPermille={p.PredictorDecayPermille}`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, пощада `>{p.MercyReadPercent}%` за `{p.MercyWindowForks}` развилок, доля L/R-развилок `{p.MimicCrossForkPercent}%`.");
             sb.AppendLine("- **Метрика предсказателя:** `% угадываний = Read / (Read + Fooled)` на развилках с Мимиком (`WasMimic`).");
             sb.AppendLine("- **Цель:** `60–70%` у привычных ботов («Привычный правша», «Чередующий»), `~50%` (`45–55%`) у «Случайного».");
             sb.AppendLine();
@@ -25,8 +28,8 @@ namespace Horse.Sim.Reporting
             // 1. Main summary table
             sb.AppendLine("## 1. Сводная таблица по ботам");
             sb.AppendLine();
-            sb.AppendLine("| Бот | % угадываний Мимика (Read / Fork) | Цель | Статус | Длина забега (ср. / мин–макс ходов; рядов) | Баланс энергии (старт → финиш; ср.; Δ/ход; кураж) | Серии промахов Мимика — `Fooled` (макс / ср. / ≥3) | Серии промахов по меткам (макс / ср.) |");
-            sb.AppendLine("|---|---:|---:|:---:|---|---:|---:|---:|");
+            sb.AppendLine("| Бот | % угадываний Мимика (Read / Fork) | Цель | Статус | Длина забега (ср. / мин–макс ходов; рядов) | Ср. очки | Баланс энергии (старт → финиш; ср.; Δ/ход; кураж; пощада) | Серии промахов Мимика — `Fooled` (макс / ср. / ≥3) | Серии промахов по меткам (макс / ср.) |");
+            sb.AppendLine("|---|---:|---:|:---:|---|---:|---:|---:|---:|");
 
             for (int i = 0; i < reports.Count; i++)
             {
@@ -42,12 +45,13 @@ namespace Horse.Sim.Reporting
 
                 string predStr = $"{r.OverallPredictedPct.ToString("F1", Inv)}% ({r.TotalMimicRead}/{r.TotalMimicForksResolved})";
                 string lenStr = $"{r.AvgMoves.ToString("F1", Inv)} ({r.MinMoves}–{r.MaxMoves}); {r.AvgFinalRow.ToString("F1", Inv)} р.";
-                string energyStr = $"{r.AvgStartEnergy.ToString("F0", Inv)} → {r.AvgFinalEnergy.ToString("F1", Inv)} (ср. {r.AvgMeanEnergy.ToString("F1", Inv)}, {FormatSigned(r.NetEnergyDeltaPerMove)}/ход, кураж×{r.TotalCourageTriggers})";
+                string scoreStr = $"{r.AvgScore.ToString("F0", Inv)}";
+                string energyStr = $"{r.AvgStartEnergy.ToString("F0", Inv)} → {r.AvgFinalEnergy.ToString("F1", Inv)} (ср. {r.AvgMeanEnergy.ToString("F1", Inv)}, {FormatSigned(r.NetEnergyDeltaPerMove)}/ход, кураж×{r.TotalCourageTriggers}, пощада×{r.TotalMercyTriggers})";
                 string mimicStreakStr = $"{r.MaxMimicMissStreak} / {r.AvgMimicMissStreak.ToString("F2", Inv)} / {r.MimicMissStreaks3Plus}";
                 string markStreakStr = $"{r.MaxMarkMissStreak} / {r.AvgMarkMissStreak.ToString("F2", Inv)}";
 
                 sb.AppendLine(
-                    $"| {r.Bot.DisplayName} | {predStr} | {targetStr} | {statusStr} | {lenStr} | {energyStr} | {mimicStreakStr} | {markStreakStr} |");
+                    $"| {r.Bot.DisplayName} | {predStr} | {targetStr} | {statusStr} | {lenStr} | {scoreStr} | {energyStr} | {mimicStreakStr} | {markStreakStr} |");
             }
 
             sb.AppendLine();
@@ -55,8 +59,8 @@ namespace Horse.Sim.Reporting
             // 2. Predictor accuracy progression along the run
             sb.AppendLine("## 2. % угадываний предсказателя по ходу забега");
             sb.AppendLine();
-            sb.AppendLine("| Бот | Развилок Мимика / забег | Развилки 1–10 | Развилки 11–25 | Развилки 26+ | Q1 (начало) | Q2 | Q3 | Q4 (финал) | Прикормка / Смена |");
-            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+            sb.AppendLine("| Бот | Развилок Мимика / забег | Доля L/R-развилок | Развилки 1–10 | Развилки 11–25 | Развилки 26+ | Q1 (начало) | Q2 | Q3 | Q4 (финал) | Прикормка / Смена |");
+            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 
             for (int i = 0; i < reports.Count; i++)
             {
@@ -69,7 +73,7 @@ namespace Horse.Sim.Reporting
                     : "—";
 
                 sb.AppendLine(
-                    $"| {r.Bot.DisplayName} | {r.AvgMimicForksPerRun.ToString("F1", Inv)} | {earlyStr} | {midStr} | {lateStr} | {r.Q1PredictedPct.ToString("F1", Inv)}% | {r.Q2PredictedPct.ToString("F1", Inv)}% | {r.Q3PredictedPct.ToString("F1", Inv)}% | {r.Q4PredictedPct.ToString("F1", Inv)}% | {phaseCol} |");
+                    $"| {r.Bot.DisplayName} | {r.AvgMimicForksPerRun.ToString("F1", Inv)} | {r.CrossForkPct.ToString("F1", Inv)}% | {earlyStr} | {midStr} | {lateStr} | {r.Q1PredictedPct.ToString("F1", Inv)}% | {r.Q2PredictedPct.ToString("F1", Inv)}% | {r.Q3PredictedPct.ToString("F1", Inv)}% | {r.Q4PredictedPct.ToString("F1", Inv)}% | {phaseCol} |");
             }
 
             sb.AppendLine();
@@ -77,15 +81,15 @@ namespace Horse.Sim.Reporting
             // 3. Energy & run termination breakdown
             sb.AppendLine("## 3. Детализация энергии и причин окончания забега");
             sb.AppendLine();
-            sb.AppendLine("| Бот | Забегов | Exhausted (E=0) | Swept | Дошли до лимита | Мин..Макс энергия | Средняя энергия | Попадания по меткам |");
-            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|");
+            sb.AppendLine("| Бот | Забегов | Exhausted (E=0) | Swept | Дошли до лимита | Мин..Макс энергия | Средняя энергия | Пощада (всего) | Попадания по меткам |");
+            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
 
             for (int i = 0; i < reports.Count; i++)
             {
                 BotAggregateReport r = reports[i];
                 int survivedCap = r.TotalRuns - r.ExhaustedRuns - r.SweptRuns;
                 sb.AppendLine(
-                    $"| {r.Bot.DisplayName} | {r.TotalRuns} | {r.ExhaustedRuns} | {r.SweptRuns} | {survivedCap} | {r.MinObservedEnergy}..{r.MaxObservedEnergy} | {r.AvgMeanEnergy.ToString("F1", Inv)} | {r.OverallHitPct.ToString("F1", Inv)}% |");
+                    $"| {r.Bot.DisplayName} | {r.TotalRuns} | {r.ExhaustedRuns} | {r.SweptRuns} | {survivedCap} | {r.MinObservedEnergy}..{r.MaxObservedEnergy} | {r.AvgMeanEnergy.ToString("F1", Inv)} | {r.TotalMercyTriggers} | {r.OverallHitPct.ToString("F1", Inv)}% |");
             }
 
             sb.AppendLine();
@@ -154,13 +158,14 @@ namespace Horse.Sim.Reporting
             IReadOnlyList<BotAggregateReport> reports,
             SimulationConfig config)
         {
+            GameParams p = GameParams.CreateDefault();
             var sb = new StringBuilder();
-            sb.AppendLine("## 5. Дополнительный аудит: перенос `PlayerProfile` между забегами (`ProfileCarryOverPercent = 60%`)");
+            sb.AppendLine($"## 5. Аудит переноса `PlayerProfile` между забегами (`ProfileCarryOverPercent = {p.ProfileCarryOverPercent}%`)");
             sb.AppendLine();
             sb.AppendLine($"Прогон {config.RunCount} последовательных забегов на одного бота с сохранением профиля (`profile.RecordRun(session)`):");
             sb.AppendLine();
-            sb.AppendLine("| Бот | % угадываний Мимика | Цель | Статус | Развилки 1–10 | Развилки 11–25 | Развилки 26+ | Ср. длина забега | Кураж |");
-            sb.AppendLine("|---|---:|---:|:---:|---:|---:|---:|---:|---:|");
+            sb.AppendLine("| Бот | % угадываний Мимика | Цель | Статус | Развилки 1–10 | Развилки 11–25 | Развилки 26+ | Ср. длина забега | Ср. очки | Кураж | Пощада | Серии промахов Мимика (макс / ср.) |");
+            sb.AppendLine("|---|---:|---:|:---:|---:|---:|---:|---|---:|---:|---:|---:|");
 
             var balanceWarnings = new List<string>();
 
@@ -179,28 +184,29 @@ namespace Horse.Sim.Reporting
                 string lateStr = r.LateForkSamples > 0 ? $"{r.LatePredictedPct.ToString("F1", Inv)}%" : "—";
 
                 sb.AppendLine(
-                    $"| {r.Bot.DisplayName} | {r.OverallPredictedPct.ToString("F1", Inv)}% ({r.TotalMimicRead}/{r.TotalMimicForksResolved}) | {targetStr} | {statusStr} | {earlyStr} | {midStr} | {lateStr} | {r.AvgMoves.ToString("F1", Inv)} ход. / {r.AvgFinalRow.ToString("F1", Inv)} р. | {r.TotalCourageTriggers} |");
+                    $"| {r.Bot.DisplayName} | {r.OverallPredictedPct.ToString("F1", Inv)}% ({r.TotalMimicRead}/{r.TotalMimicForksResolved}) | {targetStr} | {statusStr} | {earlyStr} | {midStr} | {lateStr} | {r.AvgMoves.ToString("F1", Inv)} ход. / {r.AvgFinalRow.ToString("F1", Inv)} р. | {r.AvgScore.ToString("F0", Inv)} | {r.TotalCourageTriggers} | {r.TotalMercyTriggers} | {r.MaxMimicMissStreak} / {r.AvgMimicMissStreak.ToString("F2", Inv)} |");
 
                 if (r.Bot.HasStrictAccuracyTarget && !r.MeetsAccuracyTarget)
                 {
                     balanceWarnings.Add(
-                        $"- **[BALANCE_CARRYOVER] {r.Bot.DisplayName}**: при переносе `PlayerProfile` точность Мимика вырастает до `{r.OverallPredictedPct.ToString("F1", Inv)}%` (цель `{targetStr}`), с первых же развилок 1–10 — `{earlyStr}`.");
+                        $"- **[BALANCE_CARRYOVER] {r.Bot.DisplayName}**: при переносе `PlayerProfile` точность Мимика составила `{r.OverallPredictedPct.ToString("F1", Inv)}%` (цель `{targetStr}`), на развилках 1–10 — `{earlyStr}`.");
                 }
             }
 
             sb.AppendLine();
-            sb.AppendLine("### Выводы и замечания по балансу `Horse.Core` (без изменения кода ядра)");
+            sb.AppendLine("### Выводы по переносу профиля");
             sb.AppendLine();
-            if (balanceWarnings.Count > 0)
+            if (balanceWarnings.Count == 0)
+            {
+                sb.AppendLine($"При `ProfileCarryOverPercent = {p.ProfileCarryOverPercent}%`, `PredictorDecayPermille = {p.PredictorDecayPermille}` и правиле пощады (`>{p.MercyReadPercent}%` за `{p.MercyWindowForks}` развилок) все боты с целевым коридором уложились в норму, включая первые 1–10 развилок.");
+            }
+            else
             {
                 for (int i = 0; i < balanceWarnings.Count; i++)
                 {
                     sb.AppendLine(balanceWarnings[i]);
                 }
             }
-
-            sb.AppendLine("- **[DESIGN_NOTE / MimicPredictor] Отсутствие внутризабегового забывания (recency decay)**: счётчики `_global` и `_pair` внутри одного забега только растут (деление пополам происходит лишь при `CountCap = 1_000_000`). Из-за этого к концу длинного забега на детерминированных паттернах точность Мимика приближается к 85–95%, а на «Прикармливающем» после нескольких циклов 2–3-граммы запоминают оба паттерна и разрыв между фазами «Прикормка» и «Смена» сглаживается.");
-            sb.AppendLine("- **[DESIGN_NOTE / PlayerProfile] Накопление статистики между забегами (`ProfileCarryOverPercent = 60%`)**: при серии забегов на регулярных паттернах точность с первых же развилок может выходить выше целевого коридора `60–70%`, резко снижая частоту срабатывания Куража.");
 
             return sb.ToString();
         }

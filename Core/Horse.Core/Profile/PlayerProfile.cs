@@ -12,7 +12,8 @@ namespace Horse.Core
     /// </summary>
     public sealed class PlayerProfile
     {
-        public const int CurrentVersion = 1;
+        /// <summary>2 — счётчики предсказателя в фиксированной точке (×MimicPredictor.CountScale). Профили версии 1 конвертируются при чтении.</summary>
+        public const int CurrentVersion = 2;
 
         public int Version = CurrentVersion;
         public string PlayerId = string.Empty;
@@ -33,9 +34,12 @@ namespace Horse.Core
         public int BestFooledStreak;
         public PlayStyle LastStyle = PlayStyle.Rookie;
 
-        /// <summary>Таблица n-грамм предсказателя (MimicPredictor.GlobalTableSize) или null.</summary>
+        /// <summary>
+        /// Таблица n-грамм предсказателя (MimicPredictor.GlobalTableSize) на конец последнего забега, уже с
+        /// внутризабеговым забыванием; одно наблюдение = MimicPredictor.CountScale. null — Мимик вас не знает.
+        /// </summary>
         public int[] PredictorGlobal;
-        /// <summary>Таблица по парам развилки (MimicPredictor.PairTableSize) или null.</summary>
+        /// <summary>Таблица по парам развилки (MimicPredictor.PairTableSize), те же единицы, или null.</summary>
         public int[] PredictorPair;
 
         /// <summary>Пожизненный % угаданных Мимиком.</summary>
@@ -160,11 +164,27 @@ namespace Horse.Core
                 int[] pa = JsonReader.IntArray(pr, "pair");
                 if (g != null && g.Length == MimicPredictor.GlobalTableSize && pa != null && pa.Length == MimicPredictor.PairTableSize)
                 {
+                    if (version < 2)
+                    {
+                        // v1 хранил целые наблюдения без фиксированной точки
+                        UpscaleV1(g);
+                        UpscaleV1(pa);
+                    }
                     p.PredictorGlobal = g;
                     p.PredictorPair = pa;
                 }
             }
             return p;
+        }
+
+        private static void UpscaleV1(int[] counts)
+        {
+            const long max = int.MaxValue / 2;
+            for (int i = 0; i < counts.Length; i++)
+            {
+                long v = (long)counts[i] * MimicPredictor.CountScale;
+                counts[i] = v < 0 ? 0 : (int)Math.Min(v, max);
+            }
         }
 
         private void EnsureArrays()

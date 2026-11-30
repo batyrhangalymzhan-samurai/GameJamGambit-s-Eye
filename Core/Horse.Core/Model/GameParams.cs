@@ -71,11 +71,26 @@ namespace Horse.Core
         public int MimicGrowEveryCycles = 2;
         public int BreatherBlocks = 1;
 
+        /// <summary>
+        /// Правило пощады: сколько последних развилок Мимика (решённых «ПРОЧИТАН»/«ОБМАНУЛ») смотреть.
+        /// 0 — пощада выключена.
+        /// </summary>
+        public int MercyWindowForks = 10;
+        /// <summary>
+        /// Если среди последних MercyWindowForks развилок угадано СТРОГО больше этой доли, % — Мимик
+        /// отступает до конца текущей фазы Мимика (дальше обычная передышка). Лента при этом не меняется.
+        /// </summary>
+        public int MercyReadPercent = 80;
+
         // ---------------- Генератор ----------------
 
         /// <summary>Сколько меток должно быть достижимо С МЕТКИ в спокойной фазе (1 = одна тропа). 0 — без требования.</summary>
         public int CalmTargetsFromMark = 1;
-        /// <summary>В фазе Мимика: с каждой метки ровно столько достижимых меток (2 = развилка).</summary>
+        /// <summary>
+        /// В фазе Мимика: с каждой метки ровно столько достижимых меток (2 = развилка). Исключение — метки
+        /// у края ленты: с них развилка может быть только «в одну сторону», поэтому им разрешена и 1 цель
+        /// (так генератор держит долю MimicCrossForkPercent).
+        /// </summary>
         public int MimicTargetsFromMark = 2;
         /// <summary>В передышке: 0 — без требования (только гарантия ≥ 1).</summary>
         public int BreatherTargetsFromMark = 0;
@@ -83,6 +98,12 @@ namespace Horse.Core
         public int CalmMarksMin = 1, CalmMarksMax = 2;
         public int MimicMarksMin = 1, MimicMarksMax = 3;
         public int BreatherMarksMin = 2, BreatherMarksMax = 3;
+
+        /// <summary>
+        /// Типы развилок в фазе Мимика: доля развилок «влево/вправо» (одна метка слева, другая справа), %.
+        /// Остальные — «длинный/широкий в одну сторону». Генератор держит долю в среднем по ленте.
+        /// </summary>
+        public int MimicCrossForkPercent = 60;
 
         // ---------------- Кураж ----------------
 
@@ -104,8 +125,13 @@ namespace Horse.Core
         public int[] GlobalSmoothing = { 6, 6, 8, 10 };
         /// <summary>То же для статистики конкретной пары направлений на развилке. Старшие уровни консервативнее — меньше подгонки под шум.</summary>
         public int[] PairSmoothing = { 3, 6, 10, 14 };
-        /// <summary>Какой процент накопленной статистики профиля переносится в новый забег (забывание).</summary>
-        public int ProfileCarryOverPercent = 60;
+        /// <summary>
+        /// Забывание внутри забега: на каждой развилке все счётчики предсказателя умножаются на
+        /// PredictorDecayPermille / 1000 (900 = ×0.90, память ≈ 10 последних развилок). 1000 — без забывания.
+        /// </summary>
+        public int PredictorDecayPermille = 900;
+        /// <summary>Какой процент статистики Мимика из профиля переносится в новый забег (забывание между забегами).</summary>
+        public int ProfileCarryOverPercent = 30;
 
         // ---------------- Очки ----------------
 
@@ -149,14 +175,17 @@ namespace Horse.Core
             Require(IntroCalmBlocks >= 0 && CalmBlocksMin >= 0 && CalmBlocksMax >= CalmBlocksMin, "блоки спокойной фазы");
             Require(MimicBlocksStart >= 0 && MimicBlocksMax >= MimicBlocksStart && MimicGrowEveryCycles >= 0, "блоки фазы Мимика");
             Require(BreatherBlocks >= 0, "BreatherBlocks ≥ 0");
+            Require(MercyWindowForks >= 0 && MercyReadPercent >= 0 && MercyReadPercent <= 100, "пощада: MercyWindowForks ≥ 0, MercyReadPercent 0..100");
             Require(CalmBlocksMin + MimicBlocksStart + BreatherBlocks >= 1 && IntroCalmBlocks + MimicBlocksStart + BreatherBlocks >= 1, "цикл волн не может быть пустым");
             Require(CalmTargetsFromMark >= 0 && MimicTargetsFromMark >= 0 && BreatherTargetsFromMark >= 0, "цели генератора ≥ 0");
             Require(CalmMarksMin >= 0 && CalmMarksMax >= CalmMarksMin && MimicMarksMin >= 0 && MimicMarksMax >= MimicMarksMin && BreatherMarksMin >= 0 && BreatherMarksMax >= BreatherMarksMin, "диапазоны меток в ряду");
+            Require(MimicCrossForkPercent >= 0 && MimicCrossForkPercent <= 100, "MimicCrossForkPercent 0..100");
             Require(CourageStreak >= 1 && CourageMinMs >= 0 && CourageMaxMs >= CourageMinMs, "параметры куража");
             Require(PriorRightPercent > 0 && PriorRightPercent < 100 && PriorLongPercent > 0 && PriorLongPercent < 100, "стартовые веса 1..99%");
             Require(GlobalSmoothing != null && GlobalSmoothing.Length == 4 && PairSmoothing != null && PairSmoothing.Length == 4, "сглаживание: по 4 уровня");
             foreach (int k in GlobalSmoothing) Require(k >= 1, "сглаживание ≥ 1");
             foreach (int k in PairSmoothing) Require(k >= 1, "сглаживание ≥ 1");
+            Require(PredictorDecayPermille >= 1 && PredictorDecayPermille <= 1000, "PredictorDecayPermille 1..1000");
             Require(ProfileCarryOverPercent >= 0 && ProfileCarryOverPercent <= 100, "ProfileCarryOverPercent 0..100");
         }
 

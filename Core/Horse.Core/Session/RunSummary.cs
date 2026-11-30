@@ -73,6 +73,8 @@ namespace Horse.Core
 
         public int BestFooledStreak { get; internal set; }
         public int CourageCount { get; internal set; }
+        /// <summary>Сколько раз срабатывало правило пощады (Мимик отступал).</summary>
+        public int MercyCount { get; internal set; }
         public int FinalEnergy { get; internal set; }
         public int PeakEnergy { get; internal set; }
 
@@ -116,6 +118,7 @@ namespace Horse.Core
                 .Field("longPercent", LongPercent)
                 .Field("bestFooledStreak", BestFooledStreak)
                 .Field("courageCount", CourageCount)
+                .Field("mercyCount", MercyCount)
                 .Field("finalEnergy", FinalEnergy)
                 .Field("peakEnergy", PeakEnergy)
                 .Field("style", Style.ToString())

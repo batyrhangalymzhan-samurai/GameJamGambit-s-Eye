@@ -103,7 +103,11 @@ namespace Horse.Sim.Simulation
         public GameOverReason EndReason { get; set; }
         public int SpawnedRowCount { get; set; }
         public int FinalRow { get; set; }
+        public int Score { get; set; }
         public int CourageActivations { get; set; }
+        public int MercyActivations { get; set; }
+        public int MimicCrossForks { get; set; }
+        public int MimicSameSideForks { get; set; }
         public RunSummary CoreSummary { get; set; }
 
         public List<MoveRecord> Moves { get; } = new List<MoveRecord>();
@@ -243,6 +247,12 @@ namespace Horse.Sim.Simulation
         public int ExhaustedRuns { get; }
         public int SweptRuns { get; }
         public int TotalCourageTriggers { get; }
+        public int TotalMercyTriggers { get; }
+        public int TotalMimicCrossForks { get; }
+        public int TotalMimicSameSideForks { get; }
+        public double CrossForkPct { get; }
+        public double AvgScore { get; }
+        public int MaxScore { get; }
 
         // Run length
         public double AvgMoves { get; }
@@ -305,7 +315,10 @@ namespace Horse.Sim.Simulation
             int totalMimicResolved = 0;
             int totalRead = 0;
             int totalFooled = 0;
-            int gameOvers = 0, exhausted = 0, swept = 0, courageTotal = 0;
+            int gameOvers = 0, exhausted = 0, swept = 0, courageTotal = 0, mercyTotal = 0;
+            int crossForksTotal = 0, sameForksTotal = 0;
+            long sumScore = 0;
+            int maxScore = 0;
 
             int minMoves = int.MaxValue, maxMoves = 0;
             int sumRows = 0, minRow = int.MaxValue, maxRow = 0;
@@ -332,6 +345,11 @@ namespace Horse.Sim.Simulation
                 if (run.EndReason == GameOverReason.Exhausted) exhausted++;
                 if (run.EndReason == GameOverReason.Swept) swept++;
                 courageTotal += run.CourageActivations;
+                mercyTotal += run.MercyActivations;
+                crossForksTotal += run.MimicCrossForks;
+                sameForksTotal += run.MimicSameSideForks;
+                sumScore += run.Score;
+                if (run.Score > maxScore) maxScore = run.Score;
 
                 int n = run.LandedMoves;
                 totalMoves += n;
@@ -426,6 +444,12 @@ namespace Horse.Sim.Simulation
             ExhaustedRuns = exhausted;
             SweptRuns = swept;
             TotalCourageTriggers = courageTotal;
+            TotalMercyTriggers = mercyTotal;
+            TotalMimicCrossForks = crossForksTotal;
+            TotalMimicSameSideForks = sameForksTotal;
+            CrossForkPct = Pct(crossForksTotal, crossForksTotal + sameForksTotal);
+            AvgScore = (double)sumScore / runs.Count;
+            MaxScore = maxScore;
 
             AvgMoves = (double)totalMoves / runs.Count;
             MinMoves = minMoves == int.MaxValue ? 0 : minMoves;

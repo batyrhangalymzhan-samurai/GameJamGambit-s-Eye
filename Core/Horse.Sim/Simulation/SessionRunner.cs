@@ -78,6 +78,15 @@ namespace Horse.Sim.Simulation
                     lastMove,
                     lastResult);
 
+                WindowInfo currentWin = tracked.CurrentWindow;
+                if (currentWin.IsFork && currentWin.Phase == WavePhase.Mimic)
+                {
+                    if (currentWin.ForkA.IsRight() != currentWin.ForkB.IsRight())
+                        metrics.MimicCrossForks++;
+                    else
+                        metrics.MimicSameSideForks++;
+                }
+
                 JumpDir chosen = bot.ChooseMove(ctx);
 
                 Cell fromBefore = tracked.Horse;
@@ -121,6 +130,11 @@ namespace Horse.Sim.Simulation
                     metrics.CourageActivations++;
                 }
 
+                if (result.MercyTriggered)
+                {
+                    metrics.MercyActivations++;
+                }
+
                 bool isSwitch = baitBot != null && baitBot.IsInSwitchPhase(step);
                 metrics.Moves.Add(new MoveRecord(step, chosen, result, isSwitch));
 
@@ -143,6 +157,7 @@ namespace Horse.Sim.Simulation
             metrics.EndReason = tracked.FinalSummary != null ? tracked.FinalSummary.Reason : GameOverReason.None;
             metrics.SpawnedRowCount = tracked.SpawnedRows.Count;
             metrics.FinalRow = tracked.Horse.Row;
+            metrics.Score = tracked.FinalSummary != null ? tracked.FinalSummary.Score : 0;
             metrics.CoreSummary = tracked.FinalSummary;
 
             if (profile != null && tracked.IsGameOver)
