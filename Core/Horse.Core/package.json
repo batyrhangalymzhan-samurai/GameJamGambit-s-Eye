@@ -1,6 +1,6 @@
 {
   "name": "com.horse.core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "Horse Core",
   "description": "Deterministic pure C# gameplay core for Horse (no UnityEngine). Shared by the Unity client and the multiplayer server.",
   "unity": "6000.0"

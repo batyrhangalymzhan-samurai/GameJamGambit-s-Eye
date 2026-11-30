@@ -20,6 +20,8 @@ namespace Horse.Core
     /// MimicCrossForkPercent (накопительно по ленте; остальное — «длинный/широкий в одну сторону»).
     /// С метки у края ленты обе цели всегда по одну сторону, поэтому такой метке разрешено иметь
     /// и одну цель (не развилка): генератор сам решает, нужна ли там развилка «в одну сторону».
+    /// Свободные развилки спокойной фазы: доля меток с 2 целями вместо 1 держится около CalmForkPercent
+    /// (там Мимик не предсказывает, но учится — игрок может «прикормить» его привычкой).
     /// Каждый блок использует собственный поток PCG32 = f(seed, номер блока).
     /// </summary>
     public sealed class TrackGenerator
@@ -47,6 +49,7 @@ namespace Horse.Core
         private Pcg32 _rng;
         private int _rngBlock = -1;
         private int _crossForks, _sameForks;
+        private int _calmForkMarks, _calmMarks;
 
         public TrackGenerator(int seed, GameParams p, WaveDirector director)
         {
@@ -78,6 +81,9 @@ namespace Horse.Core
 
         /// <summary>Сколько развилок с меток в фазе Мимика сгенерировано: «влево/вправо» и «в одну сторону».</summary>
         public int MimicCrossForks => _crossForks;
+        /// <summary>Меток в спокойной фазе: всего и сколько из них — свободная развилка (2 цели).</summary>
+        public int CalmMarks => _calmMarks;
+        public int CalmForkMarks => _calmForkMarks;
         public int MimicSameSideForks => _sameForks;
 
         /// <summary>Ряд по номеру; при необходимости догенерирует ленту.</summary>
@@ -141,7 +147,13 @@ namespace Horse.Core
             // метки рядов r-2 / r-1 в фазе Мимика: у края допускается 1 цель, и их развилки идут в долю типов
             bool mimic2 = hasPrev2 && prev2.Phase == WavePhase.Mimic;
             bool mimic1 = prev1.Phase == WavePhase.Mimic;
-            bool mix = mimic2 || mimic1;
+            // метки спокойной фазы: допускается свободная развилка (на 1 цель больше), доля — CalmForkPercent
+            bool calmFlex = _p.CalmForkPercent > 0;
+            bool calm2 = calmFlex && hasPrev2 && prev2.Phase == WavePhase.Calm;
+            bool calm1 = calmFlex && prev1.Phase == WavePhase.Calm;
+            Flex flex2 = mimic2 ? Flex.Edge : calm2 ? Flex.Extra : Flex.None;
+            Flex flex1 = mimic1 ? Flex.Edge : calm1 ? Flex.Extra : Flex.None;
+            bool mix = mimic2 || mimic1 || calm2;
             MarksRange(plan.Phase, out int minMarks, out int maxMarks);
 
             int best = int.MaxValue;
@@ -154,13 +166,14 @@ namespace Horse.Core
                     {
                         int t = _pop[m1 & _near[c]] + _pop[m & _far[c]];
                         if (t == 0) pen += HardPenalty;
-                        else if (t2 > 0 && ((m2 >> c) & 1) != 0 && !TargetsOk(t, t2, mimic2, c)) pen += ExactPenalty;
+                        else if (t2 > 0 && ((m2 >> c) & 1) != 0 && !TargetsOk(t, t2, flex2, c)) pen += ExactPenalty;
                     }
                 }
-                if (!FutureFeasible(m1, t1, mimic1, m)) pen += FuturePenalty;
+                if (!FutureFeasible(m1, t1, flex1, m)) pen += FuturePenalty;
                 if (mix)
                 {
-                    int e = ForkMixError(mimic2 ? m2 : 0, mimic1 ? m1 : 0, m1, m);
+                    int e = (mimic2 || mimic1 ? ForkMixError(mimic2 ? m2 : 0, mimic1 ? m1 : 0, m1, m) : 0)
+                        + (calm2 ? CalmForkError(m2, m1, m, t2) : 0);
                     _mixError[m] = e;
                     pen += (int)(((long)ForkMixWeight * e + 50) / 100);
                 }
@@ -190,6 +203,12 @@ namespace Horse.Core
                 if (_penalty[m] != best) continue;
                 roll -= Weight(plan.Phase, m, m1);
                 if (roll >= 0) continue;
+                if (calm2)
+                {
+                    CountCalm(m2, m1, m, t2, out int forkMarks, out int marks);
+                    _calmForkMarks += forkMarks;
+                    _calmMarks += marks;
+                }
                 if (mimic2)
                 {
                     CountForks(m2, m1, m, out int cross, out int forks);
@@ -254,7 +273,29 @@ namespace Horse.Core
         /// Существует ли ряд r+1, при котором все клетки ряда r-1 имеют цель,
         /// а метки ряда r-1 — ровно нужное число целей.
         /// </summary>
-        private bool FutureFeasible(int m1, int t1, bool flex1, int m)
+        private enum Flex : byte { None, Edge, Extra }
+
+        /// <summary>Метки ряда r-2 спокойной фазы: сколько всего и сколько с t2 + 1 целями (свободная развилка).</summary>
+        private void CountCalm(int m2, int m1, int m, int t2, out int forkMarks, out int marks)
+        {
+            forkMarks = marks = 0;
+            for (int c = 0; c < _cols; c++)
+            {
+                if (((m2 >> c) & 1) == 0) continue;
+                marks++;
+                if (_pop[m1 & _near[c]] + _pop[m & _far[c]] == t2 + 1) forkMarks++;
+            }
+        }
+
+        /// <summary>Отклонение доли свободных развилок спокойной фазы от CalmForkPercent (в сотых долях метки).</summary>
+        private int CalmForkError(int m2, int m1, int m, int t2)
+        {
+            CountCalm(m2, m1, m, t2, out int f, out int n);
+            long dev = Math.Abs(100L * (_calmForkMarks + f) - (long)_p.CalmForkPercent * (_calmMarks + n));
+            return (int)Math.Min(int.MaxValue / 2, dev);
+        }
+
+        private bool FutureFeasible(int m1, int t1, Flex flex1, int m)
         {
             for (int q = 0; q < _patterns; q++)
             {
@@ -273,7 +314,16 @@ namespace Horse.Core
         /// Число целей t с метки в колонке c подходит под требование need. В фазе Мимика (flex) метка у края
         /// может иметь меньше целей (1 — не развилка): развилка «влево/вправо» оттуда невозможна.
         /// </summary>
-        private bool TargetsOk(int t, int need, bool flex, int c) => t == need || (flex && t >= 1 && t < need && IsEdge(c));
+        private bool TargetsOk(int t, int need, Flex flex, int c)
+        {
+            if (t == need) return true;
+            switch (flex)
+            {
+                case Flex.Edge: return t >= 1 && t < need && IsEdge(c);
+                case Flex.Extra: return t == need + 1;
+                default: return false;
+            }
+        }
 
         private int Weight(WavePhase phase, int m, int prevMask)
         {

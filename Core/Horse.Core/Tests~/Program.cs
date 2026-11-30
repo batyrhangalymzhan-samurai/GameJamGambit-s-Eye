@@ -27,12 +27,18 @@ namespace Horse.Core.Tests
             Test("Энергия: попадание, промах, таймаут, ограничение 0..100", EnergyRules);
             Test("Мимик: прогноз записан в начале окна и не меняется", MimicCommitBeforeInput);
             Test("Мимик: ПРОЧИТАН = −8 − расход окна", ReadOutcome);
-            Test("Мимик: ОБМАНУЛ = двойная энергия, серия включает кураж", FooledOutcome);
+            Test("Мимик: ОБМАНУЛ по серии 6/10/14, очки × серия, блеф, кураж на 4-м", FooledOutcome);
+            Test("Мимик: публичная уверенность окна без направления", PublicConfidence);
+            Test("Пощада: 9–10 из 10 угадано и средняя уверенность ≥ 65%", MercyRule);
+            Test("Расход окна: 4, с 4-го цикла волн 5", LateWindowCost);
             Test("Кураж: окна в интервале не списывают расход", CourageWindows);
             Test("Кураж: длительность 4–5 с", CourageDurationRange);
             Test("Предсказатель: стартовые веса (правша, длинный прыжок)", PredictorPriors);
             Test("Предсказатель: учится привычке на развилке", PredictorLearnsHabit);
             Test("Предсказатель: n-граммы ловят чередование", PredictorLearnsAlternation);
+            Test("Предсказатель: учится на ходах с выбором, вынужденные не учат", PredictorForcedMoves);
+            Test("Предсказатель: парная статистика смешивается с глобальной по весу", PredictorPairWeight);
+            Test("Баланс: «прикорм → слом» живёт дольше случайного", CalmBaitBeatsRandom);
             Test("Лента: без ходов коня накрывает (Swept)", SweptWhenIdle);
             Test("Лента: большой dt эквивалентен мелким шагам", BigTickEquivalent);
             Test("Энергия 0 → Exhausted", ExhaustedWhenMissing);
@@ -53,8 +59,11 @@ namespace Horse.Core.Tests
 
         private static void GeneratorGuarantee()
         {
+            // Правила v0.3: Calm — с метки 1 цель или свободная развилка (2), развилок ≈ CalmForkPercent;
+            // Mimic — с внутренней метки ровно 2, с метки у края 1 или 2; доля «влево/вправо» ≈ MimicCrossForkPercent.
             var p = GameParams.CreateDefault();
-            long calmMarks = 0, calmExact = 0, mimicMarks = 0, mimicExact = 0, rows = 0;
+            long calmMarks = 0, calmOk = 0, calmForks = 0, inner = 0, innerExact = 0, edge = 0, edgeOk = 0, rows = 0;
+            long cross = 0, same = 0;
             for (int seed = 1; seed <= 300; seed++)
             {
                 var gen = new TrackGenerator(seed, p, new WaveDirector(seed, p));
@@ -67,15 +76,32 @@ namespace Horse.Core.Tests
                         int t = gen.CountMarkTargets(c, y);
                         Check(t >= 1, "seed " + seed + " клетка (" + c + "," + y + ") без достижимой метки");
                         if (!row.HasMark(c)) continue;
-                        if (row.Phase == WavePhase.Calm) { calmMarks++; if (t == 1) calmExact++; }
-                        if (row.Phase == WavePhase.Mimic) { mimicMarks++; if (t == 2) mimicExact++; }
+                        if (row.Phase == WavePhase.Calm)
+                        {
+                            calmMarks++;
+                            if (t == 1 || t == 2) calmOk++;
+                            if (t == 2) calmForks++;
+                        }
+                        else if (row.Phase == WavePhase.Mimic)
+                        {
+                            bool isEdge = c == 0 || c == p.Columns - 1;
+                            if (isEdge) { edge++; if (t == 1 || t == 2) edgeOk++; }
+                            else { inner++; if (t == 2) innerExact++; }
+                        }
                     }
                 }
+                cross += gen.MimicCrossForks;
+                same += gen.MimicSameSideForks;
             }
-            int calmPct = Pct(calmExact, calmMarks), mimicPct = Pct(mimicExact, mimicMarks);
-            Info(rows + " рядов; с метки ровно 1 цель в Calm: " + calmPct + "%, ровно 2 (развилка) в Mimic: " + mimicPct + "%");
-            Check(mimicPct >= 90, "в фазе Мимика развилок с меток слишком мало: " + mimicPct + "%");
-            Check(calmPct >= 80, "в спокойной фазе одиночных троп слишком мало: " + calmPct + "%");
+            int calmOkPct = Pct(calmOk, calmMarks), calmForkPct = Pct(calmForks, calmMarks);
+            int innerPct = Pct(innerExact, inner), edgePct = Pct(edgeOk, edge), crossPct = Pct(cross, cross + same);
+            Info(rows + " рядов; Calm: 1–2 цели " + calmOkPct + "%, свободных развилок " + calmForkPct + "%; Mimic: внутренние метки ровно 2 — "
+                 + innerPct + "%, у края 1–2 — " + edgePct + "%; «влево/вправо» " + crossPct + "%");
+            Check(innerPct >= 95, "в фазе Мимика внутренних меток без развилки слишком много: " + innerPct + "%");
+            Check(edgePct >= 95, "метки у края в фазе Мимика: " + edgePct + "%");
+            Check(calmOkPct >= 95, "в спокойной фазе метки с 1–2 целями: " + calmOkPct + "%");
+            Check(Math.Abs(calmForkPct - p.CalmForkPercent) <= 5, "доля свободных развилок в спокойной фазе " + calmForkPct + "%, цель " + p.CalmForkPercent);
+            Check(Math.Abs(crossPct - p.MimicCrossForkPercent) <= 5, "доля развилок «влево/вправо» " + crossPct + "%, цель " + p.MimicCrossForkPercent);
         }
 
         private static void GeneratorDeterminism()
@@ -228,7 +254,9 @@ namespace Horse.Core.Tests
             {
                 if (!m.WasMimic) return;
                 Eq(MoveOutcome.Read, m.Outcome, "бот всегда прыгает на прогноз");
-                if (!m.CostWaived && m.Energy > 0) Eq(-8 - 4, m.EnergyDelta, "ПРОЧИТАН −8 и расход 4");
+                int cost = s.CurrentWindow.WindowCost;
+                Check(cost == (m.CostWaived ? 0 : s.CurrentWindow.Cycle >= 3 ? 5 : 4), "расход окна");
+                if (m.Energy > 0) Eq(-8 - cost, m.EnergyDelta, "ПРОЧИТАН −8 и расход окна");
                 reads++;
             };
             Play(s, ReadBot(2));
@@ -240,22 +268,115 @@ namespace Horse.Core.Tests
         private static void FooledOutcome()
         {
             var s = new GameSession(21);
-            int fooled = 0, triggers = 0;
+            int fooled = 0, triggers = 0, bluffs = 0, run = 0;
+            long fooledScore = 0;
             s.OnMoved += m =>
             {
                 if (m.CourageTriggered) triggers++;
-                if (!m.WasMimic) return;
+                if (!m.WasMimic) { if (m.Outcome == MoveOutcome.Miss || m.Outcome == MoveOutcome.Timeout) run = 0; return; }
                 Eq(MoveOutcome.Fooled, m.Outcome, "бот всегда обманывает");
-                int expected = 6 * 2 - (m.CostWaived ? 0 : 4);
-                if (m.Energy < 100) Eq(expected, m.EnergyDelta, "ОБМАНУЛ: 2×6 и расход");
                 fooled++;
-                if (fooled == 3) Check(m.CourageTriggered, "3 ОБМАНУЛ подряд включают кураж");
+                run++;
+                Eq(run, m.FooledStreak, "длина серии в MoveResult");
+                int confidence = s.Journal.Last.ConfidencePercent;
+                Eq(confidence >= 70, m.IsBluff, "блеф ⇔ уверенность ≥ 70 (была " + confidence + ")");
+                if (m.IsBluff) bluffs++;
+                int gain = run == 1 ? 6 : run == 2 ? 10 : 14;
+                int expected = gain + (m.IsBluff ? 6 : 0) - s.CurrentWindow.WindowCost;
+                if (m.Energy < 100) Eq(expected, m.EnergyDelta, "ОБМАНУЛ №" + run + " подряд" + (m.IsBluff ? " (блеф)" : ""));
+                fooledScore += 25L * run * (m.IsBluff ? 2 : 1);
+                if (fooled == 3) Check(!m.CourageTriggered, "3 ОБМАНУЛ ещё не кураж");
+                if (fooled == 4) Check(m.CourageTriggered, "4 ОБМАНУЛ подряд включают кураж");
             };
             Play(s, FoolBot(3), maxSeconds: 240);
-            Check(fooled >= 3, "мало развилок: " + fooled);
-            Eq(0, s.Summary.GuessedPercent, "Мимик не угадал ничего");
-            Check(s.Summary.CourageCount == triggers && triggers >= 1, "кураж учтён в сводке");
-            Check(s.Summary.BestFooledStreak >= 3, "лучшая серия");
+            Check(fooled >= 4, "мало развилок: " + fooled);
+            Check(bluffs >= 1 && bluffs < fooled, "нужны и блефы, и обычные ОБМАНУЛ: " + bluffs + " из " + fooled);
+            RunSummary r = s.Summary;
+            Eq(0, r.GuessedPercent, "Мимик не угадал ничего");
+            Check(r.CourageCount == triggers && triggers >= 1, "кураж учтён в сводке");
+            Check(r.BestFooledStreak >= 4, "лучшая серия");
+            Eq(bluffs, r.BluffCount, "блефы в «Досье»");
+            Eq(r.Distance * 10 + (r.Hits - r.ReadCount) * 5 + fooledScore, (long)r.Score, "очки: ряды + попадания + ОБМАНУЛ × серия × блеф");
+        }
+
+        private static void PublicConfidence()
+        {
+            var s = new GameSession(5);
+            int mimic = 0, plain = 0, pendingConfidence = 0;
+            s.OnWindowStarted += w =>
+            {
+                Eq(w.MimicConfidencePercent, s.MimicConfidencePercent, "свойство сессии = поле окна");
+                if (w.IsMimic)
+                {
+                    mimic++;
+                    Check(w.MimicConfidencePercent >= 50 && w.MimicConfidencePercent <= 100, "уверенность 50..100");
+                    MimicJournalEntry e = s.Journal.Last;
+                    Check(e.Prediction == null && e.ConfidencePercent == -1, "направление и запись журнала скрыты до хода");
+                    pendingConfidence = w.MimicConfidencePercent;
+                }
+                else
+                {
+                    plain++;
+                    Eq(0, w.MimicConfidencePercent, "без прогноза уверенность 0");
+                }
+            };
+            s.OnMoved += m =>
+            {
+                if (m.WasMimic) Eq(pendingConfidence, s.Journal.Last.ConfidencePercent, "после хода журнал раскрывает ту же уверенность");
+            };
+            Play(s, MarkBot(5), maxSeconds: 240);
+            Check(mimic >= 5 && plain >= 5, "окна с Мимиком и без: " + mimic + "/" + plain);
+        }
+
+        private static void MercyRule()
+        {
+            var p = GameParams.CreateDefault();
+            // ряд 16 — блок 2, фаза Мимика первого цикла (блоки 0–1 разминка); фаза кончается на ряду 24
+            WaveDirector Fresh() { var d = new WaveDirector(1, p); Eq(WavePhase.Mimic, d.GetPhase(16), "ряд 16 — Мимик"); return d; }
+            bool Feed(WaveDirector d, int reads, int fooled, int confidence)
+            {
+                bool any = false;
+                for (int i = 0; i < fooled; i++) any |= d.RecordMimicVerdict(false, confidence, 16);
+                for (int i = 0; i < reads; i++) any |= d.RecordMimicVerdict(true, confidence, 16);
+                return any;
+            }
+            Check(Feed(Fresh(), 10, 0, 65), "10 из 10 при уверенности 65% → пощада");
+            Check(Feed(Fresh(), 9, 1, 70), "9 из 10 при уверенности 70% → пощада");
+            Check(!Feed(Fresh(), 8, 2, 90), "8 из 10 — не пощада");
+            Check(!Feed(Fresh(), 10, 0, 64), "уверенность 64% < 65% — не пощада");
+            WaveDirector d1 = Fresh();
+            Check(Feed(d1, 10, 0, 80), "пощада");
+            Check(d1.IsMercyActive(16) && d1.IsMercyActive(23) && !d1.IsMercyActive(24), "пощада до конца фазы Мимика (ряд 24)");
+            Eq(1, d1.MercyCount, "счётчик пощады");
+            Eq(0, d1.RecentForks, "окно наблюдения начинается заново");
+
+            // в живой сессии: бот всегда «прочитан» → Мимик отступает, лента та же
+            var s = new GameSession(21);
+            int mercyEvents = 0, mercyWindows = 0;
+            s.OnMercy += row => mercyEvents++;
+            s.OnWindowStarted += w => { if (w.MercyActive) { mercyWindows++; Check(!w.IsMimic, "под пощадой прогнозов нет"); } };
+            Play(s, ReadBot(4), maxSeconds: 400);
+            Check(mercyEvents >= 1 && mercyEvents == s.Summary.MercyCount, "пощада сработала и учтена: " + mercyEvents);
+            Check(mercyWindows >= 1, "были окна под пощадой");
+        }
+
+        private static void LateWindowCost()
+        {
+            var s = new GameSession(12);
+            int early = 0, late = 0;
+            s.OnWindowStarted += w =>
+            {
+                int expected = w.CourageActive ? 0 : w.Cycle >= 3 ? 5 : 4;
+                Eq(expected, w.WindowCost, "окно #" + w.Index + " цикл " + w.Cycle);
+                if (!w.CourageActive) { if (w.Cycle >= 3) late++; else early++; }
+            };
+            s.OnMoved += m =>
+            {
+                if (m.Outcome == MoveOutcome.Hit && m.Energy > 0 && m.Energy < 100)
+                    Eq(6 - s.CurrentWindow.WindowCost, m.EnergyDelta, "попадание − расход окна");
+            };
+            Play(s, FoolBot(12), maxSeconds: 600);
+            Check(early > 0 && late > 0, "дошли до 4-го цикла: ранних окон " + early + ", поздних " + late);
         }
 
         private static void CourageWindows()
@@ -285,6 +406,7 @@ namespace Horse.Core.Tests
                 else { start = st; end = st + 4_500_000; }
             };
             Play(s, FoolBot(4), maxSeconds: 300);
+            Check(p.CourageStreak == 4, "кураж — 4 ОБМАНУЛ подряд");
             Info("окон: " + checkedWindows + ", из них под куражом: " + waivedWindows + ", включений: " + onEvents);
             Check(waivedWindows >= 4, "кураж должен покрыть несколько окон");
             Check(onEvents >= 1 && offEvents >= 1, "события OnCourageChanged");
@@ -324,10 +446,81 @@ namespace Horse.Core.Tests
             var pr = new MimicPredictor(GameParams.CreateDefault());
             for (int i = 0; i < 6; i++)
             {
-                pr.Observe(JumpDir.LongRight, false, default, default);
-                pr.Observe(JumpDir.WideLeft, true, JumpDir.WideLeft, JumpDir.LongRight);
+                pr.Observe(JumpDir.LongRight, 1, false, default, default);   // вынужденный ход между развилками
+                pr.Observe(JumpDir.WideLeft, 2, true, JumpDir.WideLeft, JumpDir.LongRight);
             }
             Eq(JumpDir.WideLeft, pr.Predict(JumpDir.WideLeft, JumpDir.LongRight), "привычка WideLeft на этой развилке");
+        }
+
+        private static void PredictorForcedMoves()
+        {
+            var p = GameParams.CreateDefault();
+            var fresh = new MimicPredictor(p);
+            var forced = new MimicPredictor(p);
+            var chosen = new MimicPredictor(p);
+            for (int i = 0; i < 10; i++)
+            {
+                forced.Observe(JumpDir.WideLeft, 1, false, default, default);
+                chosen.Observe(JumpDir.WideLeft, 2, false, default, default);   // свободный выбор в спокойной фазе
+            }
+            long[] a = new long[4], b = new long[4], c = new long[4];
+            fresh.ComputeDistribution(JumpDir.WideLeft, JumpDir.LongRight, a);
+            forced.ComputeDistribution(JumpDir.WideLeft, JumpDir.LongRight, b);
+            chosen.ComputeDistribution(JumpDir.WideLeft, JumpDir.LongRight, c);
+            Check(a.SequenceEqual(b), "вынужденные ходы не меняют статистику");
+            Eq(JumpDir.LongRight, fresh.Predict(JumpDir.WideLeft, JumpDir.LongRight), "без данных — стартовые веса");
+            Eq(JumpDir.WideLeft, chosen.Predict(JumpDir.WideLeft, JumpDir.LongRight), "выбор в спокойной фазе учит Мимика");
+        }
+
+        private static void PredictorPairWeight()
+        {
+            // P = (100·Pg + W·Pp) / (100 + W): проверяем по крайним весам 0 (только глобальная) и 10000 (почти только пара)
+            MimicPredictor Make(int w)
+            {
+                var p = GameParams.CreateDefault();
+                p.PairWeightPercent = w;
+                var pr = new MimicPredictor(p);
+                for (int i = 0; i < 8; i++)
+                {
+                    pr.Observe(JumpDir.LongRight, 2, false, default, default);                       // глобально — вправо
+                    pr.Observe(JumpDir.LongLeft, 2, true, JumpDir.LongLeft, JumpDir.LongRight);      // на этой паре — влево
+                }
+                return pr;
+            }
+            long[] g = new long[4], pp = new long[4], d = new long[4], d2 = new long[4];
+            Make(0).ComputeDistribution(JumpDir.LongLeft, JumpDir.LongRight, g);
+            Make(10000).ComputeDistribution(JumpDir.LongLeft, JumpDir.LongRight, pp);
+            Make(100).ComputeDistribution(JumpDir.LongLeft, JumpDir.LongRight, d);
+            Make(200).ComputeDistribution(JumpDir.LongLeft, JumpDir.LongRight, d2);
+            for (int i = 0; i < 4; i++)
+            {
+                // pp — смесь при весе 10000; восстанавливаем чистую парную оценку Pp = (10100·pp − 100·g) / 10000
+                long pure = (10100 * pp[i] - 100 * g[i]) / 10000;
+                Check(Math.Abs(d[i] - (g[i] + pure) / 2) <= 2, "вес 100: поровну, направление " + (JumpDir)i);
+                Check(Math.Abs(d2[i] - (g[i] + 2 * pure) / 3) <= 2, "вес 200: пара вдвое весомее, направление " + (JumpDir)i);
+            }
+            Check(pp[(int)JumpDir.LongLeft] > pp[(int)JumpDir.LongRight] && g[(int)JumpDir.LongLeft] < pp[(int)JumpDir.LongLeft], "пара тянет влево, глобальная — вправо");
+        }
+
+        private static void CalmBaitBeatsRandom()
+        {
+            var bait = new List<int>();
+            var coin = new List<int>();
+            long baitRead = 0, baitFooled = 0, baitBluffs = 0;
+            for (int seed = 1; seed <= 40; seed++)
+            {
+                var a = new GameSession(seed);
+                Play(a, CalmBaitBot(seed), maxSeconds: 600);
+                bait.Add(a.Summary.Distance);
+                baitRead += a.Summary.ReadCount; baitFooled += a.Summary.FooledCount; baitBluffs += a.Summary.BluffCount;
+                var b = new GameSession(seed);
+                Play(b, MarkBot(seed, 50), maxSeconds: 600);
+                coin.Add(b.Summary.Distance);
+            }
+            bait.Sort(); coin.Sort();
+            int mb = bait[bait.Count / 2], mc = coin[coin.Count / 2];
+            Info("медиана: прикорм → слом " + mb + " рядов (Мимик угадал " + Pct(baitRead, baitRead + baitFooled) + "%, блефов " + baitBluffs / 40 + " за забег), монетка " + mc + " рядов");
+            Check(mb > mc, "прикорм → слом должен жить дольше случайного: " + mb + " vs " + mc);
         }
 
         private static void PredictorLearnsAlternation()
@@ -451,7 +644,7 @@ namespace Horse.Core.Tests
             Eq(r.MimicForks, r.ReadCount + r.FooledCount + r.MimicMissed + (s.Journal.Count(e => e.Verdict == MimicVerdict.Abandoned)), "исходы развилок");
             Check(r.GuessedPercent >= 0 && r.GuessedPercent <= 100, "процент угаданных");
             Check(!string.IsNullOrEmpty(r.StyleTitle), "подпись стиля");
-            Check(r.ToJson().Contains("\"guessedPercent\""), "JSON сводки");
+            Check(r.ToJson().Contains("\"guessedPercent\"") && r.ToJson().Contains("\"bluffCount\""), "JSON сводки");
         }
 
         private static void FuzzInvariants()
@@ -491,6 +684,7 @@ namespace Horse.Core.Tests
             {
                 ("честная монетка на развилке ", seed => MarkBot(seed, 50)),
                 ("правша 80% на развилке     ", seed => MarkBot(seed, 80)),
+                ("прикорм → слом (уверен≥70) ", seed => CalmBaitBot(seed)),
                 ("всегда обманывает (оракул) ", seed => FoolBot(seed)),
             })
             {
@@ -577,6 +771,29 @@ namespace Horse.Core.Tests
                 if (!w.IsMimic) return fallback(s);
                 JumpDir pred = s.Journal.Last.SealedPrediction;
                 return pred == w.ForkA ? w.ForkB : w.ForkA;
+            };
+        }
+
+        /// <summary>
+        /// «Прикорм → слом»: вне Мимика (в т.ч. на свободных развилках спокойной фазы) берёт правые/длинные метки;
+        /// в окне Мимика смотрит только на публичную уверенность: если Мимик уверен (≥ 70%), ломает привычку
+        /// (влево/широкий), иначе продолжает прикармливать. Прогноз не подглядывает.
+        /// </summary>
+        private static Bot CalmBaitBot(int seed)
+        {
+            Bot fallback = MarkBot(seed);
+            return s =>
+            {
+                bool bait = !s.CurrentWindow.IsMimic || s.MimicConfidencePercent < 70;
+                LegalMove? best = null;
+                int bestScore = int.MinValue;
+                foreach (LegalMove m in s.GetLegalMoves())
+                {
+                    if (!m.HasMark) continue;
+                    int sc = (m.Dir.IsRight() == bait ? 2 : 0) + (m.Dir.IsLong() == bait ? 1 : 0);
+                    if (sc > bestScore) { bestScore = sc; best = m; }
+                }
+                return best.HasValue ? best.Value.Dir : fallback(s);
             };
         }
 

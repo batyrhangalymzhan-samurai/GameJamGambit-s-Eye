@@ -19,7 +19,9 @@ namespace Horse.Sim
                 new HabitualRightBot(),
                 new AlternatingBot(),
                 new RandomBot(),
-                new BaitAndSwitchBot()
+                new BaitAndSwitchBot(),
+                new PhaseBaitBreakBot(),
+                new HumanBlufferBot()
             };
 
             var selectedBots = new List<IHorseBot>();
@@ -34,7 +36,7 @@ namespace Horse.Sim
 
             if (selectedBots.Count == 0)
             {
-                Console.Error.WriteLine($"Unknown --bot filter '{config.BotFilter}'. Use: all | habitual_right | alternating | random | bait_and_switch");
+                Console.Error.WriteLine($"Unknown --bot filter '{config.BotFilter}'. Use: all | habitual_right | alternating | random | bait_and_switch | phase_bait_break | human_bluffer");
                 return 2;
             }
 
@@ -74,6 +76,41 @@ namespace Horse.Sim
                     + "---" + Environment.NewLine
                     + Environment.NewLine
                     + MarkdownReportBuilder.BuildCarryProfileAuditSection(carryReports, carryCfg);
+            }
+
+            if (config.IncludeLongevityStudy)
+            {
+                var longCfg = new SimulationConfig
+                {
+                    SeedStart = 2000,
+                    RunCount = config.LongevityRunCount,
+                    MaxMovesPerRun = config.LongevityMaxMoves,
+                    TickDeltaTime = config.TickDeltaTime,
+                    CarryProfileAcrossRuns = false
+                };
+
+                IHorseBot[] studyBots =
+                {
+                    new HabitualRightBot(),
+                    new AlternatingBot(),
+                    new RandomBot(),
+                    new BaitAndSwitchBot(),
+                    new PhaseBaitBreakBot(),
+                    new HumanBlufferBot(),
+                    new SelfAwareAntiHabitBot()
+                };
+
+                var longReports = new List<BotAggregateReport>(studyBots.Length);
+                for (int i = 0; i < studyBots.Length; i++)
+                {
+                    Console.WriteLine($"Running LongevityStudy [{studyBots[i].DisplayName}] ({longCfg.RunCount} runs, cap={longCfg.MaxMovesPerRun})...");
+                    longReports.Add(runner.RunBot(studyBots[i], longCfg));
+                }
+
+                markdown += Environment.NewLine
+                    + "---" + Environment.NewLine
+                    + Environment.NewLine
+                    + MarkdownReportBuilder.BuildLongevityStudySection(longReports, longCfg);
             }
 
             Console.WriteLine();
@@ -134,6 +171,18 @@ namespace Horse.Sim
                 else if (arg == "--with-profile-audit")
                 {
                     cfg.IncludeCarryProfileAudit = true;
+                }
+                else if (arg == "--longevity")
+                {
+                    cfg.IncludeLongevityStudy = true;
+                }
+                else if (arg == "--longevity-runs" && i + 1 < args.Length && int.TryParse(args[++i], out int lRuns))
+                {
+                    cfg.LongevityRunCount = Math.Max(1, lRuns);
+                }
+                else if (arg == "--longevity-cap" && i + 1 < args.Length && int.TryParse(args[++i], out int lCap))
+                {
+                    cfg.LongevityMaxMoves = Math.Max(1, lCap);
                 }
             }
 

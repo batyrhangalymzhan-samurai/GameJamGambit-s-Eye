@@ -66,6 +66,7 @@ namespace Horse.Core
         private long _windowDeadline;
         private bool _windowMoved;
         private bool _costWaived;
+        private int _windowCost;
         private bool _isFork;
         private JumpDir _forkA, _forkB;
         private int _markTargets;
@@ -84,7 +85,8 @@ namespace Horse.Core
         private int _courageCount;
 
         // статистика
-        private int _hits, _misses, _timeouts, _forks, _mimicForks, _read, _fooled, _mimicMissed;
+        private int _hits, _misses, _timeouts, _forks, _mimicForks, _read, _fooled, _mimicMissed, _bluffs;
+        private long _fooledScore;
         private long _confidenceSum;
 
         private RunSummary _summary;
@@ -127,7 +129,8 @@ namespace Horse.Core
 
         public Cell Horse => _horse;
         public int Energy => _energy;
-        public int Score => _horse.Row * _p.ScorePerRow + (_hits - _read) * _p.ScorePerHit + _fooled * _p.ScorePerFooled;
+        /// <summary>Очки: ряды + попадания (кроме «ПРОЧИТАН») + «ОБМАНУЛ» × длина серии (× блеф).</summary>
+        public int Score => (int)Math.Min(int.MaxValue, (long)_horse.Row * _p.ScorePerRow + (long)(_hits - _read) * _p.ScorePerHit + _fooledScore);
 
         /// <summary>Ряд, который лента уже накрыла: ряды ниже/равные SweepRow - 1 исчезли. Конь жив, пока Horse.Row ≥ SweepRow.</summary>
         public int SweepRow => _sweepRow;
@@ -154,7 +157,14 @@ namespace Horse.Core
         public float WindowTimeLeftSeconds => Math.Max(0L, _windowDeadline - _clock) / 1_000_000f;
 
         public bool IsCourageActive => _courageShown;
+        /// <summary>Текущая серия «ОБМАНУЛ» подряд (от неё зависит награда за следующий «ОБМАНУЛ»).</summary>
         public int FooledStreak => _fooledRun;
+
+        /// <summary>
+        /// Уверенность Мимика в прогнозе текущего окна, 50..100 (0 — в этом окне Мимик не предсказывает).
+        /// Направление прогноза скрыто до конца окна; это только «насколько он уверен».
+        /// </summary>
+        public int MimicConfidencePercent => _window.MimicConfidencePercent;
 
         /// <summary>Пощада: Мимик отступил и не делает прогнозов, пока конь не дойдёт до конца фазы Мимика.</summary>
         public bool IsMercyActive => _state == SessionState.Running && _director.IsMercyActive(_horse.Row);
@@ -253,34 +263,43 @@ namespace Horse.Core
                 outcome = hit ? MoveOutcome.Hit : MoveOutcome.Miss;
             }
 
+            int streak = outcome == MoveOutcome.Fooled ? _fooledRun + 1 : 0;
+            bool bluff = outcome == MoveOutcome.Fooled && _pendingMimic.SealedConfidence >= _p.BluffConfidencePercent;
             int delta;
             switch (outcome)
             {
                 case MoveOutcome.Hit: delta = _p.HitGain; break;
                 case MoveOutcome.Read: delta = -_p.ReadPenalty; break;
-                case MoveOutcome.Fooled: delta = _p.HitGain * _p.FooledMultiplier; break;
+                case MoveOutcome.Fooled:
+                    delta = _p.FooledGains[Math.Min(streak, _p.FooledGains.Length) - 1] + (bluff ? _p.BluffBonusEnergy : 0);
+                    break;
                 default: delta = -_p.MissPenalty; break;
             }
-            if (!_costWaived) delta -= _p.WindowCost;
+            if (!_costWaived) delta -= _windowCost;
             int applied = ApplyEnergy(delta);
 
             if (hit) _hits++; else _misses++;
             if (outcome == MoveOutcome.Read) _read++;
-            else if (outcome == MoveOutcome.Fooled) _fooled++;
+            else if (outcome == MoveOutcome.Fooled)
+            {
+                _fooled++;
+                _fooledScore += (long)_p.ScorePerFooled * streak * (bluff ? _p.BluffScoreMultiplier : 1);
+                if (bluff) _bluffs++;
+            }
             else if (verdict == MimicVerdict.Missed) _mimicMissed++;
             _moveCounts[(int)dir]++;
 
             // Учимся только после разрешения: прогноз этого окна уже записан и не меняется.
-            _predictor.Observe(dir, _isFork, _forkA, _forkB);
+            _predictor.Observe(dir, _markTargets, _isFork, _forkA, _forkB);
             bool courageTriggered = UpdateStreak(outcome);
             if (_pendingMimic != null) _pendingMimic.Resolve(dir, verdict);
             bool mercyTriggered = (outcome == MoveOutcome.Read || outcome == MoveOutcome.Fooled)
-                && _director.RecordMimicVerdict(outcome == MoveOutcome.Read, from.Row);
+                && _director.RecordMimicVerdict(outcome == MoveOutcome.Read, _pendingMimic.SealedConfidence, from.Row);
             _inputs.Add(new InputRecord(_windowIndex, _clock, dir));
 
             var result = new MoveResult(true, hit, outcome == MoveOutcome.Read, outcome == MoveOutcome.Fooled, _energy,
                 outcome, MoveReject.None, dir, from, to, applied, _windowIndex, _isFork, _pendingMimic != null,
-                _costWaived, courageTriggered, mercyTriggered);
+                _costWaived, courageTriggered, mercyTriggered, bluff, streak);
 
             SpawnRows();
             OnMoved?.Invoke(result);
@@ -305,6 +324,7 @@ namespace Horse.Core
             _windowPhase = plan.Phase;
             _windowCycle = plan.Cycle;
             _windowDeadline = at + _director.GetWindowMs(plan) * 1000L;
+            _windowCost = _p.WindowCost + (plan.Cycle >= _p.WindowCostIncreaseFromCycle ? _p.WindowCostIncrease : 0);
             _windowMoved = false;
             BuildLegalMoves();
 
@@ -318,16 +338,18 @@ namespace Horse.Core
             _pendingMimic = null;
             bool mercy = _director.IsMercyActive(_horse.Row);
             if (_isFork) _forks++;
+            int mimicConfidence = 0;
             if (_isFork && plan.Phase == WavePhase.Mimic && !mercy)
             {
                 JumpDir prediction = _predictor.Predict(_forkA, _forkB, out int confidence);
+                mimicConfidence = confidence;
                 _pendingMimic = _journal.Commit(_windowIndex, at, _horse, _forkA, _forkB, prediction, confidence);
                 _mimicForks++;
                 _confidenceSum += confidence;
             }
 
             _window = new WindowInfo(_windowIndex, at, _windowDeadline, plan.Phase, plan.Cycle, _horse, _markTargets,
-                _isFork, _pendingMimic != null, _forkA, _forkB, courage, mercy);
+                _isFork, _pendingMimic != null, _forkA, _forkB, courage, mercy, mimicConfidence, _costWaived ? 0 : _windowCost);
 
             if (courageChanged) OnCourageChanged?.Invoke(courage);
             if (_state == SessionState.Running) OnWindowStarted?.Invoke(_window);
@@ -359,7 +381,7 @@ namespace Horse.Core
         {
             if (!_windowMoved)
             {
-                int delta = -_p.TimeoutPenalty - (_costWaived ? 0 : _p.WindowCost);
+                int delta = -_p.TimeoutPenalty - (_costWaived ? 0 : _windowCost);
                 int applied = ApplyEnergy(delta);
                 _timeouts++;
                 UpdateStreak(MoveOutcome.Timeout);
@@ -492,6 +514,7 @@ namespace Horse.Core
                 LongPercent = Bits.Percent(counts[(int)JumpDir.LongLeft] + counts[(int)JumpDir.LongRight], total),
                 BestFooledStreak = _bestFooledStreak,
                 CourageCount = _courageCount,
+                BluffCount = _bluffs,
                 MercyCount = _director.MercyCount,
                 FinalEnergy = _energy,
                 PeakEnergy = _peakEnergy,

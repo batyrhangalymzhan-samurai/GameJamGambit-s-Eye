@@ -39,12 +39,25 @@ namespace Horse.Core
         public int MissPenalty = 4;
         /// <summary>Расход за каждое окно решения.</summary>
         public int WindowCost = 4;
+        /// <summary>С этого цикла волн (счёт с 0: 3 — четвёртый цикл) расход окна растёт на WindowCostIncrease.</summary>
+        public int WindowCostIncreaseFromCycle = 3;
+        /// <summary>Прибавка к расходу окна с цикла WindowCostIncreaseFromCycle (4 + 1 = 5). 0 — без прибавки.</summary>
+        public int WindowCostIncrease = 1;
         /// <summary>Не сходил за окно: штраф (плюс обычный расход окна).</summary>
         public int TimeoutPenalty = 4;
         /// <summary>«ПРОЧИТАН»: прыгнул туда, куда предсказал Мимик.</summary>
         public int ReadPenalty = 8;
-        /// <summary>«ОБМАНУЛ»: множитель к HitGain.</summary>
-        public int FooledMultiplier = 2;
+        /// <summary>
+        /// «ОБМАНУЛ»: энергия по длине серии «ОБМАНУЛ» подряд — 1-й, 2-й, 3-й и дальше (последнее значение
+        /// повторяется). Вместо HitGain.
+        /// </summary>
+        public int[] FooledGains = { 6, 10, 14 };
+        /// <summary>«Блеф»: «ОБМАНУЛ», когда уверенность Мимика в прогнозе была не ниже этой, %.</summary>
+        public int BluffConfidencePercent = 70;
+        /// <summary>«Блеф»: добавка энергии сверх FooledGains.</summary>
+        public int BluffBonusEnergy = 6;
+        /// <summary>«Блеф»: множитель очков за этот «ОБМАНУЛ».</summary>
+        public int BluffScoreMultiplier = 2;
 
         // ---------------- Темп (окна решения) ----------------
 
@@ -81,11 +94,21 @@ namespace Horse.Core
         /// отступает до конца текущей фазы Мимика (дальше обычная передышка). Лента при этом не меняется.
         /// </summary>
         public int MercyReadPercent = 80;
+        /// <summary>
+        /// Пощада срабатывает, только если ещё и средняя уверенность Мимика за эти MercyWindowForks развилок
+        /// не ниже этой, %. 0 — без условия.
+        /// </summary>
+        public int MercyMinAvgConfidencePercent = 65;
 
         // ---------------- Генератор ----------------
 
         /// <summary>Сколько меток должно быть достижимо С МЕТКИ в спокойной фазе (1 = одна тропа). 0 — без требования.</summary>
         public int CalmTargetsFromMark = 1;
+        /// <summary>
+        /// Свободные развилки в спокойной фазе: доля меток, с которых достижимо на одну метку больше
+        /// (обычно 2), %. Мимик там не предсказывает, но учится — здесь игрок может «прикормить» его привычкой.
+        /// </summary>
+        public int CalmForkPercent = 30;
         /// <summary>
         /// В фазе Мимика: с каждой метки ровно столько достижимых меток (2 = развилка). Исключение — метки
         /// у края ленты: с них развилка может быть только «в одну сторону», поэтому им разрешена и 1 цель
@@ -108,7 +131,7 @@ namespace Horse.Core
         // ---------------- Кураж ----------------
 
         /// <summary>Сколько «ОБМАНУЛ» подряд включают кураж.</summary>
-        public int CourageStreak = 3;
+        public int CourageStreak = 4;
         /// <summary>Длительность куража выбирается равномерно из [Min, Max] мс (детерминированно от seed).</summary>
         public int CourageMinMs = 4000;
         public int CourageMaxMs = 5000;
@@ -130,6 +153,18 @@ namespace Horse.Core
         /// PredictorDecayPermille / 1000 (900 = ×0.90, память ≈ 10 последних развилок). 1000 — без забывания.
         /// </summary>
         public int PredictorDecayPermille = 900;
+        /// <summary>Забывание на обычном ходе (не развилка, в т.ч. в спокойной фазе), ‰. 1000 — без забывания.</summary>
+        public int PredictorMoveDecayPermille = 900;
+        /// <summary>
+        /// Вес парной статистики (развилки этой пары направлений) относительно глобальной (= 100), %.
+        /// 200 — пара может весить вдвое больше глобальной; 100 — поровну.
+        /// </summary>
+        public int PairWeightPercent = 100;
+        /// <summary>
+        /// Учить глобальную статистику и на вынужденных ходах (из клетки достижима одна метка). По умолчанию нет:
+        /// такой ход задаёт генератор, а не привычка. Ходы с выбором учатся в любой фазе, в т.ч. в спокойной.
+        /// </summary>
+        public bool PredictorLearnForcedMoves = false;
         /// <summary>Какой процент статистики Мимика из профиля переносится в новый забег (забывание между забегами).</summary>
         public int ProfileCarryOverPercent = 30;
 
@@ -137,6 +172,7 @@ namespace Horse.Core
 
         public int ScorePerRow = 10;
         public int ScorePerHit = 5;
+        /// <summary>Очки за «ОБМАНУЛ» × длина серии подряд (1-й ×1, 2-й ×2, ...); «блеф» ещё × BluffScoreMultiplier.</summary>
         public int ScorePerFooled = 25;
 
         // ---------------- Стиль для «Досье» ----------------
@@ -157,6 +193,7 @@ namespace Horse.Core
             var c = (GameParams)MemberwiseClone();
             c.GlobalSmoothing = (int[])GlobalSmoothing.Clone();
             c.PairSmoothing = (int[])PairSmoothing.Clone();
+            c.FooledGains = (int[])FooledGains.Clone();
             return c;
         }
 
@@ -169,7 +206,12 @@ namespace Horse.Core
             Require(StartLead >= 0 && MaxLead >= StartLead, "0 ≤ StartLead ≤ MaxLead");
             Require(TapeRowsPerWindow >= 0, "TapeRowsPerWindow ≥ 0");
             Require(MaxEnergy > 0 && StartEnergy > 0 && StartEnergy <= MaxEnergy, "0 < StartEnergy ≤ MaxEnergy");
-            Require(HitGain >= 0 && MissPenalty >= 0 && WindowCost >= 0 && TimeoutPenalty >= 0 && ReadPenalty >= 0 && FooledMultiplier >= 0, "энергетические параметры ≥ 0");
+            Require(HitGain >= 0 && MissPenalty >= 0 && WindowCost >= 0 && TimeoutPenalty >= 0 && ReadPenalty >= 0, "энергетические параметры ≥ 0");
+            Require(FooledGains != null && FooledGains.Length >= 1, "FooledGains: хотя бы одно значение");
+            foreach (int g in FooledGains) Require(g >= 0, "FooledGains ≥ 0");
+            Require(WindowCostIncreaseFromCycle >= 0 && WindowCostIncrease >= 0, "рост расхода окна ≥ 0");
+            Require(BluffConfidencePercent >= 0 && BluffConfidencePercent <= 101 && BluffBonusEnergy >= 0 && BluffScoreMultiplier >= 1, "параметры блефа (101 — блеф выключен)");
+            Require(MercyMinAvgConfidencePercent >= 0 && MercyMinAvgConfidencePercent <= 100, "MercyMinAvgConfidencePercent 0..100");
             Require(MinWindowMs >= 50 && BaseWindowMs >= MinWindowMs, "50 ≤ MinWindowMs ≤ BaseWindowMs");
             Require(WindowStepMsPerCycle >= 0 && MimicExtraMs >= 0 && BreatherExtraMs >= 0, "добавки к окну ≥ 0");
             Require(IntroCalmBlocks >= 0 && CalmBlocksMin >= 0 && CalmBlocksMax >= CalmBlocksMin, "блоки спокойной фазы");
@@ -179,6 +221,7 @@ namespace Horse.Core
             Require(CalmBlocksMin + MimicBlocksStart + BreatherBlocks >= 1 && IntroCalmBlocks + MimicBlocksStart + BreatherBlocks >= 1, "цикл волн не может быть пустым");
             Require(CalmTargetsFromMark >= 0 && MimicTargetsFromMark >= 0 && BreatherTargetsFromMark >= 0, "цели генератора ≥ 0");
             Require(CalmMarksMin >= 0 && CalmMarksMax >= CalmMarksMin && MimicMarksMin >= 0 && MimicMarksMax >= MimicMarksMin && BreatherMarksMin >= 0 && BreatherMarksMax >= BreatherMarksMin, "диапазоны меток в ряду");
+            Require(CalmForkPercent >= 0 && CalmForkPercent <= 100, "CalmForkPercent 0..100");
             Require(MimicCrossForkPercent >= 0 && MimicCrossForkPercent <= 100, "MimicCrossForkPercent 0..100");
             Require(CourageStreak >= 1 && CourageMinMs >= 0 && CourageMaxMs >= CourageMinMs, "параметры куража");
             Require(PriorRightPercent > 0 && PriorRightPercent < 100 && PriorLongPercent > 0 && PriorLongPercent < 100, "стартовые веса 1..99%");
@@ -186,6 +229,8 @@ namespace Horse.Core
             foreach (int k in GlobalSmoothing) Require(k >= 1, "сглаживание ≥ 1");
             foreach (int k in PairSmoothing) Require(k >= 1, "сглаживание ≥ 1");
             Require(PredictorDecayPermille >= 1 && PredictorDecayPermille <= 1000, "PredictorDecayPermille 1..1000");
+            Require(PredictorMoveDecayPermille >= 1 && PredictorMoveDecayPermille <= 1000, "PredictorMoveDecayPermille 1..1000");
+            Require(PairWeightPercent >= 0 && PairWeightPercent <= 10000, "PairWeightPercent 0..10000");
             Require(ProfileCarryOverPercent >= 0 && ProfileCarryOverPercent <= 100, "ProfileCarryOverPercent 0..100");
         }
 

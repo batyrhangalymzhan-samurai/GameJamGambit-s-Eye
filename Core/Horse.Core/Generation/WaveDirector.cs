@@ -46,7 +46,8 @@ namespace Horse.Core
 
         // пощада: кольцо исходов последних развилок (true — «ПРОЧИТАН»)
         private readonly bool[] _mercyRing;
-        private int _mercyHead, _mercyFill, _mercyReads;
+        private readonly int[] _mercyConf;
+        private int _mercyHead, _mercyFill, _mercyReads, _mercyConfSum;
         private int _mercyUntilRow = int.MinValue;
         private int _mercyCount;
 
@@ -55,6 +56,7 @@ namespace Horse.Core
             _seed = seed;
             _p = p ?? throw new ArgumentNullException(nameof(p));
             _mercyRing = new bool[Math.Max(0, p.MercyWindowForks)];
+            _mercyConf = new int[_mercyRing.Length];
         }
 
         public BlockPlan GetBlock(int block)
@@ -105,29 +107,38 @@ namespace Horse.Core
 
         /// <summary>
         /// Учесть исход развилки Мимика (только «ПРОЧИТАН»/«ОБМАНУЛ»; промахи и таймауты не считаются).
-        /// row — ряд, откуда прыгал конь. Возвращает true, если этим исходом включилась пощада.
+        /// confidencePercent — уверенность Мимика в этом прогнозе. row — ряд, откуда прыгал конь.
+        /// Пощада: угадано строго больше MercyReadPercent % и средняя уверенность ≥ MercyMinAvgConfidencePercent.
+        /// Возвращает true, если этим исходом включилась пощада.
         /// </summary>
-        public bool RecordMimicVerdict(bool read, int row)
+        public bool RecordMimicVerdict(bool read, int confidencePercent, int row)
         {
             int n = _mercyRing.Length;
             if (n == 0) return false;
             if (_mercyFill == n)
             {
                 if (_mercyRing[_mercyHead]) _mercyReads--;
+                _mercyConfSum -= _mercyConf[_mercyHead];
             }
             else _mercyFill++;
             _mercyRing[_mercyHead] = read;
+            _mercyConf[_mercyHead] = confidencePercent;
+            _mercyConfSum += confidencePercent;
             if (read) _mercyReads++;
             _mercyHead = (_mercyHead + 1) % n;
 
             if (_mercyFill < n || (long)_mercyReads * 100 <= (long)_p.MercyReadPercent * n) return false;
+            if ((long)_mercyConfSum < (long)_p.MercyMinAvgConfidencePercent * n) return false;
 
             // пощада: до конца текущей фазы Мимика; окно наблюдения начинается заново
             _mercyUntilRow = GetMimicPhaseEndRow(row);
             _mercyCount++;
-            _mercyFill = _mercyReads = _mercyHead = 0;
+            _mercyFill = _mercyReads = _mercyHead = _mercyConfSum = 0;
             return true;
         }
+
+        /// <summary>Средняя уверенность Мимика по учтённым развилкам окна пощады, % (0 — пусто).</summary>
+        public int RecentAvgConfidencePercent => _mercyFill == 0 ? 0 : (_mercyConfSum + _mercyFill / 2) / _mercyFill;
 
         private void AppendCycle()
         {

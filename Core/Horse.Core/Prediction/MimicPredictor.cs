@@ -13,14 +13,21 @@ namespace Horse.Core
     ///   P ← сгладить(контекст 1 последний ход, P)   — n-граммы 1..3
     ///   P ← сгладить(контекст 2 последних хода, P)
     ///   P ← сгладить(контекст 3 последних хода, P)
-    ///   P ← то же самое, но по статистике именно этой пары направлений на развилке (0..3)
+    ///   Pg = результат по глобальной статистике (учится на ВСЕХ ходах, в т.ч. в спокойных фазах)
+    ///   Pp ← то же самое поверх Pg, но по статистике именно этой пары направлений на развилке (0..3)
+    ///   P  = (100·Pg + PairWeightPercent·Pp) / (100 + PairWeightPercent)
+    ///
+    /// Последний шаг нормирует парную таблицу: как бы много развилок этой пары ни накопилось,
+    /// её вклад не больше PairWeightPercent/100 от вклада глобальной статистики. Поэтому привычка,
+    /// показанная в спокойной фазе, продолжает влиять на прогноз в фазе Мимика («прикорм → слом»).
     ///
     /// где сгладить(c, P)[d] = (c[d] + κ·P[d]) / (Σc + κ). Пустой контекст оставляет P без
     /// изменений, поэтому редкие контексты автоматически откатываются к более общим.
     /// Прогноз — та из двух меток развилки, у которой P больше; ничья → по стартовым весам.
     ///
     /// Забывание: на каждой развилке все счётчики умножаются на PredictorDecayPermille/1000
-    /// (по умолчанию ×0.90), то есть Мимик помнит примерно последние 1/(1−0.90) = 10 развилок.
+    /// (по умолчанию ×0.90), то есть Мимик помнит примерно последние 1/(1−0.90) = 10 развилок;
+    /// на обычном ходе (не развилка) — на PredictorMoveDecayPermille/1000.
     /// Счётчики хранятся в фиксированной точке: одно наблюдение = <see cref="CountScale"/>.
     /// </summary>
     public sealed class MimicPredictor
@@ -53,6 +60,10 @@ namespace Horse.Core
         private readonly int[] _kGlobal;
         private readonly int[] _kPair;
         private readonly int _decayPermille;
+        private readonly int _moveDecayPermille;
+        private readonly int _pairWeight;
+        private readonly bool _learnForced;
+        private readonly long[] _pg = new long[Directions];
         private readonly int[] _hist = new int[3]; // _hist[0] — последний ход
         private int _histLen;
         private readonly long[] _p = new long[Directions];
@@ -63,6 +74,9 @@ namespace Horse.Core
             _kGlobal = (int[])p.GlobalSmoothing.Clone();
             _kPair = (int[])p.PairSmoothing.Clone();
             _decayPermille = p.PredictorDecayPermille;
+            _moveDecayPermille = p.PredictorMoveDecayPermille;
+            _pairWeight = p.PairWeightPercent;
+            _learnForced = p.PredictorLearnForcedMoves;
             long r = p.PriorRightPercent, l = p.PriorLongPercent;
             // единицы: % × % = 1/10000 → ×100 = ppm
             _prior[(int)JumpDir.LongRight] = r * l * 100;
@@ -110,8 +124,12 @@ namespace Horse.Core
             for (int d = 0; d < Directions; d++) outPpm[d] = _prior[d];
             int levels = _histLen;
             for (int n = 0; n <= levels; n++) Smooth(_global, Ctx(n) * Directions, outPpm, _kGlobal[n]);
+            for (int d = 0; d < Directions; d++) _pg[d] = outPpm[d];
             int pairBase = pair * Contexts;
             for (int n = 0; n <= levels; n++) Smooth(_pair, (pairBase + Ctx(n)) * Directions, outPpm, _kPair[n]);
+            // нормировка: парная статистика весит не больше PairWeightPercent/100 от глобальной
+            for (int d = 0; d < Directions; d++)
+                outPpm[d] = (100 * _pg[d] + _pairWeight * outPpm[d]) / (100 + _pairWeight);
         }
 
         /// <summary>
@@ -119,13 +137,20 @@ namespace Horse.Core
         /// forkA/forkB учитываются, только если wasFork и ход пришёлся на одну из меток развилки.
         /// Ход с развилки сначала «состаривает» всю статистику (затухание), потом добавляется сам.
         /// </summary>
-        public void Observe(JumpDir dir, bool wasFork, JumpDir forkA, JumpDir forkB)
+        public void Observe(JumpDir dir, bool wasFork, JumpDir forkA, JumpDir forkB) => Observe(dir, 2, wasFork, forkA, forkB);
+
+        /// <summary>
+        /// То же с числом меток, достижимых в этом окне. Ход без выбора (markTargets ≤ 1, а LearnForcedMoves
+        /// выключен) не говорит о привычке игрока: он только сдвигает историю n-грамм и «состаривает» статистику.
+        /// </summary>
+        public void Observe(JumpDir dir, int markTargets, bool wasFork, JumpDir forkA, JumpDir forkB)
         {
             if (!dir.IsValid()) throw new ArgumentOutOfRangeException(nameof(dir));
-            if (wasFork) Decay();
+            Decay(wasFork ? _decayPermille : _moveDecayPermille);
             int d = (int)dir;
             int levels = _histLen;
-            for (int n = 0; n <= levels; n++) Inc(_global, Ctx(n) * Directions, d);
+            if (markTargets >= 2 || _learnForced)
+                for (int n = 0; n <= levels; n++) Inc(_global, Ctx(n) * Directions, d);
             if (wasFork && forkA != forkB && (dir == forkA || dir == forkB))
             {
                 int pairBase = PairIndex(forkA, forkB) * Contexts;
@@ -145,9 +170,8 @@ namespace Horse.Core
         }
 
         /// <summary>Умножить все счётчики на decay ‰ (округление вниз — старое со временем обнуляется).</summary>
-        private void Decay()
+        private void Decay(int k)
         {
-            int k = _decayPermille;
             if (k >= 1000) return;
             for (int i = 0; i < _global.Length; i++)
                 if (_global[i] != 0) _global[i] = (int)((long)_global[i] * k / 1000);

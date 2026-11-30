@@ -26,7 +26,7 @@ public class HorseRunner : MonoBehaviour
 
         _session = new GameSession(seed: 12345, profile: _profile);
         _session.OnRowSpawned    += row => SpawnRowView(row);          // нарисовать ряд
-        _session.OnWindowStarted += w   => ShowWindow(w);              // таймер, развилка, «Мимик смотрит»
+        _session.OnWindowStarted += w   => ShowWindow(w);              // таймер, развилка, «Мимик уверен на 74%»
         _session.OnMoved         += r   => AnimateMove(r);             // прыжок / ПРОЧИТАН / ОБМАНУЛ / таймаут
         _session.OnCourageChanged += on => SetCourageFx(on);
         _session.OnMercy         += untilRow => ShowMimicRetreat();     // правило пощады: Мимик отступил
@@ -53,7 +53,7 @@ public class HorseRunner : MonoBehaviour
 
 `Core/Horse.Core` — локальный пакет Unity Package Manager:
 
-* `package.json`: `"name": "com.horse.core"`, версия `0.2.0`, `"unity": "6000.0"`.
+* `package.json`: `"name": "com.horse.core"`, версия `0.3.0`, `"unity": "6000.0"`.
 * `Horse.Core.asmdef`: сборка `Horse.Core`, `noEngineReferences: true`, так что случайно использовать
   UnityEngine в ядре не получится. `autoReferenced: true`: скрипты из `Assets/` видят ядро без
   ручных ссылок.
@@ -98,10 +98,14 @@ Unity-проект подключает пакет прямо из этой па
 |---|---|
 | попадание на метку | **+6** |
 | промах (пустая клетка) | **−4** |
-| расход за каждое окно | **−4** (не списывается под куражом) |
+| расход за каждое окно | **−4**, с 4-го цикла волн **−5** (не списывается под куражом) |
 | окно без хода (таймаут) | **−4** + расход окна |
 | «ПРОЧИТАН» | **−8** + расход окна |
-| «ОБМАНУЛ» | **+12** (2 × попадание) + расход окна |
+| «ОБМАНУЛ» по серии подряд | 1-й **+6**, 2-й **+10**, 3-й и дальше **+14**; + расход окна |
+| «блеф» («ОБМАНУЛ» при уверенности Мимика ≥ 70%) | ещё **+6** |
+
+Серия «ОБМАНУЛ» подряд прерывается «ПРОЧИТАН», промахом и таймаутом; обычные ходы вне развилок
+Мимика её не прерывают. Текущая серия — `session.FooledStreak`, в ходе — `MoveResult.FooledStreak`.
 
 Энергия ограничена `0..MaxEnergy`; при 0 — `GameOverReason.Exhausted`. Все числа — в `GameParams`.
 
@@ -114,9 +118,15 @@ Unity-проект подключает пакет прямо из этой па
 * Прыгнул на предсказанную метку → **«ПРОЧИТАН»** (`MoveResult.Predicted`, `Outcome = Read`).
   На другую метку → **«ОБМАНУЛ»** (`MoveResult.Fooled`, `Outcome = Fooled`).
   Мимо обеих или не успел → обычный промах/таймаут (в журнале `Missed`/`Timeout`).
-* Предсказатель учится **после** разрешения окна, на всех ходах игрока.
+* Предсказатель учится **после** разрешения окна (см. «Предсказатель»).
+* **Уверенность видна, направление нет.** В окне с Мимиком `WindowInfo.MimicConfidencePercent`
+  (и `session.MimicConfidencePercent`) показывает, насколько Мимик уверен в прогнозе: 50..100, 0 — прогноза
+  нет. Куда он поставил, раскрывается только в журнале после окна.
+* **«Блеф»:** «ОБМАНУЛ», когда уверенность была **≥ 70%**. Даёт **+6 энергии** сверх серии и **×2 очков**
+  (`MoveResult.IsBluff`, `RunSummary.BluffCount`).
 * **Правило пощады.** Если среди последних **10** развилок Мимик угадал **больше 80%** (то есть 9 или 10;
-  считаются только «ПРОЧИТАН»/«ОБМАНУЛ»), Мимик отступает до конца текущей фазы Мимика. Развилки
+  считаются только «ПРОЧИТАН»/«ОБМАНУЛ») **и** его средняя уверенность на этих 10 развилках
+  **≥ 65%**, Мимик отступает до конца текущей фазы Мимика. Развилки
   остаются, но прогнозов нет (`WindowInfo.MercyActive`, событие `OnMercy`), затем идёт обычная
   передышка. Окно из 10 развилок после этого начинается заново. Лента от пощады **не меняется**:
   метки, фазы рядов и темп зависят только от seed, поэтому у всех игроков с одним seed лента одинакова.
@@ -131,15 +141,29 @@ P ← униграммы ходов            κ=6
 P ← контекст 1 последний ход    κ=6     ┐
 P ← контекст 2 последних хода   κ=8     ├ n-граммы 1–3
 P ← контекст 3 последних хода   κ=10    ┘
-P ← те же 4 уровня, но только по выборам на развилках с ЭТОЙ парой направлений  κ=3,6,10,14
+Pg = P                                                  — глобальная оценка
+Pp ← те же 4 уровня поверх Pg, но только по выборам на развилках с ЭТОЙ парой  κ=3,6,10,14
+P  = (100·Pg + 100·Pp) / 200                            — PairWeightPercent = 100
 сгладить(c, P)[d] = (c[d] + κ·P[d]) / (Σc + κ)
 ```
+
+**Чему учится.** Глобальная статистика учится на **каждом ходе, где у игрока был выбор**
+(достижимо 2+ метки), в любой фазе, в том числе на свободных развилках спокойной фазы. Вынужденный
+ход (метка одна) задан генератором, а не привычкой. Он только сдвигает историю n-грамм и
+«состаривает» статистику (`PredictorLearnForcedMoves = false`). Парная статистика учится на развилках.
+
+**Нормировка пары.** Парная оценка смешивается с глобальной с весом `PairWeightPercent = 100`, то есть
+поровну. Раньше пара шла последней в цепочке и при накопленных данных полностью перебивала
+глобальную. Теперь привычка, показанная вне Мимика, продолжает влиять на прогноз на развилке, и
+работает тактика **«прикормить в спокойной фазе → сломать в Мимике»**.
 
 Пустой контекст оставляет `P` как есть, так что редкие контексты откатываются к общим.
 Прогноз — та из двух меток, у которой `P` больше; при равенстве решают стартовые веса.
 
 **Забывание внутри забега.** Перед учётом хода с развилки **все** счётчики умножаются на **0.90**
 (`PredictorDecayPermille = 900`). Значит, Мимик помнит примерно последние 1/(1−0.9) = 10 развилок.
+На любом другом ходе действует такое же забывание ×0.90 (`PredictorMoveDecayPermille`). За спокойную
+фазу память о прошлой фазе Мимика выветривается, и в новой фазе Мимик опирается на то, что видел только что.
 Длинные контексты (2–3 хода) при этом не успевают набрать вес и уступают общим привычкам, поэтому
 на поздних развилках точность не уходит в 85–95%, а смену привычки Мимик замечает за несколько
 развилок. Счётчики хранятся в фиксированной точке (1 наблюдение = `MimicPredictor.CountScale` = 1000),
@@ -155,9 +179,12 @@ P ← те же 4 уровня, но только по выборам на ра�
   `y+1`/`y+2`. Куда бы конь ни приземлился (после промаха и таймаута тоже), метку можно взять
   в ближайшем окне, до сдвига ленты. Ряд подбирается перебором всех 2⁵ масок; жёсткое условие
   всегда выполнимо, тупиков нет. Тест проверяет это на 450 000 рядах.
-* Мягкие условия зависят от фазы. В спокойной фазе с каждой метки достижима ровно 1 метка
-  (одна тропа; выполняется в 98% случаев). В фазе Мимика с каждой метки достижимы ровно 2
-  (развилка; 98% для меток не у края). В передышке меток больше.
+* Мягкие условия зависят от фазы:
+  * **Спокойная фаза:** с метки достижима 1 метка (тропа), а у **30%** меток — 2. Это **свободная
+    развилка** без Мимика (`CalmForkPercent = 30`): игрок может выбирать, а Мимик за ним наблюдает.
+    Генератор держит долю точно, на замере 30,0%.
+  * **Фаза Мимика:** с метки ровно 2 цели (99% для меток не у края).
+  * **Передышка:** меток больше.
 * **Типы развилок** (`MimicCrossForkPercent = 60`). Развилка бывает двух типов:
   * **«влево/вправо»**: одна метка слева, другая справа (например `LongLeft | WideRight`);
   * **«длинный/широкий в одну сторону»** (`WideLeft | LongLeft` или `LongRight | WideRight`).
@@ -178,12 +205,15 @@ P ← те же 4 уровня, но только по выборам на ра�
 до 3) → передышка (1)**. С каждым циклом окна короче. План привязан к рядам, а не ко времени,
 поэтому генератор может забегать вперёд, и лента зависит только от seed.
 
+С **4-го цикла** (`Cycle ≥ 3`, `WindowCostIncreaseFromCycle`) расход окна растёт на 1: 4 → 5
+(`WindowCostIncrease`). Сколько спишет окно, видно в `WindowInfo.WindowCost`.
+
 Директор же ведёт **правило пощады** (см. «Подземелье-Мимик»). Это единственная его часть, которая
 зависит от игрока: `RecordMimicVerdict` учитывает исходы развилок, `IsMercyActive(row)` говорит,
 отступил ли Мимик. На ленту пощада не влияет.
 
 ### Кураж
-**3 «ОБМАНУЛ» подряд** включают кураж: окна, открывшиеся в следующие **4–5 с** (длительность —
+**4 «ОБМАНУЛ» подряд** (`CourageStreak = 4`) включают кураж: окна, открывшиеся в следующие **4–5 с** (длительность —
 из потока seed), не списывают расход. «ПРОЧИТАН», промах и таймаут обнуляют серию
 (`CourageStreakResetOnMiss`). Повторный кураж продлевает текущий.
 
@@ -217,7 +247,9 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 | `Horse` (`Cell`), `Energy`, `MaxEnergy`, `Columns` | конь и энергия |
 | `SweepRow`, `Lead`, `TapePosition` | лента; `TapePosition` — плавное значение для рендера |
 | `WindowIndex`, `CurrentWindow` (`WindowInfo`), `WindowProgress` (0..1), `WindowTimeLeftSeconds` | окно решения |
-| `IsCourageActive`, `FooledStreak` | кураж |
+| `IsCourageActive`, `FooledStreak` | кураж; текущая серия «ОБМАНУЛ» подряд |
+| `MimicConfidencePercent` | уверенность Мимика в текущем окне, 50..100 (0 — прогноза нет), **без направления** |
+| `Score` | очки на текущий момент |
 | `IsMercyActive`, `MercyRecentReads` / `MercyRecentForks` | пощада: Мимик отступил; сколько из последних учтённых развилок угадано |
 | `Journal` (`MimicJournal`) | журнал прогнозов |
 | `InputLog` (`IReadOnlyList<InputRecord>`) | принятые ходы: окно, время, направление |
@@ -250,6 +282,8 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 | `Reject` | `NotRunning / AlreadyMoved / OffBoard / InvalidDirection` |
 | `Dir`, `From`, `To` | ход (при `Timeout` `Dir` смысла не имеет) |
 | `EnergyDelta` | фактическое изменение энергии с учётом расхода и ограничения 0..100 |
+| `IsBluff` | «блеф»: «ОБМАНУЛ» при уверенности Мимика ≥ 70% |
+| `FooledStreak` | для «ОБМАНУЛ» — длина серии подряд с этим ходом (1, 2, 3...), иначе 0 |
 | `WindowIndex`, `WasFork`, `WasMimic`, `CostWaived`, `CourageTriggered`, `MercyTriggered` | контекст |
 
 ### `MimicJournal` / `MimicJournalEntry`
@@ -262,7 +296,7 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 ### `RunSummary` — экран «Досье»
 `Seed, Reason, DurationMs, Windows, Distance, Score, Hits, Misses, Timeouts, Forks, MimicForks,
 ReadCount, FooledCount, MimicMissed, GuessedPercent, AvgConfidencePercent, MoveCounts[4],
-MovePercents[4], RightPercent, LongPercent, BestFooledStreak, CourageCount, MercyCount, FinalEnergy,
+MovePercents[4], RightPercent, LongPercent, BestFooledStreak, CourageCount, BluffCount, MercyCount, FinalEnergy,
 PeakEnergy, Style, StyleTitle, StyleDescription`, `ToJson()`.
 
 * **% угаданных** `GuessedPercent = Read / (Read + Fooled)`; промахи и таймауты на развилке не считаются.
@@ -280,7 +314,7 @@ PeakEnergy, Style, StyleTitle, StyleDescription`, `ToJson()`.
   "forks": 26, "mimicForks": 24, "read": 18, "fooled": 6, "mimicMissed": 0,
   "guessedPercent": 75, "avgConfidencePercent": 86,
   "moveCounts": [34,6,7,34], "movePercents": [42,7,9,42],
-  "rightPercent": 51, "longPercent": 16, "bestFooledStreak": 1, "courageCount": 0, "mercyCount": 1,
+  "rightPercent": 51, "longPercent": 16, "bestFooledStreak": 1, "courageCount": 0, "bluffCount": 2, "mercyCount": 1,
   "finalEnergy": 0, "peakEnergy": 100, "style": "OpenBook", "styleTitle": "Открытая книга"
 }
 ```
@@ -316,7 +350,7 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 * `JumpDir` + расширения `DeltaCol()`, `DeltaRow()`, `IsLong()`, `IsRight()`, `Apply(Cell)`, `JumpDirs.All`.
 * `Cell` — `(Col, Row)`. `RowData` — `Index, MarkMask, HasMark(col), MarkCount, Phase, Block, Cycle`.
 * `WindowInfo` — `Index, OpenMicros, DeadlineMicros, DurationSeconds, Phase, Cycle, From, MarkTargets,
-  IsFork, IsMimic, ForkA, ForkB, CourageActive, MercyActive`.
+  IsFork, IsMimic, ForkA, ForkB, CourageActive, MercyActive, MimicConfidencePercent, WindowCost`.
 * `InputRecord` — `WindowIndex, ClockMicros, Dir`.
 * `GameParams` — все числа игры (см. ниже). `WaveDirector`, `TrackGenerator`, `MimicPredictor`, `Pcg32`
   — публичные, их можно использовать отдельно (инструменты, редактор уровней, ботов).
@@ -345,14 +379,15 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 | группа | поля (значения по умолчанию) |
 |---|---|
 | Лента | `Columns=5`, `BlockRows=8`, `ViewRowsAhead=14`, `StartLead=2`, `MaxLead=3`, `TapeRowsPerWindow=1` |
-| Энергия | `MaxEnergy=100`, `StartEnergy=60`, `HitGain=6`, `MissPenalty=4`, `WindowCost=4`, `TimeoutPenalty=4`, `ReadPenalty=8`, `FooledMultiplier=2` |
+| Энергия | `MaxEnergy=100`, `StartEnergy=60`, `HitGain=6`, `MissPenalty=4`, `WindowCost=4`, `TimeoutPenalty=4`, `ReadPenalty=8`, `FooledGains={6,10,14}` (по серии), `WindowCostIncreaseFromCycle=3`, `WindowCostIncrease=1` |
+| Блеф | `BluffConfidencePercent=70` (101 — выключен), `BluffBonusEnergy=6`, `BluffScoreMultiplier=2` |
 | Темп | `BaseWindowMs=1000`, `WindowStepMsPerCycle=60`, `MinWindowMs=550`, `MimicExtraMs=150`, `BreatherExtraMs=100` |
 | Волны | `IntroCalmBlocks=2`, `CalmBlocksMin=1`, `CalmBlocksMax=2`, `MimicBlocksStart=1` (0 — без Мимика), `MimicBlocksMax=3`, `MimicGrowEveryCycles=2`, `BreatherBlocks=1` |
-| Пощада | `MercyWindowForks=10` (0 — выключена), `MercyReadPercent=80` (срабатывает при угадывании строго больше) |
-| Генератор | `CalmTargetsFromMark=1`, `MimicTargetsFromMark=2`, `BreatherTargetsFromMark=0`, меток в ряду: Calm 1–2, Mimic 1–3, Breather 2–3, `MimicCrossForkPercent=60` (доля развилок «влево/вправо») |
-| Кураж | `CourageStreak=3`, `CourageMinMs=4000`, `CourageMaxMs=5000`, `CourageStreakResetOnMiss=true` |
-| Предсказатель | `PriorRightPercent=60`, `PriorLongPercent=62`, `GlobalSmoothing={6,6,8,10}`, `PairSmoothing={3,6,10,14}`, `PredictorDecayPermille=900` (×0.90 на развилку; 1000 — без забывания), `ProfileCarryOverPercent=30` |
-| Очки | `ScorePerRow=10`, `ScorePerHit=5` (кроме «ПРОЧИТАН»), `ScorePerFooled=25` |
+| Пощада | `MercyWindowForks=10` (0 — выключена), `MercyReadPercent=80` (срабатывает при угадывании строго больше), `MercyMinAvgConfidencePercent=65` |
+| Генератор | `CalmTargetsFromMark=1`, `CalmForkPercent=30` (свободные развилки в спокойной фазе), `MimicTargetsFromMark=2`, `BreatherTargetsFromMark=0`, меток в ряду: Calm 1–2, Mimic 1–3, Breather 2–3, `MimicCrossForkPercent=60` (доля развилок «влево/вправо») |
+| Кураж | `CourageStreak=4`, `CourageMinMs=4000`, `CourageMaxMs=5000`, `CourageStreakResetOnMiss=true` |
+| Предсказатель | `PriorRightPercent=60`, `PriorLongPercent=62`, `GlobalSmoothing={6,6,8,10}`, `PairSmoothing={3,6,10,14}`, `PredictorDecayPermille=900` (×0.90 на развилку; 1000 — без забывания), `PredictorMoveDecayPermille=900` (на остальных ходах), `PairWeightPercent=100` (вес пары к глобальной), `PredictorLearnForcedMoves=false`, `ProfileCarryOverPercent=30` |
+| Очки | `ScorePerRow=10`, `ScorePerHit=5` (кроме «ПРОЧИТАН»), `ScorePerFooled=25` × длина серии (× `BluffScoreMultiplier` за блеф) |
 | Стиль | `StyleMinMoves=12`, `StyleMinMimicForks=4`, `StyleDominancePercent=62`, `StyleTricksterPercent=65`, `StyleOpenBookPercent=65`, `StyleChaosMaxSharePercent=31` |
 
 ---
@@ -367,12 +402,16 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 встроенные в Unity Editor, и компилирует ядро против `netstandard.dll` 2.1 из Unity с
 `-warnaserror`; это заодно проверяет совместимость с Unity. Фильтр: `./Tests~/run-tests.sh --filter Мимик`.
 
-Тесты (21) проверяют:
-* гарантию генератора на 450 000 рядах;
-* правила ходов и энергии;
-* запись прогноза до ввода и его неизменность;
-* «ПРОЧИТАН», «ОБМАНУЛ», кураж и его интервал;
-* стартовые веса и обучение предсказателя (привычка, чередование);
+Тесты (27) проверяют:
+* генератор на 450 000 рядах: гарантию, свободные развилки спокойной фазы, метки у края,
+  долю развилок «влево/вправо»;
+* правила ходов и энергии, рост расхода с 4-го цикла;
+* запись прогноза до ввода и его неизменность; публичную уверенность без направления;
+* «ПРОЧИТАН», награду «ОБМАНУЛ» по серии, очки × серия, блеф, кураж на 4-м и его интервал;
+* пощаду (9–10 из 10 и средняя уверенность ≥ 65%);
+* стартовые веса и обучение предсказателя: привычка, чередование, вынужденные ходы не учат,
+  вес парной статистики;
+* «прикорм → слом» живёт дольше случайного;
 * ленту (Swept, большой `dt`);
 * детерминизм всех событий, повтор по `InputLog`;
 * профиль JSON туда-обратно;
@@ -385,16 +424,25 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 симулятором `Core/Horse.Sim`: 50 забегов на бота, seeds 1000–1049, метрика `Read / (Read + Fooled)`.
 Режим «с профилем» — 50 забегов подряд с `profile.RecordRun`.
 
-| бот | новый игрок | с профилем | развилки 26+ |
-|---|---:|---:|---:|
-| Привычный правша (85% вправо) | 63,2% | 64,0% | 63,8% |
-| Чередующий (детерминированный паттерн) | 67,3% | 68,6% | 73,7% |
-| Случайный | 51,1% | 50,7% | 51,3% |
-| Прикармливающий (диагностика) | 66,4% | 65,8% | 72,0% |
+Версия 0.3.0:
 
-До доработок у Чередующего было 94,6% на развилках 26+ и 91,5% с профилем. На seeds 5000–5049
-и 77000–77049 все строгие цели тоже в коридоре (правша 64–66%, чередующий 67–69%, случайный
-49–51%). При затухании ×0.92 чередующий с профилем выходит за 70%, поэтому по умолчанию стоит ×0.90.
+| бот | новый игрок | с профилем | развилки 26+ | рядов за забег (ср.) |
+|---|---:|---:|---:|---:|
+| Привычный правша (85% вправо) | 68,1% | 68,2% | 71,6% | 139 |
+| Чередующий (детерминированный паттерн) | 66,9% | 67,9% | 74,2% | 128 |
+| Случайный | 49,9% | 49,8% | 49,8% | 233 |
+| Прикармливающий (диагностика, прикорм по счётчику ходов) | 71,6% | 71,2% | 68,6% | 138 |
+
+**«Прикорм → слом».** Бот вне Мимика (в том числе на свободных развилках спокойной фазы) берёт
+правые и длинные метки. В окне Мимика он смотрит только на публичную уверенность: при ≥ 70% ломает
+привычку, иначе продолжает прикармливать. Против него Мимик угадывает **44%**. Медиана забега
+**~370 рядов против ~180–210 у случайного**, около 48 блефов за забег (`Tests~`, 40 seeds; отдельный
+стенд на 50 seeds даёт то же).
+
+Бот, который в Мимике ломает привычку всегда, не глядя на уверенность, живёт меньше случайного:
+Мимик выучивает его за несколько развилок. Ломать надо тогда, когда Мимик уверен.
+
+На seeds 5000–5049 строгие цели тоже в коридоре: правша 66–67%, чередующий 67–68%, случайный 50%.
 
 Раннер `Tests~` в конце дополнительно печатает свой информативный отчёт о балансе.
 

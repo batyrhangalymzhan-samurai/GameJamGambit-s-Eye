@@ -20,7 +20,7 @@ namespace Horse.Sim.Reporting
             sb.AppendLine();
             sb.AppendLine($"- **Забегов на бота:** {config.RunCount} (seeds `{config.SeedStart}..{config.SeedStart + config.RunCount - 1}`)");
             sb.AppendLine($"- **Лимит ходов на забег:** {config.MaxMovesPerRun} | **Шаг Tick:** `{config.TickDeltaTime.ToString("0.###", Inv)}s` | **Перенос профиля между забегами:** `{(config.CarryProfileAcrossRuns ? $"да ({p.ProfileCarryOverPercent}%)" : "нет (чистый GameSession(seed))")}`");
-            sb.AppendLine($"- **Параметры ядра:** `PredictorDecayPermille={p.PredictorDecayPermille}`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, пощада `>{p.MercyReadPercent}%` за `{p.MercyWindowForks}` развилок, доля L/R-развилок `{p.MimicCrossForkPercent}%`.");
+            sb.AppendLine($"- **Параметры ядра (v0.3.0):** `PredictorDecayPermille={p.PredictorDecayPermille}`, `PredictorMoveDecayPermille={p.PredictorMoveDecayPermille}`, `PairWeightPercent={p.PairWeightPercent}%`, `ProfileCarryOverPercent={p.ProfileCarryOverPercent}%`, `CourageStreak={p.CourageStreak}`, `FooledGains=[{string.Join(",", p.FooledGains)}]`, блеф `≥{p.BluffConfidencePercent}%` (`+{p.BluffBonusEnergy}E`, `×{p.BluffScoreMultiplier}` очков), пощада `>{p.MercyReadPercent}%` & `avgConf≥{p.MercyMinAvgConfidencePercent}%` за `{p.MercyWindowForks}` развилок, `CalmForkPercent={p.CalmForkPercent}%`, `WindowCostIncrease=+{p.WindowCostIncrease}` с цикла `{p.WindowCostIncreaseFromCycle}`.");
             sb.AppendLine("- **Метрика предсказателя:** `% угадываний = Read / (Read + Fooled)` на развилках с Мимиком (`WasMimic`).");
             sb.AppendLine("- **Цель:** `60–70%` у привычных ботов («Привычный правша», «Чередующий»), `~50%` (`45–55%`) у «Случайного».");
             sb.AppendLine();
@@ -46,7 +46,7 @@ namespace Horse.Sim.Reporting
                 string predStr = $"{r.OverallPredictedPct.ToString("F1", Inv)}% ({r.TotalMimicRead}/{r.TotalMimicForksResolved})";
                 string lenStr = $"{r.AvgMoves.ToString("F1", Inv)} ({r.MinMoves}–{r.MaxMoves}); {r.AvgFinalRow.ToString("F1", Inv)} р.";
                 string scoreStr = $"{r.AvgScore.ToString("F0", Inv)}";
-                string energyStr = $"{r.AvgStartEnergy.ToString("F0", Inv)} → {r.AvgFinalEnergy.ToString("F1", Inv)} (ср. {r.AvgMeanEnergy.ToString("F1", Inv)}, {FormatSigned(r.NetEnergyDeltaPerMove)}/ход, кураж×{r.TotalCourageTriggers}, пощада×{r.TotalMercyTriggers})";
+                string energyStr = $"{r.AvgStartEnergy.ToString("F0", Inv)} → {r.AvgFinalEnergy.ToString("F1", Inv)} (ср. {r.AvgMeanEnergy.ToString("F1", Inv)}, {FormatSigned(r.NetEnergyDeltaPerMove)}/ход, кураж×{r.TotalCourageTriggers}, блеф×{r.TotalBluffs}, пощада×{r.TotalMercyTriggers})";
                 string mimicStreakStr = $"{r.MaxMimicMissStreak} / {r.AvgMimicMissStreak.ToString("F2", Inv)} / {r.MimicMissStreaks3Plus}";
                 string markStreakStr = $"{r.MaxMarkMissStreak} / {r.AvgMarkMissStreak.ToString("F2", Inv)}";
 
@@ -206,6 +206,37 @@ namespace Horse.Sim.Reporting
                 {
                     sb.AppendLine(balanceWarnings[i]);
                 }
+            }
+
+            return sb.ToString();
+        }
+
+        public static string BuildLongevityStudySection(
+            IReadOnlyList<BotAggregateReport> reports,
+            SimulationConfig config)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"## 6. LongevityStudy ({config.RunCount} забегов, потолок {config.MaxMovesPerRun} ходов, чистые `GameSession(seed)`)");
+            sb.AppendLine();
+
+            BotAggregateReport randomReport = null;
+            for (int i = 0; i < reports.Count; i++)
+            {
+                if (reports[i].Bot.Id == "random") { randomReport = reports[i]; break; }
+            }
+
+            double randomAvgMoves = randomReport != null && randomReport.AvgMoves > 0 ? randomReport.AvgMoves : 1.0;
+
+            sb.AppendLine("| Стратегия | % Мимика | Ср. увер. / ≥70% | Ср. ходов | Отношение к Случайному | Медиана | Макс | Дожили до лимита | Ср. рядов | Ср. очки | Кураж/заб. | Блеф/заб. | Пощада/заб. |");
+            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+
+            for (int i = 0; i < reports.Count; i++)
+            {
+                BotAggregateReport r = reports[i];
+                int survivedCap = r.TotalRuns - r.ExhaustedRuns - r.SweptRuns;
+                double ratio = r.AvgMoves / randomAvgMoves;
+                sb.AppendLine(
+                    $"| {r.Bot.DisplayName} | {r.OverallPredictedPct.ToString("F1", Inv)}% | {r.AvgMimicConfidencePct.ToString("F1", Inv)}% / {r.HighConfidenceForkPct.ToString("F1", Inv)}% | {r.AvgMoves.ToString("F1", Inv)} | {ratio.ToString("F2", Inv)}× | {r.MedianMoves.ToString("F1", Inv)} | {r.MaxMoves} | {survivedCap}/{r.TotalRuns} | {r.AvgFinalRow.ToString("F1", Inv)} | {r.AvgScore.ToString("F0", Inv)} | {((double)r.TotalCourageTriggers / r.TotalRuns).ToString("F2", Inv)} | {((double)r.TotalBluffs / r.TotalRuns).ToString("F2", Inv)} | {((double)r.TotalMercyTriggers / r.TotalRuns).ToString("F2", Inv)} |");
             }
 
             return sb.ToString();

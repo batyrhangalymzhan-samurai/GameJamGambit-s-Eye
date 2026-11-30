@@ -17,7 +17,7 @@ namespace Horse.Sim.Simulation
             SimulationConfig config,
             PlayerProfile profile = null)
         {
-            var tracked = new TrackedGameSession(seed, profile);
+            var tracked = new TrackedGameSession(seed, profile, config.CustomParams);
             var metrics = new SingleRunMetrics
             {
                 BotId = bot.Id,
@@ -133,6 +133,21 @@ namespace Horse.Sim.Simulation
                 if (result.MercyTriggered)
                 {
                     metrics.MercyActivations++;
+                }
+
+                if (result.IsBluff)
+                {
+                    metrics.BluffCount++;
+                }
+
+                if (result.WasMimic && (result.Predicted || result.Fooled))
+                {
+                    int conf = currentWin.MimicConfidencePercent;
+                    metrics.ConfidenceSum += conf;
+                    if (conf >= tracked.Session.Params.BluffConfidencePercent)
+                    {
+                        metrics.HighConfidenceForks++;
+                    }
                 }
 
                 bool isSwitch = baitBot != null && baitBot.IsInSwitchPhase(step);

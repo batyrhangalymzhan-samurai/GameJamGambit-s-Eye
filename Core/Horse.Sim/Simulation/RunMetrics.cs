@@ -106,6 +106,9 @@ namespace Horse.Sim.Simulation
         public int Score { get; set; }
         public int CourageActivations { get; set; }
         public int MercyActivations { get; set; }
+        public int BluffCount { get; set; }
+        public int HighConfidenceForks { get; set; }
+        public long ConfidenceSum { get; set; }
         public int MimicCrossForks { get; set; }
         public int MimicSameSideForks { get; set; }
         public RunSummary CoreSummary { get; set; }
@@ -248,6 +251,11 @@ namespace Horse.Sim.Simulation
         public int SweptRuns { get; }
         public int TotalCourageTriggers { get; }
         public int TotalMercyTriggers { get; }
+        public int TotalBluffs { get; }
+        public int TotalHighConfidenceForks { get; }
+        public double AvgMimicConfidencePct { get; }
+        public double HighConfidenceForkPct { get; }
+        public double MedianMoves { get; }
         public int TotalMimicCrossForks { get; }
         public int TotalMimicSameSideForks { get; }
         public double CrossForkPct { get; }
@@ -316,7 +324,10 @@ namespace Horse.Sim.Simulation
             int totalRead = 0;
             int totalFooled = 0;
             int gameOvers = 0, exhausted = 0, swept = 0, courageTotal = 0, mercyTotal = 0;
+            int bluffsTotal = 0, highConfTotal = 0;
+            long confSumTotal = 0;
             int crossForksTotal = 0, sameForksTotal = 0;
+            var moveCounts = new List<int>(runs.Count);
             long sumScore = 0;
             int maxScore = 0;
 
@@ -346,12 +357,16 @@ namespace Horse.Sim.Simulation
                 if (run.EndReason == GameOverReason.Swept) swept++;
                 courageTotal += run.CourageActivations;
                 mercyTotal += run.MercyActivations;
+                bluffsTotal += run.BluffCount;
+                highConfTotal += run.HighConfidenceForks;
+                confSumTotal += run.ConfidenceSum;
                 crossForksTotal += run.MimicCrossForks;
                 sameForksTotal += run.MimicSameSideForks;
                 sumScore += run.Score;
                 if (run.Score > maxScore) maxScore = run.Score;
 
                 int n = run.LandedMoves;
+                moveCounts.Add(n);
                 totalMoves += n;
                 if (n < minMoves) minMoves = n;
                 if (n > maxMoves) maxMoves = n;
@@ -445,6 +460,14 @@ namespace Horse.Sim.Simulation
             SweptRuns = swept;
             TotalCourageTriggers = courageTotal;
             TotalMercyTriggers = mercyTotal;
+            TotalBluffs = bluffsTotal;
+            TotalHighConfidenceForks = highConfTotal;
+            AvgMimicConfidencePct = totalMimicResolved > 0 ? (double)confSumTotal / totalMimicResolved : 0.0;
+            HighConfidenceForkPct = Pct(highConfTotal, totalMimicResolved);
+            moveCounts.Sort();
+            MedianMoves = moveCounts.Count % 2 == 1
+                ? moveCounts[moveCounts.Count / 2]
+                : 0.5 * (moveCounts[moveCounts.Count / 2 - 1] + moveCounts[moveCounts.Count / 2]);
             TotalMimicCrossForks = crossForksTotal;
             TotalMimicSameSideForks = sameForksTotal;
             CrossForkPct = Pct(crossForksTotal, crossForksTotal + sameForksTotal);

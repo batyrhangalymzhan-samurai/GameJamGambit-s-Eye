@@ -12,6 +12,10 @@ namespace Horse.Sim.Simulation
         public string OutputReportPath { get; set; } = null;
         public bool CarryProfileAcrossRuns { get; set; } = false;
         public bool IncludeCarryProfileAudit { get; set; } = false;
+        public bool IncludeLongevityStudy { get; set; } = false;
+        public int LongevityRunCount { get; set; } = 100;
+        public int LongevityMaxMoves { get; set; } = 2000;
+        public Horse.Core.GameParams CustomParams { get; set; } = null;
 
         public IEnumerable<int> EnumerateSeeds()
         {

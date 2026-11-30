@@ -61,10 +61,15 @@ namespace Horse.Core
         public bool CourageTriggered { get; }
         /// <summary>Этот ход включил пощаду: Мимик отступает до конца фазы (см. GameSession.OnMercy).</summary>
         public bool MercyTriggered { get; }
+        /// <summary>«Блеф»: «ОБМАНУЛ», когда Мимик был уверен в прогнозе не меньше BluffConfidencePercent (+энергия, ×очки).</summary>
+        public bool IsBluff { get; }
+        /// <summary>Для «ОБМАНУЛ»: длина серии подряд вместе с этим ходом (1, 2, 3...); иначе 0.</summary>
+        public int FooledStreak { get; }
 
         internal MoveResult(bool landed, bool hit, bool predicted, bool fooled, int energy, MoveOutcome outcome,
             MoveReject reject, JumpDir dir, Cell from, Cell to, int energyDelta, int windowIndex, bool wasFork,
-            bool wasMimic, bool costWaived, bool courageTriggered, bool mercyTriggered = false)
+            bool wasMimic, bool costWaived, bool courageTriggered, bool mercyTriggered = false, bool isBluff = false,
+            int fooledStreak = 0)
         {
             Landed = landed;
             Hit = hit;
@@ -83,6 +88,8 @@ namespace Horse.Core
             CostWaived = costWaived;
             CourageTriggered = courageTriggered;
             MercyTriggered = mercyTriggered;
+            IsBluff = isBluff;
+            FooledStreak = fooledStreak;
         }
 
         internal static MoveResult Rejected(MoveReject reason, JumpDir dir, Cell at, int energy, int window)
@@ -141,9 +148,16 @@ namespace Horse.Core
         public readonly bool CourageActive;
         /// <summary>Пощада: Мимик отступил, развилки в этом окне без прогноза (до конца фазы Мимика).</summary>
         public readonly bool MercyActive;
+        /// <summary>
+        /// Уверенность Мимика в прогнозе этого окна, 50..100; 0 — прогноза нет. Направление не раскрывается.
+        /// </summary>
+        public readonly int MimicConfidencePercent;
+        /// <summary>Сколько энергии спишет это окно как расход (0 под куражом; с позднего цикла больше).</summary>
+        public readonly int WindowCost;
 
         internal WindowInfo(int index, long openMicros, long deadlineMicros, WavePhase phase, int cycle, Cell from,
-            int markTargets, bool isFork, bool isMimic, JumpDir forkA, JumpDir forkB, bool courageActive, bool mercyActive)
+            int markTargets, bool isFork, bool isMimic, JumpDir forkA, JumpDir forkB, bool courageActive, bool mercyActive,
+            int mimicConfidencePercent, int windowCost)
         {
             Index = index;
             OpenMicros = openMicros;
@@ -158,6 +172,8 @@ namespace Horse.Core
             ForkB = forkB;
             CourageActive = courageActive;
             MercyActive = mercyActive;
+            MimicConfidencePercent = mimicConfidencePercent;
+            WindowCost = windowCost;
         }
 
         public float DurationSeconds => (DeadlineMicros - OpenMicros) / 1_000_000f;
