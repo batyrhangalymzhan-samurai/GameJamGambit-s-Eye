@@ -25,7 +25,7 @@ namespace Horse.Gameplay
         int queuedWindow;
         double expires;
         float scroll, elapsed, impact, shake;
-        bool jumping, buffered, pendingEnd, summary, ownsTheme;
+        bool jumping, buffered, pendingEnd, summary, ownsTheme, courageArmed;
         Vector3 cameraHome;
 
         void Awake()
@@ -41,7 +41,7 @@ namespace Horse.Gameplay
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
             ribbon = new RibbonView(transform, theme, rules.Columns);
-            hud = new RideHud(transform, theme);
+            hud = new RideHud(transform, theme, rules.CourageStreak);
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
             Restart();
@@ -86,7 +86,7 @@ namespace Horse.Gameplay
         void Restart()
         {
             DetachSession();
-            jumping = buffered = pendingEnd = summary = false;
+            jumping = buffered = pendingEnd = summary = courageArmed = false;
             elapsed = impact = shake = 0;
             hud.Reset();
             ribbon.ResetRows();
@@ -98,11 +98,17 @@ namespace Horse.Gameplay
             session.Start();
             scroll = session.TapePosition + rules.StartLead;
             view.transform.position = cameraHome;
+            ribbon.PlaceMimicWall(view, hud.MimicWallViewportY);
             ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, 0, scroll);
             UpdateStatus();
         }
 
-        void ShowMoves(WindowInfo window) => ribbon.ShowMoves(session.GetLegalMoves(), window.IsFork);
+        void ShowMoves(WindowInfo window)
+        {
+            courageArmed = false;
+            ribbon.ShowMoves(session.GetLegalMoves(), window.IsFork);
+            ribbon.ShowMimicConfidence(window.MimicConfidencePercent);
+        }
 
         void Tap(InputAction.CallbackContext context)
         {
@@ -141,7 +147,9 @@ namespace Horse.Gameplay
             elapsed = 0;
             impact = 0;
             jumping = true;
+            courageArmed |= result.CourageTriggered;
             ribbon.ShowMoves(session.GetLegalMoves(), false);
+            ribbon.ShowMimicConfidence(0);
             Sound(theme.jump);
         }
 
@@ -151,13 +159,14 @@ namespace Horse.Gameplay
             pendingEnd = true;
             buffered = false;
             ribbon.ShowMoves(session.GetLegalMoves(), false);
+            ribbon.ShowMimicConfidence(0);
             if (!jumping) ShowSummary();
         }
 
         void ShowSummary()
         {
             summary = true;
-            hud.End(session.Summary.Score);
+            hud.End(session.Summary);
             Sound(theme.end);
         }
 
@@ -186,11 +195,13 @@ namespace Horse.Gameplay
             shake = Mathf.Max(0, shake - dt);
             view.transform.position = cameraHome + new Vector3(
                 .085f*Mathf.Sin(shake*110), .045f*Mathf.Sin(shake*154), 0)*(shake/.18f);
+            ribbon.PlaceMimicWall(view, hud.MimicWallViewportY);
             UpdateStatus();
             hud.Animate(Time.unscaledDeltaTime);
         }
 
-        void UpdateStatus() => hud.Status(session.Score, (float)session.Energy / session.MaxEnergy);
+        void UpdateStatus() => hud.Status(session.Score, (float)session.Energy / session.MaxEnergy,
+            session.FooledStreak, !pendingEnd && (courageArmed || session.IsCourageActive));
 
         void AnimateJump(float dt)
         {
@@ -208,7 +219,7 @@ namespace Horse.Gameplay
             jumping = false;
             impact = .09f;
             if (flight.Predicted) shake = .18f;
-            Sound(flight.Fooled ? theme.fooledSound : flight.Predicted ? theme.read : theme.land);
+            Sound(flight.IsBluff ? theme.bluffSound : flight.Fooled ? theme.fooledSound : flight.Predicted ? theme.read : theme.land);
             hud.Feedback(flight, view.WorldToScreenPoint(ribbon.LandingPoint(flight.To)));
             if (pendingEnd) { ShowSummary(); return; }
             bool playNext = buffered && queuedWindow == session.WindowIndex && InputState.currentTime <= expires;

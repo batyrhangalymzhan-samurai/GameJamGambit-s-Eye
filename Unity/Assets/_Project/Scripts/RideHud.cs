@@ -6,31 +6,36 @@ namespace Horse.Gameplay
 {
     internal sealed class RideHud
     {
+        const float ReferenceWidth = 390, HeaderBottom = 94;
+        const float FeedbackSeconds = .66f;
+
         readonly RectTransform canvasRect, safe, track, fill;
         readonly RectTransform[] sparks = new RectTransform[8];
         readonly Image flash;
-        readonly Text counter, result, total;
+        readonly Text counter, streak, result, total, guessed, bluffs, style;
         readonly GameObject card;
         readonly ThemeData theme;
         readonly Font font;
         Rect cachedSafe;
         Vector2Int screenSize;
         Vector2 burstOrigin;
-        float burstTime = 1, feedbackTime;
-        bool red;
-        int displayedScore = -1;
+        readonly int courageThreshold;
+        float burstTime = 1, feedbackTime, flashStrength;
+        bool doubleFlash, displayedCourage;
+        int displayedScore = -1, displayedStreak = -1;
         float displayedEnergy = -1;
 
-        public RideHud(Transform parent, ThemeData theme)
+        public RideHud(Transform parent, ThemeData theme, int courageThreshold)
         {
             this.theme = theme;
+            this.courageThreshold = courageThreshold;
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             canvasRect = Rect("HUD", parent);
             var canvas = canvasRect.gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = canvasRect.gameObject.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(390, 844);
+            scaler.referenceResolution = new Vector2(ReferenceWidth, 844);
             scaler.matchWidthOrHeight = 0;
             flash = Panel(canvasRect, "Impact", theme.danger);
             Stretch(flash.rectTransform);
@@ -41,27 +46,35 @@ namespace Horse.Gameplay
             var header = Panel(safe, "Status", new Color(.054f,.11f,.14f,.96f)).rectTransform;
             header.anchorMin = new Vector2(0,1);
             header.anchorMax = Vector2.one;
-            header.offsetMin = new Vector2(12,-78);
+            header.offsetMin = new Vector2(12,-HeaderBottom);
             header.offsetMax = new Vector2(-12,-8);
             var label = Label(header, theme.energy, 12, theme.mint, TextAnchor.MiddleLeft);
             Place(label.rectTransform, new Vector2(0,1), new Vector2(14,-20), new Vector2(140,24), new Vector2(0,.5f));
             track = Panel(header, "Reserve", new Color(.17f,.28f,.31f)).rectTransform;
-            Place(track, new Vector2(0,0), new Vector2(14,19), new Vector2(168,8), new Vector2(0,.5f));
+            Place(track, new Vector2(0,0), new Vector2(14,43), new Vector2(168,8), new Vector2(0,.5f));
             fill = Panel(track, "Energy", theme.mint).rectTransform;
             Stretch(fill);
             label = Label(header, theme.score, 11, theme.ivory, TextAnchor.MiddleRight);
             Place(label.rectTransform, Vector2.one, new Vector2(-14,-15), new Vector2(105,20), new Vector2(1,.5f));
             counter = Label(header, "0", 28, Color.white, TextAnchor.MiddleRight);
             Place(counter.rectTransform, Vector2.one, new Vector2(-14,-44), new Vector2(120,34), new Vector2(1,.5f));
+            streak = Label(header, "", 12, theme.ivory, TextAnchor.MiddleLeft);
+            Place(streak.rectTransform, Vector2.zero, new Vector2(14,16), new Vector2(210,19), new Vector2(0,.5f));
 
-            card = Panel(safe, "Run summary", new Color(.055f,.115f,.145f,.98f)).gameObject;
-            Place((RectTransform)card.transform, Vector2.one*.5f, Vector2.zero, new Vector2(292,154), Vector2.one*.5f);
-            var title = Label(card.transform, theme.summary, 15, theme.mint, TextAnchor.MiddleCenter);
-            Center(title.rectTransform, 47, 28);
-            total = Label(card.transform, "", 32, theme.ivory, TextAnchor.MiddleCenter);
-            Center(total.rectTransform, 6, 45);
-            var prompt = Label(card.transform, theme.restart, 15, Color.white, TextAnchor.MiddleCenter);
-            Center(prompt.rectTransform, -47, 30);
+            card = Panel(safe, "Dossier", new Color(.055f,.115f,.145f,.98f)).gameObject;
+            Place((RectTransform)card.transform, Vector2.one*.5f, Vector2.zero, new Vector2(312,220), Vector2.one*.5f);
+            var title = Label(card.transform, theme.summary, 17, theme.mint, TextAnchor.MiddleCenter);
+            Center(title.rectTransform, 85, 25);
+            total = Label(card.transform, "", 28, theme.ivory, TextAnchor.MiddleCenter);
+            Center(total.rectTransform, 51, 36);
+            guessed = Metric("УГАДАНО", -70);
+            bluffs = Metric("БЛЕФЫ", 70);
+            style = Label(card.transform, "", 16, theme.ivory, TextAnchor.MiddleCenter);
+            Center(style.rectTransform, -45, 24);
+            var divider = Panel(card.transform, "Divider", new Color(.17f,.28f,.31f));
+            Center(divider.rectTransform, -65, 1);
+            var prompt = Label(card.transform, theme.restart, 14, Color.white, TextAnchor.MiddleCenter);
+            Center(prompt.rectTransform, -85, 26);
             result = Label(safe, "", 28, theme.amber, TextAnchor.MiddleCenter);
             Place(result.rectTransform, new Vector2(.5f,.23f), Vector2.zero, new Vector2(340,44), Vector2.one*.5f);
 
@@ -72,6 +85,15 @@ namespace Horse.Gameplay
                 spark.localRotation = Quaternion.Euler(0,0,35 + 12*i);
             }
             Reset();
+        }
+
+        Text Metric(string label, float x)
+        {
+            var heading = Label(card.transform, label, 12, theme.mint, TextAnchor.MiddleCenter);
+            Place(heading.rectTransform, Vector2.one*.5f, new Vector2(x, 15), new Vector2(132, 20), Vector2.one*.5f);
+            var value = Label(card.transform, "", 24, Color.white, TextAnchor.MiddleCenter);
+            Place(value.rectTransform, Vector2.one*.5f, new Vector2(x, -12), new Vector2(132, 30), Vector2.one*.5f);
+            return value;
         }
 
         static RectTransform Rect(string name, Transform parent)
@@ -131,6 +153,9 @@ namespace Horse.Gameplay
             safe.offsetMin = safe.offsetMax = Vector2.zero;
         }
 
+        public float MimicWallViewportY => Mathf.Min(.795f,
+            (Screen.safeArea.yMax - HeaderBottom * Screen.width / ReferenceWidth) / Mathf.Max(1, Screen.height) - .07f);
+
         public void Reset()
         {
             card.SetActive(false);
@@ -140,12 +165,19 @@ namespace Horse.Gameplay
             foreach (var spark in sparks) spark.gameObject.SetActive(false);
         }
 
-        public void Status(int score, float energy)
+        public void Status(int score, float energy, int fooledStreak, bool courage)
         {
             if (score != displayedScore)
             {
                 displayedScore = score;
                 counter.text = score.ToString();
+            }
+            if (fooledStreak != displayedStreak || courage != displayedCourage)
+            {
+                displayedStreak = fooledStreak;
+                displayedCourage = courage;
+                streak.text = courage ? $"КУРАЖ  •  СЕРИЯ {fooledStreak}" : $"СЕРИЯ {fooledStreak}/{courageThreshold}";
+                streak.color = courage ? theme.amber : theme.ivory;
             }
             float level = Mathf.Round(Mathf.Clamp01(energy)*168f)/168f;
             if (level == displayedEnergy) return;
@@ -156,20 +188,29 @@ namespace Horse.Gameplay
         public void Feedback(MoveResult move, Vector2 screen)
         {
             if (!move.Predicted && !move.Fooled) return;
-            red = !move.Fooled;
-            result.text = red ? theme.predicted : theme.fooled;
-            result.color = red ? theme.danger : theme.amber;
+            result.text = move.IsBluff ? theme.bluff : move.Predicted ? theme.predicted : theme.fooled;
+            result.color = move.IsBluff ? theme.bluffGlow : move.Predicted ? theme.danger : theme.amber;
             result.enabled = true;
-            feedbackTime = .66f;
-            if (red) return;
+            feedbackTime = FeedbackSeconds;
+            doubleFlash = move.IsBluff;
+            flashStrength = move.Predicted ? .32f : move.IsBluff ? .24f : .14f;
+            if (!move.Fooled) return;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out burstOrigin);
             burstTime = 0;
-            foreach (var spark in sparks) spark.gameObject.SetActive(true);
+            for (int i = 0; i < sparks.Length; i++)
+            {
+                var spark = sparks[i];
+                spark.GetComponent<Image>().color = i % 2 == 0 ? result.color : theme.ivory;
+                spark.gameObject.SetActive(true);
+            }
         }
 
-        public void End(int score)
+        public void End(RunSummary run)
         {
-            total.text = theme.score + "  " + score;
+            total.text = $"{theme.score}  {run.Score}";
+            guessed.text = run.ReadCount + run.FooledCount == 0 ? "—" : $"{run.GuessedPercent}%";
+            bluffs.text = run.BluffCount.ToString();
+            style.text = $"СТИЛЬ  •  {run.StyleTitle}";
             card.SetActive(true);
         }
 
@@ -179,9 +220,17 @@ namespace Horse.Gameplay
             if (feedbackTime > 0)
             {
                 feedbackTime = Mathf.Max(0, feedbackTime-dt);
-                float opacity = Mathf.Clamp01((feedbackTime-.44f)/.22f)*.35f;
-                flash.enabled = red && opacity > 0;
-                if (flash.enabled) flash.color = new Color(theme.danger.r,theme.danger.g,theme.danger.b,opacity);
+                float age = FeedbackSeconds - feedbackTime;
+                float pulse = Mathf.Clamp01(1 - age / (doubleFlash ? .13f : .21f));
+                if (doubleFlash)
+                    pulse = Mathf.Max(pulse, .65f * Mathf.Clamp01(1 - Mathf.Abs(age - .19f) / .065f));
+                flash.enabled = pulse > 0;
+                if (flash.enabled)
+                {
+                    Color tint = result.color;
+                    tint.a = pulse * flashStrength;
+                    flash.color = tint;
+                }
                 result.enabled = feedbackTime > 0;
             }
             if (burstTime >= 1) return;

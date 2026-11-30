@@ -27,6 +27,7 @@ MonoBehaviour:
   mint: {r: 0.5137255, g: 0.9372549, b: 0.7921569, a: 1}
   amber: {r: 1, g: 0.69411767, b: 0.27450982, a: 1}
   danger: {r: 1, g: 0.27058825, b: 0.2901961, a: 1}
+  bluffGlow: {r: 0.81960785, g: 0.6431373, b: 1, a: 1}
   sunlight: {r: 1, g: 0.9490196, b: 0.84705883, a: 1}
   intensity: 1.25
   lightAngles: {x: 51, y: -32, z: 0}
@@ -34,11 +35,13 @@ MonoBehaviour:
   land: {fileID: 8300000, guid: f53367f622507459f8a88e108cf583c7, type: 3}
   read: {fileID: 8300000, guid: a1ac001bf456d413c8f8f48332befd79, type: 3}
   fooledSound: {fileID: 8300000, guid: 594bb30257e6a49ffabfc6eb8023b092, type: 3}
+  bluffSound: {fileID: 8300000, guid: 7641d46e1fcc42e592a92c0567892338, type: 3}
   end: {fileID: 8300000, guid: b1f1e6c9067c346988b52b107b437f02, type: 3}
   energy: "\u042D\u041D\u0415\u0420\u0413\u0418\u042F"
   score: "\u0421\u0427\u0401\u0422"
-  summary: "\u0417\u0410\u0411\u0415\u0413 \u041E\u041A\u041E\u041D\u0427\u0415\u041D"
+  summary: "\u0414\u041E\u0421\u042C\u0415"
   restart: "\u041A\u043E\u0441\u043D\u0438\u0442\u0435\u0441\u044C, \u0447\u0442\u043E\u0431\u044B
     \u043D\u0430\u0447\u0430\u0442\u044C \u0441\u043D\u043E\u0432\u0430"
   predicted: "\u041F\u0420\u041E\u0427\u0418\u0422\u0410\u041D!"
   fooled: "\u041E\u0411\u041C\u0410\u041D\u0423\u041B!"
+  bluff: "\u0411\u041B\u0415\u0424!"

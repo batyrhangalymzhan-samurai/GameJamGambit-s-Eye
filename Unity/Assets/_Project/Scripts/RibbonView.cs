@@ -12,12 +12,13 @@ namespace Horse.Gameplay
         readonly Transform[] rows = new Transform[RowCount];
         readonly Transform[,] marks;
         readonly Transform[] hints = new Transform[JumpDirs.Count], badges = new Transform[JumpDirs.Count];
-        readonly Transform actor, belt;
+        readonly Transform actor, belt, runeWall;
         readonly List<Object> owned = new List<Object>();
         readonly Mesh cube;
         readonly Material baseMaterial, glow;
+        readonly Material runeGlow;
         readonly int tintId;
-        readonly Color glowColor;
+        readonly Color glowColor, runeIdle, runeBright;
         readonly float centerColumn;
         int firstVisibleRow;
 
@@ -39,6 +40,27 @@ namespace Horse.Gameplay
             glowColor = glow.HasProperty(tintId) ? glow.GetColor(tintId) : theme.mint;
             var gold = Surface(theme.forkMaterial, theme.amber);
             var ivory = Surface(theme.riderMaterial, theme.ivory);
+            runeIdle = Color.Lerp(theme.dark, theme.dark * .5f, .55f);
+            runeBright = Color.Lerp(theme.amber, theme.ivory, .45f);
+            runeGlow = Surface(null, runeIdle);
+            runeGlow.EnableKeyword("_EMISSION");
+            runeWall = Group(root, "Mimic wall");
+            Box(runeWall, "Outer stone", Vector3.zero, new Vector3(1.73f, .75f, .19f), dark);
+            Box(runeWall, "Recess", new Vector3(0, 0, -.10f), new Vector3(1.52f, .57f, .04f),
+                Surface(null, theme.background));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int half = -1; half <= 1; half += 2)
+                {
+                    var stroke = Box(runeWall, "Eye outline",
+                        new Vector3(side * .295f, half * .108f, -.144f),
+                        new Vector3(.64f, .045f, .04f), runeGlow);
+                    stroke.localRotation = Quaternion.Euler(0, 0, -side * half * 20);
+                }
+            }
+            var pupil = Box(runeWall, "Pupil", new Vector3(0, 0, -.146f), new Vector3(.21f, .21f, .06f), runeGlow);
+            pupil.localRotation = Quaternion.Euler(0, 0, 45);
+            ShowMimicConfidence(0);
             Material[] normal = { dark, light }, reversed = { light, dark };
             Mesh strip = theme.tileModel ? null : MakeStrip(columns);
             for (int i = 0; i < rows.Length; i++)
@@ -206,6 +228,20 @@ namespace Horse.Gameplay
                 hints[i].localPosition = new Vector3(move.Target.Col - centerColumn, .018f, move.Target.Row);
                 badges[i].gameObject.SetActive(isFork && move.HasMark);
             }
+        }
+
+        public void PlaceMimicWall(Camera camera, float viewportY)
+        {
+            runeWall.SetPositionAndRotation(camera.ViewportToWorldPoint(new Vector3(.5f, viewportY, 14f)),
+                camera.transform.rotation);
+        }
+
+        public void ShowMimicConfidence(int percent)
+        {
+            float intensity = percent > 0 ? Mathf.Lerp(.26f, 1f, Mathf.InverseLerp(50, 100, percent)) : 0;
+            runeGlow.color = Color.Lerp(runeIdle, runeBright, intensity);
+            if (runeGlow.HasProperty("_EmissionColor"))
+                runeGlow.SetColor("_EmissionColor", runeBright * (.6f * intensity * intensity));
         }
 
         public void Pose(float column, float row, float height, float squash, float scroll)

@@ -15,12 +15,13 @@ namespace Horse.Gameplay
         public Color mint = new Color32(131, 239, 202, 255);
         public Color amber = new Color32(255, 177, 70, 255);
         public Color danger = new Color32(255, 69, 74, 255);
+        public Color bluffGlow = new Color32(209, 164, 255, 255);
         public Color sunlight = new Color32(255, 242, 216, 255);
         [Range(0, 3)] public float intensity = 1.25f;
         public Vector3 lightAngles = new Vector3(51, -32, 0);
-        public AudioClip jump, land, read, fooledSound, end;
-        public string energy = "ЭНЕРГИЯ", score = "СЧЁТ", summary = "ЗАБЕГ ОКОНЧЕН";
+        public AudioClip jump, land, read, fooledSound, bluffSound, end;
+        public string energy = "ЭНЕРГИЯ", score = "СЧЁТ", summary = "ДОСЬЕ";
         public string restart = "Коснитесь, чтобы начать снова";
-        public string predicted = "ПРОЧИТАН!", fooled = "ОБМАНУЛ!";
+        public string predicted = "ПРОЧИТАН!", fooled = "ОБМАНУЛ!", bluff = "БЛЕФ!";
     }
 }
