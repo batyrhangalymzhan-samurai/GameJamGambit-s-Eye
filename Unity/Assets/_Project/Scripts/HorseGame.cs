@@ -14,20 +14,20 @@ namespace Horse.Gameplay
     public sealed class HorseGame : MonoBehaviour
     {
         [SerializeField] ThemeData theme;
+        [SerializeField] JuiceSettings juice = JuiceSettings.CreateDefault();
 
         const float BufferSeconds = .1f;
         const float FpsBucketSeconds = .5f;
         const float CameraPitchDeg = 56f;
         const float CameraFovDeg = 38f;
         const float IntroDuration = 1.25f;
-        const float DramaticSlowDuration = .25f;
-        const float DramaticSlowScale = .35f;
         const float DeathOrbitDuration = 1.05f;
         const float QualityProbeWarmup = .60f;
         const float QualityProbeDuration = 10.0f;
         const float QualityAutoThresholdFps = 45f;
         const string PrefQualityManual = "HorseQualityManual";
         const string PrefFastMode = "HorseFastMode";
+        const int SfxPoolSize = 4;
 
         readonly GameParams rules = GameParams.CreateDefault();
         PlayerProfile profile;
@@ -40,21 +40,26 @@ namespace Horse.Gameplay
         UniversalAdditionalCameraData urpCam;
         Volume postVolume;
         Light keyLight;
-        AudioSource voice;
-        AudioClip fallbackMimicEnter;
+        AudioSource[] sfxPool;
+        int sfxPoolIndex;
+        RideAudioSynth audioSynth;
         InputAction press;
         MoveResult flight;
         Vector2 queuedTap;
         double expires, waitingSeconds;
         long firstMoveMs;
-        float scroll, jumpProgress, impact, shake;
+        float scroll, jumpProgress;
+        bool landBouncing;
+        float landBounceElapsed;
+        float shakeRemaining, shakeDuration, shakeAmplitude, shakeRollDeg, shakeFrequency, shakePhase;
         int runFpsFrames, fpsBucketFrames;
         float runFpsSeconds, fpsBucketSeconds, runMinFps;
 
-        // Cinematic camera moments (stable during regular hops!)
+        // Cinematic camera moments & parameterized slow-mo / courage surge
         bool inIntro, inDeathOrbit;
         float introTime, deathOrbitTime;
-        float dramaticSlowRemaining, dramaticPushBlend, courageZoomBlend;
+        float dramaticSlowRemaining, dramaticSlowScale = .35f, dramaticPushBlend, courageZoomBlend;
+        float courageBoostRemaining;
 
         // Adaptive / manual quality mode (High URP Bloom + 3 point lights vs Fast emission + light pools)
         bool fastMode, qualityUserManual, qualityAutoChecked;
@@ -74,13 +79,20 @@ namespace Horse.Gameplay
             Screen.orientation = ScreenOrientation.Portrait;
             var defaults = Resources.Load<ThemeData>("Dusk");
             if (!theme) theme = defaults;
+            if (theme && theme.juice != null && theme.juice.jumpArcHeight > .01f) juice = theme.juice;
+            if (juice == null || juice.jumpArcHeight <= .01f) juice = JuiceSettings.CreateDefault();
             backgroundMimic = Color.Lerp(theme.background, new Color(.14f, .04f, .12f, 1f), .62f);
             fogCalm = theme.fogColor.a > 0 ? theme.fogColor : new Color32(11, 27, 36, 255);
             fogMimic = theme.fogMimicColor.a > 0 ? theme.fogMimicColor : new Color32(28, 13, 28, 255);
-            fallbackMimicEnter = BuildMimicEnterClip();
+            audioSynth = new RideAudioSynth(juice.baseChimeHz);
             BuildCamera(defaults);
-            voice = gameObject.AddComponent<AudioSource>();
-            voice.playOnAwake = false;
+            sfxPool = new AudioSource[SfxPoolSize];
+            for (int i = 0; i < SfxPoolSize; i++)
+            {
+                var src = gameObject.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                sfxPool[i] = src;
+            }
             ribbon = new RibbonView(transform, theme, defaults, rules.Columns);
             hud = new RideHud(transform, theme, rules.CourageStreak);
             stats = new RunStatsStore(Application.persistentDataPath);
@@ -176,25 +188,31 @@ namespace Horse.Gameplay
             }
         }
 
-        static AudioClip BuildMimicEnterClip()
+        void PlaySfx(AudioClip clip, float volume = 1f, float pitch = 1f)
         {
-            const int sampleRate = 22050;
-            const float seconds = .26f;
-            int samples = (int)(sampleRate * seconds);
-            var data = new float[samples];
-            float phase = 0;
-            for (int i = 0; i < samples; i++)
-            {
-                float t = (float)i / samples;
-                float freq = Mathf.Lerp(112f, 68f, t);
-                phase += 2f * Mathf.PI * freq / sampleRate;
-                float env = Mathf.Clamp01(t / .08f) * (1f - t) * (1f - t);
-                float tone = Mathf.Sin(phase) * .72f + Mathf.Sin(phase * .5f) * .28f;
-                data[i] = tone * env * .55f;
-            }
-            var clip = AudioClip.Create("MimicEnter", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            if (!clip || sfxPool == null || sfxPool.Length == 0) return;
+            var src = sfxPool[sfxPoolIndex++ % sfxPool.Length];
+            src.pitch = Mathf.Clamp(pitch, .5f, 2.5f);
+            src.PlayOneShot(clip, Mathf.Clamp01(volume));
+        }
+
+        void TriggerShake(float duration, float amplitude, float rollDeg, float frequency)
+        {
+            if (duration <= 0f || amplitude <= 0f) return;
+            if (shakeRemaining > 0f && shakeAmplitude > amplitude) return;
+            shakeDuration = duration;
+            shakeRemaining = duration;
+            shakeAmplitude = amplitude;
+            shakeRollDeg = rollDeg;
+            shakeFrequency = Mathf.Max(8f, frequency);
+            shakePhase = 0f;
+        }
+
+        void TriggerSlowMo(float duration, float scale)
+        {
+            if (duration <= 0f) return;
+            dramaticSlowRemaining = Mathf.Max(dramaticSlowRemaining, duration);
+            dramaticSlowScale = Mathf.Clamp(scale, .1f, .9f);
         }
 
         void BuildCamera(ThemeData defaults)
@@ -289,7 +307,10 @@ namespace Horse.Gameplay
             jumping = buffered = pendingEnd = summary = courageArmed = false;
             inMimicPhase = false;
             currentMimicConfidence = 0;
-            jumpProgress = impact = shake = 0;
+            jumpProgress = 0;
+            landBouncing = false;
+            landBounceElapsed = 0f;
+            shakeRemaining = 0f;
             waitingSeconds = 0;
             firstMoveMs = -1;
             runFpsFrames = fpsBucketFrames = 0;
@@ -304,6 +325,7 @@ namespace Horse.Gameplay
             dramaticSlowRemaining = 0f;
             dramaticPushBlend = 0f;
             courageZoomBlend = 0f;
+            courageBoostRemaining = 0f;
 
             hud.Reset();
             hud.ShowTutorial(false); // Shown right after intro fly-in finishes
@@ -339,7 +361,7 @@ namespace Horse.Gameplay
             bool enteringMimic = window.Phase == WavePhase.Mimic;
             if (enteringMimic && !inMimicPhase)
             {
-                Sound(theme.mimicEnter ? theme.mimicEnter : fallbackMimicEnter);
+                PlaySfx(theme.mimicEnter ? theme.mimicEnter : audioSynth.MimicEnter, .72f, 1f);
             }
             inMimicPhase = enteringMimic;
             ribbon.SetMimicPhase(inMimicPhase);
@@ -456,7 +478,8 @@ namespace Horse.Gameplay
             hud.ShowTutorial(session.InputLog.Count < 3);
             flight = result;
             jumpProgress = 0;
-            impact = 0;
+            landBouncing = false;
+            landBounceElapsed = 0f;
             jumping = true;
             courageArmed |= result.CourageTriggered;
             ribbon.ShowMoves(session.GetLegalMoves(), false);
@@ -464,7 +487,9 @@ namespace Horse.Gameplay
             ribbon.ShowJumpTrajectory(result.From, result.To);
             currentMimicConfidence = 0;
             SyncPhaseBackdrop();
-            Sound(theme.jump);
+            // Frame-exact tap/takeoff click placeholder SFX
+            AudioClip clickClip = juice.useProceduralPlaceholders ? audioSynth.TapClick : theme.jump;
+            PlaySfx(clickClip, juice.clickVolume, 1f);
         }
 
         void GameOver(RunSummary run)
@@ -532,10 +557,7 @@ namespace Horse.Gameplay
 #endif
         }
 
-        void Sound(AudioClip clip)
-        {
-            if (clip) voice.PlayOneShot(clip);
-        }
+        void Sound(AudioClip clip) => PlaySfx(clip, 1f, 1f);
 
         void SyncPhaseBackdrop()
         {
@@ -554,12 +576,18 @@ namespace Horse.Gameplay
             SampleQualityAutoGuard(unscaledDt);
             FitCamera();
 
-            // Micro slow-motion timer (0.25s real-time on BLUFF or Mimic bite)
+            // Micro slow-motion (Mimic bite / BLUFF) & short Courage speed-up burst
             float simScale = 1f;
             if (dramaticSlowRemaining > 0f)
             {
                 dramaticSlowRemaining = Mathf.Max(0f, dramaticSlowRemaining - unscaledDt);
-                simScale = DramaticSlowScale;
+                simScale = dramaticSlowScale;
+            }
+            else if (courageBoostRemaining > 0f)
+            {
+                courageBoostRemaining = Mathf.Max(0f, courageBoostRemaining - unscaledDt);
+                float boostT = courageBoostRemaining / Mathf.Max(.05f, juice.courageBoostDuration);
+                simScale = Mathf.Lerp(1f, juice.courageBoostScale, boostT * boostT);
             }
             float simDt = rawDt * simScale;
 
@@ -606,12 +634,33 @@ namespace Horse.Gameplay
                     scroll = Mathf.Max(session.Horse.Row, session.TapePosition + rules.StartLead);
                     ribbon.SweepBefore(Mathf.Max(session.SweepRow, session.Horse.Row - 1));
                 }
-                impact = Mathf.Max(0, impact - simDt);
-                float squash = .21f * Mathf.Sin(Mathf.PI * impact / .09f);
-                ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, squash, scroll);
+                float landSquash = 0f, landHop = 0f;
+                if (landBouncing)
+                {
+                    landBounceElapsed += simDt;
+                    float bt = Mathf.Clamp01(landBounceElapsed / Mathf.Max(.04f, juice.landBounceDuration));
+                    if (bt >= 1f)
+                    {
+                        landBouncing = false;
+                    }
+                    else if (bt < .34f)
+                    {
+                        // Phase 1: snappy compression on touchdown
+                        landSquash = juice.landSquashDepth * Mathf.Sin(Mathf.PI * (bt / .34f));
+                    }
+                    else
+                    {
+                        // Phase 2: elastic upward rebound stretch + micro-hop settle
+                        float r = (bt - .34f) / .66f;
+                        float wave = Mathf.Sin(Mathf.PI * r);
+                        landSquash = -juice.landReboundStretch * wave * (1f - r * .45f);
+                        landHop = juice.landReboundHop * wave;
+                    }
+                }
+                ribbon.Pose(session.Horse.Col, session.Horse.Row, landHop, landSquash, scroll, 0f);
             }
 
-            // Death orbit (runs after any final 0.25s bite slow-mo finishes, then opens Dossier)
+            // Death orbit (runs after any final bite slow-mo finishes, then opens Dossier)
             if (inDeathOrbit && dramaticSlowRemaining <= 0f)
             {
                 deathOrbitTime += unscaledDt;
@@ -619,7 +668,11 @@ namespace Horse.Gameplay
                     ShowSummary();
             }
 
-            shake = Mathf.Max(0, shake - unscaledDt);
+            if (shakeRemaining > 0f)
+            {
+                shakeRemaining = Mathf.Max(0f, shakeRemaining - unscaledDt);
+                shakePhase += unscaledDt * shakeFrequency;
+            }
             ApplyCameraPose(unscaledDt);
 
             ribbon.AnimateVisuals(simDt);
@@ -680,9 +733,18 @@ namespace Horse.Gameplay
                 fov += -3.5f * pushEase + 2.5f * courageEase;
             }
 
-            if (shake > 0f)
+            if (shakeRemaining > 0f && shakeDuration > 0f)
             {
-                pos += new Vector3(.085f * Mathf.Sin(shake * 110f), .045f * Mathf.Sin(shake * 154f), 0f) * (shake / .18f);
+                float s = shakeRemaining / shakeDuration;
+                float decay = s * s; // Sharp initial punch, smooth settle
+                float sx = Mathf.Sin(shakePhase * 6.28318f) * shakeAmplitude * decay;
+                float sy = Mathf.Sin(shakePhase * 8.95f + 1.1f) * (shakeAmplitude * .58f) * decay;
+                pos += new Vector3(sx, sy, 0f);
+                if (shakeRollDeg > .01f)
+                {
+                    float roll = Mathf.Sin(shakePhase * 5.2f) * shakeRollDeg * decay;
+                    rot *= Quaternion.Euler(0f, 0f, roll);
+                }
             }
 
             view.transform.SetPositionAndRotation(pos, rot);
@@ -705,47 +767,128 @@ namespace Horse.Gameplay
 
         void AnimateJump()
         {
-            const float preparation = .136f;
-            float t = Mathf.InverseLerp(preparation, 1, jumpProgress);
-            float arch = 4 * t * (1 - t);
-            float prep = jumpProgress < preparation ? .24f * Mathf.Sin(Mathf.PI * jumpProgress / preparation) : 0;
-            float lateral = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.20f, 1, t));
-            float forward = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, .83f, t));
-            float column = Mathf.Lerp(flight.From.Col, flight.To.Col, lateral);
-            float row = Mathf.Lerp(flight.From.Row, flight.To.Row, forward);
+            float jumpSeconds = Mathf.Max(.05f, rules.JumpDurationMs / 1000f);
+            float crouchFrac = Mathf.Clamp(juice.crouchDuration / jumpSeconds, .08f, .42f);
+
+            float column, row, height, squash, tiltDeg;
+            if (jumpProgress < crouchFrac)
+            {
+                // 1. Anticipation crouch (0.06s default) on origin tile before lifting off
+                float c = jumpProgress / crouchFrac;
+                float crouchWave = Mathf.Sin(Mathf.PI * c);
+                column = flight.From.Col;
+                row = flight.From.Row;
+                height = 0f;
+                squash = juice.crouchSquash * crouchWave;
+                tiltDeg = juice.crouchLeanDeg * crouchWave;
+            }
+            else
+            {
+                // 2. Hang-time arc: snappy launch -> floaty hang near apex -> decisive landing drop
+                float airT = Mathf.InverseLerp(crouchFrac, 1f, jumpProgress);
+                float hang = Mathf.Clamp(juice.apexHangStrength, 0f, .70f);
+                float u = Mathf.Clamp01(airT + hang * Mathf.Sin(2f * Mathf.PI * airT) / (2f * Mathf.PI));
+                float arch = Mathf.Pow(Mathf.Clamp01(4f * u * (1f - u)), juice.apexPlateauPower);
+                float lateral = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.18f, 1f, u));
+                float forward = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .84f, u));
+                column = Mathf.Lerp(flight.From.Col, flight.To.Col, lateral);
+                row = Mathf.Lerp(flight.From.Row, flight.To.Row, forward);
+                height = juice.jumpArcHeight * arch;
+
+                float speedNorm = Mathf.Abs(1f - 2f * u);
+                float stretchEnv = Mathf.Sin(Mathf.PI * u);
+                squash = -juice.airStretch * (.35f + .65f * speedNorm) * stretchEnv;
+                tiltDeg = Mathf.Lerp(-juice.airTiltDeg, juice.airTiltDeg, u) * stretchEnv;
+            }
+
             scroll = Mathf.Max(row, session.TapePosition + rules.StartLead);
             ribbon.SweepBefore(Mathf.Max(session.SweepRow, flight.From.Row - 1));
-            ribbon.Pose(column, row, .83f * arch, prep - .075f * arch, scroll);
+            ribbon.Pose(column, row, height, squash, scroll, tiltDeg);
             ribbon.UpdateJumpTrajectoryProgress(jumpProgress);
-            if (jumpProgress < 1) return;
+            if (jumpProgress < 1f) return;
 
+            // 3. Exact touchdown frame: landing squash & rebound, tile spring/ripple, sparks, shake/slow-mo & synced SFX
             jumping = false;
             scroll = Mathf.Max(flight.To.Row, session.TapePosition + rules.StartLead);
             ribbon.SweepBefore(Mathf.Max(session.SweepRow, flight.To.Row - 1));
-            ribbon.Pose(flight.To.Col, flight.To.Row, 0, 0, scroll);
+            ribbon.Pose(flight.To.Col, flight.To.Row, 0f, juice.landSquashDepth * .5f, scroll, 0f);
             ribbon.TriggerKnightLand();
-            impact = .09f;
+            landBouncing = true;
+            landBounceElapsed = 0f;
+
+            // Always play weighted stone contact thud right on touchdown
+            PlaySfx(juice.useProceduralPlaceholders ? audioSynth.LandThud : theme.land,
+                juice.thudVolume, flight.Hit ? 1.0f : .92f);
 
             if (flight.Predicted)
             {
-                shake = .18f;
-                dramaticSlowRemaining = DramaticSlowDuration;
+                TriggerShake(juice.biteShakeDuration, juice.biteShakeAmplitude, juice.biteShakeRollDeg, juice.biteShakeFrequency);
+                TriggerSlowMo(juice.biteSlowDuration, juice.biteSlowScale);
                 ribbon.TriggerMimicBite(flight.To);
+                ribbon.TriggerTileImpact(flight.To, isMark: false, isStrong: false, juice, theme.danger);
+                PlaySfx(juice.useProceduralPlaceholders ? audioSynth.MimicBite : theme.read, juice.biteVolume, 1f);
             }
             else if (flight.Hit)
             {
-                if (flight.IsBluff)
-                    dramaticSlowRemaining = DramaticSlowDuration;
                 Color flashCol = flight.IsBluff ? theme.bluffGlow
                     : flight.Fooled ? theme.amber
                     : theme.mint;
+                bool strongHit = flight.Fooled || flight.IsBluff || flight.CourageTriggered;
                 ribbon.ConsumeMark(flight.To, flashCol);
+                ribbon.TriggerTileImpact(flight.To, isMark: true, isStrong: strongHit, juice, flashCol);
+
+                if (flight.IsBluff)
+                {
+                    TriggerSlowMo(juice.bluffSlowDuration, juice.bluffSlowScale);
+                    TriggerShake(juice.bluffShakeDuration, juice.bluffShakeAmplitude, juice.biteShakeRollDeg * .45f, juice.biteShakeFrequency * .9f);
+                }
+                else
+                {
+                    TriggerShake(juice.landShakeDuration, juice.landShakeAmplitude, 0f, juice.biteShakeFrequency * .8f);
+                }
+
+                // Fooled streak pitch escalation: each consecutive FOOLED rises by +1 full musical tone (+2 semitones)
+                if (flight.Fooled)
+                {
+                    int streak = Mathf.Max(1, session.FooledStreak);
+                    float semitones = Mathf.Min((streak - 1) * juice.fooledPitchStepSemitones, juice.maxFooledPitchSemitones);
+                    float pitch = Mathf.Pow(2f, semitones / 12f);
+                    AudioClip fooledClip = juice.useProceduralPlaceholders
+                        ? (flight.IsBluff ? audioSynth.BluffChime : audioSynth.MarkChime)
+                        : (flight.IsBluff ? theme.bluffSound : theme.fooledSound);
+                    PlaySfx(fooledClip, juice.chimeVolume, pitch);
+#if DEVELOPMENT_BUILD
+                    var culture = System.Globalization.CultureInfo.InvariantCulture;
+                    Debug.Log($"RideAudio event={(flight.IsBluff ? "bluff" : "fooled")} streak={streak} semitones={semitones.ToString("0.0", culture)} pitch={pitch.ToString("0.000", culture)}");
+#endif
+                }
+                else
+                {
+                    AudioClip chimeClip = juice.useProceduralPlaceholders ? audioSynth.MarkChime : theme.land;
+                    PlaySfx(chimeClip, juice.chimeVolume * .82f, 1f);
+                }
+
+                // Courage activation: short exhilaration speed-up + screen flash + shimmering chord
+                if (flight.CourageTriggered)
+                {
+                    courageBoostRemaining = juice.courageBoostDuration;
+                    hud.TriggerCourageFlash(juice.courageFlashDuration, juice.courageFlashAlpha);
+                    PlaySfx(juice.useProceduralPlaceholders ? audioSynth.CourageChord : theme.bluffSound, juice.courageVolume, 1f);
+#if DEVELOPMENT_BUILD
+                    Debug.Log($"RideCourage triggered boost={juice.courageBoostScale:F2}x for {juice.courageBoostDuration:F2}s");
+#endif
+                }
             }
+            else
+            {
+                ribbon.TriggerTileImpact(flight.To, isMark: false, isStrong: false, juice, theme.mint);
+                TriggerShake(juice.landShakeDuration * .7f, juice.landShakeAmplitude * .65f, 0f, juice.biteShakeFrequency * .8f);
+            }
+
             ribbon.UpdateMarkVisibility(flight.To, snapReveal: false);
-            Sound(flight.IsBluff ? theme.bluffSound : flight.Fooled ? theme.fooledSound : flight.Predicted ? theme.read : theme.land);
             hud.Feedback(flight, view.WorldToScreenPoint(ribbon.LandingPoint(flight.To)));
 #if DEVELOPMENT_BUILD
-            Debug.Log($"RideLand to={flight.To} hit={flight.Hit} pred={flight.Predicted} fooled={flight.Fooled} bluff={flight.IsBluff} energy={flight.Energy} score={session.Score} moves={session.InputLog.Count}");
+            Debug.Log($"RideLand to={flight.To} hit={flight.Hit} pred={flight.Predicted} fooled={flight.Fooled} bluff={flight.IsBluff} courage={flight.CourageTriggered} streak={session.FooledStreak} energy={flight.Energy} score={session.Score} moves={session.InputLog.Count}");
 #endif
             if (pendingEnd) { BeginDeathOrbit(); return; }
             bool playNext = buffered && InputState.currentTime <= expires;
@@ -772,7 +915,7 @@ namespace Horse.Gameplay
             press?.Dispose();
             DetachSession();
             ribbon?.Dispose();
-            if (fallbackMimicEnter) Destroy(fallbackMimicEnter);
+            audioSynth?.Dispose();
         }
     }
 }

@@ -241,6 +241,31 @@ namespace Horse.Gameplay
         readonly Material[][] floorVariantMaterials;
         readonly bool useArtFloor, useArtRune, useArtMimic, useArtKnight;
 
+        struct TileSpring
+        {
+            public bool active;
+            public float elapsed;
+            public float delay;
+            public float duration;
+            public float amplitude;
+            public float cycles;
+            public float damping;
+        }
+
+        struct Spark3D
+        {
+            public Transform transform;
+            public MeshRenderer renderer;
+            public Vector3 velocity;
+            public Vector3 spin;
+            public Color color;
+            public float elapsed;
+            public float lifetime;
+            public float gravity;
+            public float baseScale;
+            public bool active;
+        }
+
         // 3D Knight visual rotation & landing squash animation (A_Knight_Land on child SM_Knight_Body)
         readonly Transform knightVisual;
         readonly Transform knightBody;
@@ -250,9 +275,17 @@ namespace Horse.Gameplay
         bool knightLanding;
         float knightLandTime;
         float knightYaw = StartKnightYawDeg, knightTargetYaw = StartKnightYawDeg, knightYawVel;
+        float knightTiltDeg;
 #if DEVELOPMENT_BUILD
         bool knightLandLogged;
 #endif
+
+        // Per-cell tile depression, spring bounce & neighbor ripple wave + pooled 3D impact sparks (zero GC)
+        readonly TileSpring[,] tileSprings;
+        readonly Spark3D[] worldSparks = new Spark3D[16];
+        readonly MaterialPropertyBlock sparkTint = new MaterialPropertyBlock();
+        int nextSparkIdx;
+        uint sparkRng = 0xCAFEBABEu;
 
         // Per-row zone decor containers (Corridor / Column Hall / Chasm Bridge / Crypt — zero runtime Instantiate!)
         readonly GameObject[] rowCorridorDecor = new GameObject[RowCount];
@@ -360,6 +393,7 @@ namespace Horse.Gameplay
             markInWindow = new bool[RowCount, columns];
             markHiddenByMimic = new bool[RowCount, columns];
             markReveal = new float[RowCount, columns];
+            tileSprings = new TileSpring[RowCount, columns];
 
             cube = BuildUnitCubeMesh();
             quad = BuildUnitQuadMesh();
@@ -757,6 +791,19 @@ namespace Horse.Gameplay
             var flashBox = Box(captureFlash, "Glow", Vector3.zero, new Vector3(.48f, .07f, .48f), rune);
             captureFlashRenderer = flashBox.GetComponent<MeshRenderer>();
             captureFlash.gameObject.SetActive(false);
+
+            // Pooled 3D world-space spark burst particles (zero GC, bursts off captured mark tiles!)
+            for (int i = 0; i < worldSparks.Length; i++)
+            {
+                var sp = Box(belt, $"ImpactSpark3D_{i}", Vector3.zero, Vector3.one * .09f, rune);
+                sp.gameObject.SetActive(false);
+                worldSparks[i] = new Spark3D
+                {
+                    transform = sp,
+                    renderer = sp.GetComponent<MeshRenderer>(),
+                    active = false
+                };
+            }
 
             // Pooled 3D SM_Tile_Mimic instances with A_Mimic_Bite PlayableGraph + mouth glow pool
             if (useArtMimic)
@@ -1189,8 +1236,14 @@ namespace Horse.Gameplay
             knightLandTime = 0f;
             knightYaw = knightTargetYaw = StartKnightYawDeg;
             knightYawVel = 0f;
+            knightTiltDeg = 0f;
             if (knightVisual) knightVisual.localRotation = Quaternion.Euler(0f, knightYaw, 0f);
             if (knightGraph.IsValid()) EvaluateKnightLand(0f);
+            for (int i = 0; i < worldSparks.Length; i++)
+            {
+                worldSparks[i].active = false;
+                if (worldSparks[i].transform) worldSparks[i].transform.gameObject.SetActive(false);
+            }
             ResetHintPulseVisuals();
             HideClosedFork();
             HideAllMimics();
@@ -1206,6 +1259,8 @@ namespace Horse.Gameplay
                     markInWindow[i, c] = false;
                     markHiddenByMimic[i, c] = false;
                     markReveal[i, c] = 0;
+                    tileSprings[i, c].active = false;
+                    ApplyCellElevation(i, c, 0f);
                     if (useArtFloor && floorCells[i, c]) floorCells[i, c].gameObject.SetActive(true);
                     if (useArtRune && runeCells[i, c]) runeCells[i, c].gameObject.SetActive(false);
                     if (!useArtRune && marks[i, c]) marks[i, c].gameObject.SetActive(false);
@@ -1260,6 +1315,8 @@ namespace Horse.Gameplay
                 markInWindow[slot, col] = false;
                 markHiddenByMimic[slot, col] = false;
                 markReveal[slot, col] = 0;
+                tileSprings[slot, col].active = false;
+                ApplyCellElevation(slot, col, 0f);
                 if (useArtRune && runeCells[slot, col])
                     runeCells[slot, col].gameObject.SetActive(false);
                 if (!useArtRune && marks[slot, col])
@@ -1592,13 +1649,186 @@ namespace Horse.Gameplay
             knightGraph.Evaluate(0f);
         }
 
+        public void TriggerTileImpact(Cell center, bool isMark, bool isStrong, JuiceSettings juice, Color sparkColor)
+        {
+            if (juice == null) return;
+            float baseDip = isStrong ? juice.fooledTileDipDepth
+                : isMark ? juice.markTileDipDepth
+                : juice.plainTileDipDepth;
+            if (baseDip > .001f)
+            {
+                TriggerCellSpring(center, baseDip, 0f, juice.tileSpringDuration, juice.tileSpringCycles, juice.tileSpringDamping);
+            }
+
+            // Propagate timed ripple wave to neighboring tiles when landing on a mark (or strong event)
+            if ((isMark || isStrong) && juice.rippleStrength > .001f && juice.rippleRadius >= 1f)
+            {
+                int rSpan = Mathf.CeilToInt(juice.rippleRadius);
+                for (int dr = -rSpan; dr <= rSpan; dr++)
+                {
+                    for (int dc = -rSpan; dc <= rSpan; dc++)
+                    {
+                        if (dr == 0 && dc == 0) continue;
+                        int nc = center.Col + dc;
+                        int nr = center.Row + dr;
+                        if (nc < 0 || nc >= columns) continue;
+                        float dist = Mathf.Sqrt(dr * dr + dc * dc);
+                        if (dist > juice.rippleRadius) continue;
+                        float amp = baseDip * juice.rippleStrength / (1f + dist * .78f);
+                        float delay = dist * juice.rippleWaveDelayPerMeter;
+                        TriggerCellSpring(new Cell(nc, nr), amp, delay,
+                            juice.tileSpringDuration * .92f, juice.tileSpringCycles, juice.tileSpringDamping * 1.05f);
+                    }
+                }
+            }
+
+            if (isMark || isStrong)
+            {
+                int count = isStrong ? juice.fooledSparkCount : juice.markSparkCount;
+                EmitWorldSparks(center, count, sparkColor, juice);
+            }
+        }
+
+        void TriggerCellSpring(Cell cell, float amplitude, float delay, float duration, float cycles, float damping)
+        {
+            if (cell.Col < 0 || cell.Col >= columns) return;
+            int slot = ModSlot(cell.Row);
+            if (rowIndices[slot] != cell.Row) return;
+            ref TileSpring sp = ref tileSprings[slot, cell.Col];
+            // Never downgrade an already stronger immediate hit on this cell
+            if (sp.active && sp.delay <= 0f && sp.amplitude > amplitude && sp.elapsed < sp.duration * .4f) return;
+            sp.active = true;
+            sp.elapsed = 0f;
+            sp.delay = Mathf.Max(0f, delay);
+            sp.duration = Mathf.Max(.08f, duration);
+            sp.amplitude = amplitude;
+            sp.cycles = Mathf.Max(.5f, cycles);
+            sp.damping = Mathf.Max(.5f, damping);
+        }
+
+        void ApplyCellElevation(int slot, int col, float yOffset)
+        {
+            float y = TileYOffset + yOffset;
+            if (useArtFloor && floorCells[slot, col])
+            {
+                Vector3 p = floorCells[slot, col].localPosition;
+                floorCells[slot, col].localPosition = new Vector3(p.x, y, p.z);
+            }
+            if (useArtRune && runeCells[slot, col])
+            {
+                Vector3 p = runeCells[slot, col].localPosition;
+                runeCells[slot, col].localPosition = new Vector3(p.x, y, p.z);
+            }
+            else if (!useArtRune && marks[slot, col])
+            {
+                Vector3 p = marks[slot, col].localPosition;
+                marks[slot, col].localPosition = new Vector3(p.x, .05f + yOffset, p.z);
+            }
+        }
+
+        void TickTileSprings(float dt)
+        {
+            for (int slot = 0; slot < RowCount; slot++)
+            {
+                if (!rows[slot].gameObject.activeSelf) continue;
+                for (int col = 0; col < columns; col++)
+                {
+                    ref TileSpring sp = ref tileSprings[slot, col];
+                    if (!sp.active) continue;
+                    if (sp.delay > 0f)
+                    {
+                        sp.delay -= dt;
+                        continue;
+                    }
+                    sp.elapsed += dt;
+                    if (sp.elapsed >= sp.duration)
+                    {
+                        sp.active = false;
+                        ApplyCellElevation(slot, col, 0f);
+                        continue;
+                    }
+                    float t = sp.elapsed / sp.duration;
+                    // Immediate downward dip -> spring overshoot above rest -> damped settle to 0
+                    float env = Mathf.Exp(-sp.damping * t) * (1f - t);
+                    float yOffset = -sp.amplitude * Mathf.Sin(t * sp.cycles * 2f * Mathf.PI) * env * 1.85f;
+                    ApplyCellElevation(slot, col, yOffset);
+                }
+            }
+        }
+
+        void EmitWorldSparks(Cell cell, int count, Color primary, JuiceSettings juice)
+        {
+            Vector3 origin = new Vector3(cell.Col - centerColumn, .09f, cell.Row);
+            int n = Mathf.Clamp(count, 1, worldSparks.Length);
+            for (int i = 0; i < n; i++)
+            {
+                ref Spark3D sp = ref worldSparks[nextSparkIdx++ % worldSparks.Length];
+                float angle = (i / (float)n) * Mathf.PI * 2f + (NextSparkUnit() - .5f) * .55f;
+                float horiz = juice.sparkSpeed * (.42f + NextSparkUnit() * .55f);
+                float vert = juice.sparkSpeed * (.75f + NextSparkUnit() * .65f);
+                sp.active = true;
+                sp.elapsed = 0f;
+                sp.lifetime = juice.sparkLifetime * (.78f + NextSparkUnit() * .42f);
+                sp.gravity = juice.sparkGravity;
+                sp.baseScale = .065f + NextSparkUnit() * .055f;
+                sp.color = i % 3 == 0 ? Color.Lerp(primary, Color.white, .45f) : primary;
+                sp.velocity = new Vector3(Mathf.Cos(angle) * horiz, vert, Mathf.Sin(angle) * horiz);
+                sp.spin = new Vector3(260f + NextSparkUnit() * 340f, 220f + NextSparkUnit() * 360f, 180f);
+                sp.transform.localPosition = origin + new Vector3(Mathf.Cos(angle) * .16f, .02f, Mathf.Sin(angle) * .16f);
+                sp.transform.localScale = Vector3.one * sp.baseScale;
+                sp.transform.localRotation = Quaternion.Euler(45f, angle * Mathf.Rad2Deg, 45f);
+                sparkTint.SetColor(SurfaceColor, sp.color);
+                sparkTint.SetColor(EmissionProp, ScaleHdr(sp.color, 2.5f));
+                sp.renderer.SetPropertyBlock(sparkTint);
+                sp.transform.gameObject.SetActive(true);
+            }
+        }
+
+        void TickWorldSparks(float dt)
+        {
+            for (int i = 0; i < worldSparks.Length; i++)
+            {
+                ref Spark3D sp = ref worldSparks[i];
+                if (!sp.active) continue;
+                sp.elapsed += dt;
+                if (sp.elapsed >= sp.lifetime)
+                {
+                    sp.active = false;
+                    sp.transform.gameObject.SetActive(false);
+                    continue;
+                }
+                sp.velocity.y -= sp.gravity * dt;
+                Vector3 p = sp.transform.localPosition + sp.velocity * dt;
+                if (p.y < .03f)
+                {
+                    p.y = .03f;
+                    sp.velocity.y = Mathf.Abs(sp.velocity.y) * .35f;
+                    sp.velocity.x *= .72f;
+                    sp.velocity.z *= .72f;
+                }
+                sp.transform.localPosition = p;
+                sp.transform.Rotate(sp.spin * dt, Space.Self);
+                float remain = 1f - sp.elapsed / sp.lifetime;
+                float sc = sp.baseScale * Mathf.Clamp01(remain * 1.4f);
+                sp.transform.localScale = new Vector3(sc, sc * 1.35f, sc);
+            }
+        }
+
+        float NextSparkUnit()
+        {
+            sparkRng ^= sparkRng << 13;
+            sparkRng ^= sparkRng >> 17;
+            sparkRng ^= sparkRng << 5;
+            return (sparkRng & 0xFFFFu) / 65535f;
+        }
+
         public void AnimateVisuals(float dt)
         {
             // 0a. Smoothly turn SM_Knight toward last jump direction (~0.15s) so camera always sees heroic profile
             if (knightVisual && Mathf.Abs(Mathf.DeltaAngle(knightYaw, knightTargetYaw)) > .05f)
             {
                 knightYaw = Mathf.SmoothDampAngle(knightYaw, knightTargetYaw, ref knightYawVel, KnightTurnSmoothTime, 900f, dt);
-                knightVisual.localRotation = Quaternion.Euler(0f, knightYaw, 0f);
+                knightVisual.localRotation = Quaternion.Euler(knightTiltDeg, knightYaw, 0f);
             }
 
             // 0b. Animate 3D SM_Knight landing squash (A_Knight_Land on child SM_Knight_Body)
@@ -1758,6 +1988,10 @@ namespace Horse.Gameplay
                 captureFlashRenderer.SetPropertyBlock(captureTint);
                 if (captureFlashTime <= 0) captureFlash.gameObject.SetActive(false);
             }
+
+            // 5b. Tile spring depression, neighbor ripple waves & 3D world-space impact sparks
+            TickTileSprings(dt);
+            TickWorldSparks(dt);
 
             // 6. Subtle torch flame flicker + update 3 pooled realtime URP point lights near knight/mimic
             flameClock += dt;
@@ -2000,14 +2234,18 @@ namespace Horse.Gameplay
             fallbackJaws[1].localPosition = new Vector3(0, .068f, separation);
         }
 
-        public void Pose(float column, float row, float height, float squash, float scroll)
+        public void Pose(float column, float row, float height, float squash, float scroll, float tiltDeg = 0f)
         {
             belt.localPosition = new Vector3(0, 0, -scroll);
             float x = column - centerColumn;
             actor.localPosition = new Vector3(x, height, row);
-            actor.localScale = useArtKnight
-                ? Vector3.one
-                : new Vector3(1f + squash * .45f, 1f - squash, 1f + squash * .45f);
+            float clampedSquash = Mathf.Clamp(squash, -.35f, .42f);
+            float sxz = 1f + clampedSquash * .52f;
+            float sy = 1f - clampedSquash;
+            actor.localScale = new Vector3(sxz, sy, sxz);
+            knightTiltDeg = tiltDeg;
+            if (knightVisual)
+                knightVisual.localRotation = Quaternion.Euler(knightTiltDeg, knightYaw, 0f);
             Vector3 heroPos = actor.position;
             Shader.SetGlobalVector(HeroPosGlobalProp, new Vector4(heroPos.x, heroPos.y, heroPos.z, fastMode ? 1f : 0f));
         }

@@ -122,6 +122,9 @@ internal static class ConfigureArtAssets
         dusk.intensity = 1.18f;
         dusk.lightAngles = new Vector3(54, -28, 0);
 
+        if (dusk.juice == null || dusk.juice.jumpArcHeight <= .01f)
+            dusk.juice = JuiceSettings.CreateDefault();
+
         EditorUtility.SetDirty(dusk);
         AssetDatabase.SaveAssets();
 

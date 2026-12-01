@@ -69,6 +69,9 @@ namespace Horse.Gameplay
         [Header("Audio")]
         public AudioClip jump, land, read, fooledSound, bluffSound, end, mimicEnter;
 
+        [Header("Movement & Feedback Juice Parameters")]
+        public JuiceSettings juice = JuiceSettings.CreateDefault();
+
         [Header("Localized Labels")]
         public string energy = "ЭНЕРГИЯ", score = "СЧЁТ", summary = "ДОСЬЕ";
         public string restart = "Коснитесь, чтобы начать снова";

@@ -30,6 +30,7 @@ namespace Horse.Gameplay
         Vector2 burstOrigin;
         readonly int courageThreshold;
         float burstTime = 1, feedbackTime, flashStrength;
+        float courageFlashRemaining, courageFlashDuration, courageFlashAlpha;
         int activeSparkCount = 8;
         bool doubleFlash, displayedCourage;
         int displayedScore = -1, displayedStreak = -1;
@@ -287,6 +288,7 @@ namespace Horse.Gameplay
             exportStatus.text = "";
             result.enabled = flash.enabled = false;
             feedbackTime = 0;
+            courageFlashRemaining = 0;
             burstTime = 1;
             foreach (var spark in sparks) spark.gameObject.SetActive(false);
             SetMimicEye(0, false, theme.background);
@@ -315,6 +317,13 @@ namespace Horse.Gameplay
             if (level == displayedEnergy) return;
             displayedEnergy = level;
             fill.anchorMax = new Vector2(level, 1);
+        }
+
+        public void TriggerCourageFlash(float duration, float alpha)
+        {
+            courageFlashDuration = Mathf.Max(.05f, duration);
+            courageFlashRemaining = courageFlashDuration;
+            courageFlashAlpha = Mathf.Clamp01(alpha);
         }
 
         public void Feedback(MoveResult move, Vector2 screen)
@@ -411,6 +420,8 @@ namespace Horse.Gameplay
         public void Animate(float dt)
         {
             Layout();
+            float flashAlpha = 0f;
+            Color flashColor = result.color;
             if (feedbackTime > 0)
             {
                 feedbackTime = Mathf.Max(0, feedbackTime - dt);
@@ -418,14 +429,25 @@ namespace Horse.Gameplay
                 float pulse = Mathf.Clamp01(1 - age / (doubleFlash ? .13f : .21f));
                 if (doubleFlash)
                     pulse = Mathf.Max(pulse, .65f * Mathf.Clamp01(1 - Mathf.Abs(age - .19f) / .065f));
-                flash.enabled = pulse > 0;
-                if (flash.enabled)
-                {
-                    Color tint = result.color;
-                    tint.a = pulse * flashStrength;
-                    flash.color = tint;
-                }
+                flashAlpha = pulse * flashStrength;
                 result.enabled = feedbackTime > 0;
+            }
+            if (courageFlashRemaining > 0)
+            {
+                courageFlashRemaining = Mathf.Max(0, courageFlashRemaining - dt);
+                float ct = courageFlashRemaining / Mathf.Max(.01f, courageFlashDuration);
+                float ca = ct * ct * courageFlashAlpha;
+                if (ca > flashAlpha)
+                {
+                    flashAlpha = ca;
+                    flashColor = Color.Lerp(theme.amber, theme.mint, .45f);
+                }
+            }
+            flash.enabled = flashAlpha > .005f;
+            if (flash.enabled)
+            {
+                flashColor.a = flashAlpha;
+                flash.color = flashColor;
             }
             if (burstTime >= 1) return;
             burstTime = Mathf.Min(1, burstTime + dt / .48f);
