@@ -63,6 +63,37 @@ namespace Horse.Core
         /// <summary>«Блеф»: множитель очков за этот «ОБМАНУЛ».</summary>
         public int BluffScoreMultiplier = 2;
 
+        // ---------------- Мягкий старт (начало каждого забега) ----------------
+
+        /// <summary>
+        /// Мягкий старт: пока конь (в начале окна) на рядах 0..SoftStartRows−1, расход окна — SoftStartWindowCost,
+        /// штраф за промах — SoftStartMissPenalty. Генерацию ленты не трогает — только экономику. 0 — выключен.
+        /// </summary>
+        public int SoftStartRows = 40;
+        /// <summary>
+        /// За сколько рядов после SoftStartRows значения линейно (с округлением) возвращаются к WindowCost / MissPenalty:
+        /// ряды SoftStartRows..SoftStartRows+SoftStartBlendRows. 0 — возврат скачком.
+        /// </summary>
+        public int SoftStartBlendRows = 20;
+        /// <summary>Расход окна в мягком старте (вместо WindowCost). Прибавка позднего цикла WindowCostIncrease идёт сверху.</summary>
+        public int SoftStartWindowCost = 2;
+        /// <summary>Штраф за промах мимо метки в мягком старте (вместо MissPenalty).</summary>
+        public int SoftStartMissPenalty = 2;
+
+        // ---------------- Новичок (первые забеги профиля) ----------------
+
+        /// <summary>
+        /// Сколько первых забегов профиля считаются забегами новичка (по числу уже сыгранных забегов:
+        /// PlayerProfile.RunsPlayed или явный параметр runsPlayed у GameSession). Без профиля и без runsPlayed —
+        /// не новичок. 0 — выключено.
+        /// </summary>
+        public int NewbieRuns = 3;
+        /// <summary>
+        /// Штраф «ПРОЧИТАН» в забегах новичка (вместо ReadPenalty, но не больше него). Действует на все развилки
+        /// забега; на обучающих развилках (TutorialSoftReadForks) берётся меньший из двух штрафов.
+        /// </summary>
+        public int NewbieReadPenalty = 4;
+
         // ---------------- Темп (окна решения) ----------------
 
         /// <summary>Максимум на решение в первом цикле волн, мс. Ход раньше сразу закрывает окно.</summary>
@@ -206,6 +237,33 @@ namespace Horse.Core
 
         public static GameParams CreateDefault() => new GameParams();
 
+        /// <summary>
+        /// Значение «мягкого старта» для ряда коня <paramref name="row"/>: <paramref name="soft"/> до SoftStartRows,
+        /// затем линейно к <paramref name="normal"/> за SoftStartBlendRows рядов (округление к ближайшему целому,
+        /// половина — от soft), дальше <paramref name="normal"/>. Чистая целочисленная функция.
+        /// </summary>
+        public int SoftStartValue(int row, int soft, int normal)
+        {
+            if (row >= SoftStartRows + SoftStartBlendRows) return normal;
+            if (row < SoftStartRows) return soft;
+            long num = (long)(normal - soft) * (row - SoftStartRows);
+            long den = SoftStartBlendRows;
+            long step = (2 * num + (num >= 0 ? den : -den)) / (2 * den);
+            return soft + (int)step;
+        }
+
+        /// <summary>
+        /// Базовый расход окна на ряду коня <paramref name="row"/> с мягким стартом (без прибавки позднего цикла).
+        /// Мягкий старт только смягчает: если WindowCost меньше SoftStartWindowCost, берётся WindowCost.
+        /// </summary>
+        public int WindowCostAt(int row) => SoftStartValue(row, Math.Min(SoftStartWindowCost, WindowCost), WindowCost);
+
+        /// <summary>Штраф за промах на ряду коня <paramref name="row"/> с мягким стартом (не больше MissPenalty).</summary>
+        public int MissPenaltyAt(int row) => SoftStartValue(row, Math.Min(SoftStartMissPenalty, MissPenalty), MissPenalty);
+
+        /// <summary>Забег новичка: профиль сыграл меньше NewbieRuns забегов (runsPlayed &lt; 0 — неизвестно, не новичок).</summary>
+        public bool IsNewbieRun(int runsPlayed) => runsPlayed >= 0 && runsPlayed < NewbieRuns;
+
         public GameParams Clone()
         {
             var c = (GameParams)MemberwiseClone();
@@ -230,6 +288,8 @@ namespace Horse.Core
             Require(FooledGains != null && FooledGains.Length >= 1, "FooledGains: хотя бы одно значение");
             foreach (int g in FooledGains) Require(g >= 0, "FooledGains ≥ 0");
             Require(WindowCostIncreaseFromCycle >= 0 && WindowCostIncrease >= 0, "рост расхода окна ≥ 0");
+            Require(SoftStartRows >= 0 && SoftStartBlendRows >= 0 && SoftStartWindowCost >= 0 && SoftStartMissPenalty >= 0, "мягкий старт: параметры ≥ 0");
+            Require(NewbieRuns >= 0 && NewbieReadPenalty >= 0, "новичок: NewbieRuns ≥ 0, NewbieReadPenalty ≥ 0");
             Require(BluffConfidencePercent >= 0 && BluffConfidencePercent <= 101 && BluffBonusEnergy >= 0 && BluffScoreMultiplier >= 1, "параметры блефа (101 — блеф выключен)");
             Require(MercyMinAvgConfidencePercent >= 0 && MercyMinAvgConfidencePercent <= 100, "MercyMinAvgConfidencePercent 0..100");
             Require(MinWindowMs >= 50 && BaseWindowMs >= MinWindowMs, "50 ≤ MinWindowMs ≤ BaseWindowMs");

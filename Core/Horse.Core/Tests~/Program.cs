@@ -34,6 +34,10 @@ namespace Horse.Core.Tests
             Test("Мимик: публичная уверенность окна без направления", PublicConfidence);
             Test("Пощада: 9–10 из 10 угадано и средняя уверенность ≥ 65%", MercyRule);
             Test("Расход окна: 4, с 6-го цикла волн 6", LateWindowCost);
+            Test("Мягкий старт: ряды 0–39 расход 2 и промах −2, переход к 4 за ряды 40–60", SoftStartCurve);
+            Test("Мягкий старт и новичок не меняют генерацию ленты", SoftStartKeepsTrack);
+            Test("Новичок: первые 3 забега профиля «ПРОЧИТАН» −4, дальше −8", NewbieRuns);
+            Test("Новичок: runsPlayed из профиля или параметром, повтор воспроизводит", NewbieRunsInput);
             Test("Кураж: окна в интервале не списывают расход", CourageWindows);
             Test("Кураж: длительность 4–5 с", CourageDurationRange);
             Test("Предсказатель: стартовые веса (правша, длинный прыжок)", PredictorPriors);
@@ -195,18 +199,20 @@ namespace Horse.Core.Tests
                 if (!mv.Any(m => m.HasMark) || !mv.Any(m => !m.HasMark)) continue;
                 JumpDir markDir = mv.First(m => m.HasMark).Dir, emptyDir = mv.First(m => !m.HasMark).Dir;
 
-                var s = new GameSession(seed, null, p); s.Start();
+                // обычные значения (мягкий старт выключен)
+                var hard = p.Clone(); hard.SoftStartRows = 0; hard.SoftStartBlendRows = 0;
+                var s = new GameSession(seed, null, hard); s.Start();
                 MoveResult hit = s.TryMove(markDir);
                 Eq(MoveOutcome.Hit, hit.Outcome, "попадание");
                 Check(hit.Hit && hit.Landed && !hit.Predicted && !hit.Fooled, "флаги попадания");
                 Eq(60 + 6 - 4, hit.Energy, "попадание +6, расход 4");
 
-                s = new GameSession(seed, null, p); s.Start();
+                s = new GameSession(seed, null, hard); s.Start();
                 MoveResult miss = s.TryMove(emptyDir);
                 Eq(MoveOutcome.Miss, miss.Outcome, "промах");
                 Eq(60 - 4 - 4, miss.Energy, "промах −4, расход 4");
 
-                s = new GameSession(seed, null, p); s.Start();
+                s = new GameSession(seed, null, hard); s.Start();
                 MoveResult timeout = default;
                 s.OnMoved += m => timeout = m;
                 s.Tick(1.0f);
@@ -214,6 +220,16 @@ namespace Horse.Core.Tests
                 Check(!timeout.Landed, "таймаут — не прыжок");
                 Eq(60 - 4 - 4, s.Energy, "таймаут −4, расход 4");
                 Eq(0, s.Horse.Row, "конь стоит");
+
+                // по умолчанию ряд 0 — мягкий старт: расход 2, промах −2, таймаут как обычно (−4)
+                s = new GameSession(seed, null, p); s.Start();
+                Check(s.CurrentWindow.SoftStart && s.CurrentWindow.WindowCost == 2 && s.CurrentWindow.MissPenalty == 2, "окно мягкого старта");
+                Eq(60 + 6 - 2, s.TryMove(markDir).Energy, "мягкий старт: попадание +6, расход 2");
+                s = new GameSession(seed, null, p); s.Start();
+                Eq(60 - 2 - 2, s.TryMove(emptyDir).Energy, "мягкий старт: промах −2, расход 2");
+                s = new GameSession(seed, null, p); s.Start();
+                s.Tick(1.0f);
+                Eq(60 - 4 - 2, s.Energy, "мягкий старт: таймаут −4, расход 2");
 
                 var p99 = p.Clone(); p99.StartEnergy = 99;
                 s = new GameSession(seed, null, p99); s.Start();
@@ -267,8 +283,10 @@ namespace Horse.Core.Tests
             {
                 if (!m.WasMimic) return;
                 Eq(MoveOutcome.Read, m.Outcome, "бот всегда прыгает на прогноз");
-                int cost = s.CurrentWindow.WindowCost;
-                Check(cost == (m.CostWaived ? 0 : s.CurrentWindow.Cycle >= 5 ? 6 : 4), "расход окна");
+                WindowInfo w = s.CurrentWindow;
+                int cost = w.WindowCost;
+                Eq(ExpectedCost(GameParams.CreateDefault(), w), cost, "расход окна");
+                Eq(8, w.ReadPenalty, "без профиля — обычный «ПРОЧИТАН»");
                 if (m.Energy > 0) Eq(-8 - cost, m.EnergyDelta, "ПРОЧИТАН −8 и расход окна");
                 reads++;
             };
@@ -385,9 +403,8 @@ namespace Horse.Core.Tests
             int early = 0, late = 0;
             s.OnWindowStarted += w =>
             {
-                int expected = w.CourageActive ? 0 : w.Cycle >= 5 ? 6 : 4;
-                Eq(expected, w.WindowCost, "окно #" + w.Index + " цикл " + w.Cycle);
-                if (!w.CourageActive) { if (w.Cycle >= 5) late++; else early++; }
+                Eq(ExpectedCost(GameParams.CreateDefault(), w), w.WindowCost, "окно #" + w.Index + " цикл " + w.Cycle);
+                if (!w.CourageActive && w.From.Row >= 60) { if (w.Cycle >= 5) late++; else early++; }
             };
             s.OnMoved += m =>
             {
@@ -396,6 +413,179 @@ namespace Horse.Core.Tests
             };
             Play(s, FoolBot(12), maxSeconds: 600);
             Check(early > 0 && late > 0, "дошли до 6-го цикла: ранних окон " + early + ", поздних " + late);
+        }
+
+        private static void SoftStartCurve()
+        {
+            var p = GameParams.CreateDefault();
+            Eq(40, p.SoftStartRows, "SoftStartRows");
+            Eq(20, p.SoftStartBlendRows, "SoftStartBlendRows");
+            var expect = new (int row, int cost)[] { (0, 2), (39, 2), (40, 2), (44, 2), (45, 3), (50, 3), (54, 3), (55, 4), (59, 4), (60, 4), (500, 4) };
+            foreach (var (row, cost) in expect)
+            {
+                Eq(cost, p.SoftStartValue(row, p.SoftStartWindowCost, p.WindowCost), "расход окна на ряду " + row);
+                Eq(cost, p.SoftStartValue(row, p.SoftStartMissPenalty, p.MissPenalty), "штраф промаха на ряду " + row);
+            }
+            // монотонно и без скачков больше 1 на шаг; в обратную сторону (soft > normal) — симметрично
+            for (int row = 0; row < 80; row++)
+            {
+                int a = p.SoftStartValue(row, 2, 10), b = p.SoftStartValue(row + 1, 2, 10);
+                Check(b >= a && b - a <= 1, "плавный рост на ряду " + row);
+                Eq(12 - a, p.SoftStartValue(row, 10, 2), "симметрия на ряду " + row);
+            }
+            var off = p.Clone(); off.SoftStartRows = 0; off.SoftStartBlendRows = 0;
+            Eq(4, off.SoftStartValue(0, 2, 4), "выключено — обычное значение");
+            var jump = p.Clone(); jump.SoftStartBlendRows = 0;
+            Eq(2, jump.SoftStartValue(39, 2, 4), "без перехода: до SoftStartRows мягко");
+            Eq(4, jump.SoftStartValue(40, 2, 4), "без перехода: со SoftStartRows обычное");
+            // мягкий старт только смягчает: «бесплатная» экономика (WindowCost = MissPenalty = 0) остаётся бесплатной
+            var free = p.Clone(); free.WindowCost = 0; free.MissPenalty = 0; free.WindowCostIncrease = 0;
+            for (int row = 0; row < 80; row++) Check(free.WindowCostAt(row) == 0 && free.MissPenaltyAt(row) == 0, "бесплатная экономика на ряду " + row);
+            var mild = p.Clone(); mild.WindowCost = 1;
+            Eq(1, mild.WindowCostAt(0), "WindowCost ниже мягкого — берётся он");
+            var bad = p.Clone(); bad.SoftStartWindowCost = -1;
+            Throws<ArgumentException>(() => bad.Validate(), "отрицательный расход мягкого старта");
+            bad = p.Clone(); bad.NewbieRuns = -1;
+            Throws<ArgumentException>(() => bad.Validate(), "отрицательный NewbieRuns");
+
+            // живой забег: каждое окно и каждый промах — по кривой (бот промахивается каждым 3-м ходом)
+            for (int seed = 1; seed <= 20; seed++)
+            {
+                var s = new GameSession(seed);
+                int misses = 0, softWindows = 0;
+                s.OnWindowStarted += w =>
+                {
+                    int miss = p.MissPenaltyAt(w.From.Row);
+                    Eq(ExpectedCost(p, w), w.WindowCost, "seed " + seed + " окно #" + w.Index + " ряд " + w.From.Row);
+                    Eq(miss, w.MissPenalty, "штраф промаха окна на ряду " + w.From.Row);
+                    Eq(w.From.Row < p.SoftStartRows + p.SoftStartBlendRows - 5, w.SoftStart, "флаг мягкого старта на ряду " + w.From.Row);
+                    if (w.SoftStart) softWindows++;
+                };
+                s.OnMoved += m =>
+                {
+                    if (m.Outcome != MoveOutcome.Miss || m.Energy == 0 || m.Energy == 100) return;
+                    Eq(-s.CurrentWindow.MissPenalty - s.CurrentWindow.WindowCost, m.EnergyDelta, "промах на ряду " + m.From.Row);
+                    misses++;
+                };
+                Play(s, SloppyBot(seed, 3), maxSeconds: 120);
+                Check(misses > 3 && softWindows > 10, "seed " + seed + ": промахов " + misses + ", окон мягкого старта " + softWindows);
+            }
+        }
+
+        private static void SoftStartKeepsTrack()
+        {
+            // мягкий старт и забеги новичка меняют только экономику: лента — та же функция от seed
+            var hard = GameParams.CreateDefault();
+            hard.SoftStartRows = 0; hard.SoftStartBlendRows = 0; hard.NewbieRuns = 0;
+            foreach (int seed in new[] { 1, 21, 77, 1000 })
+            {
+                string a = RowsTrace(new GameSession(seed, new PlayerProfile(), null, runsPlayed: 0), seed);
+                string b = RowsTrace(new GameSession(seed, null, hard), seed);
+                string c = RowsTrace(new GameSession(seed, new PlayerProfile { RunsPlayed = 10, MimicForks = 100 }), seed);
+                Check(a.Length > 500, "трасса рядов пуста");
+                int n = Math.Min(a.Length, Math.Min(b.Length, c.Length));
+                Check(n > 500 && a.Substring(0, n) == b.Substring(0, n) && a.Substring(0, n) == c.Substring(0, n), "seed " + seed + ": лента зависит от экономики");
+            }
+        }
+
+        /// <summary>Ряды, отданные в OnRowSpawned, пока бот берёт метки (длина забега разная — сравниваем общий префикс).</summary>
+        private static string RowsTrace(GameSession s, int seed)
+        {
+            var sb = new StringBuilder();
+            s.OnRowSpawned += r => sb.Append(r.Index).Append(':').Append(r.MarkMask).Append(';');
+            Play(s, MarkBot(seed, 70), maxSeconds: 60);
+            return sb.ToString();
+        }
+
+        private static void NewbieRuns()
+        {
+            var p = GameParams.CreateDefault();
+            Eq(3, p.NewbieRuns, "NewbieRuns");
+            Eq(4, p.NewbieReadPenalty, "NewbieReadPenalty");
+            // профиль прошёл обучение (MimicForks ≥ 6) — видна только поблажка новичка
+            for (int runs = 0; runs <= 4; runs++)
+            {
+                var s = new GameSession(21, new PlayerProfile { RunsPlayed = runs, MimicForks = 100 });
+                bool newbie = runs < 3;
+                Eq(newbie, s.IsNewbieRun, "забег #" + (runs + 1));
+                Eq(runs, s.RunsPlayedBefore, "сыграно до забега");
+                int reads = 0;
+                s.OnWindowStarted += w => { if (w.IsMimic) Eq(newbie ? 4 : 8, w.ReadPenalty, "штраф «ПРОЧИТАН» в окне"); };
+                s.OnMoved += m =>
+                {
+                    if (m.Outcome != MoveOutcome.Read || m.Energy == 0) return;
+                    Eq(-(newbie ? 4 : 8) - s.CurrentWindow.WindowCost, m.EnergyDelta, "забег #" + (runs + 1) + ": «ПРОЧИТАН»");
+                    reads++;
+                };
+                Play(s, ReadBot(4), maxSeconds: 300);
+                Check(reads >= 5, "мало «ПРОЧИТАН»: " + reads);
+            }
+
+            // новый профиль: обучение (6 мягких развилок) + забег новичка — «ПРОЧИТАН» −4 на всех развилках
+            var fresh = new GameSession(21, new PlayerProfile());
+            int freshReads = 0;
+            fresh.OnMoved += m =>
+            {
+                if (m.Outcome != MoveOutcome.Read || m.Energy == 0) return;
+                Eq(-4 - fresh.CurrentWindow.WindowCost, m.EnergyDelta, "новый профиль, развилка " + fresh.Journal.Count);
+                freshReads++;
+            };
+            Play(fresh, ReadBot(4), maxSeconds: 300);
+            Check(freshReads > p.TutorialSoftReadForks, "развилок больше, чем обучающих: " + freshReads);
+
+            // обучающий штраф ниже штрафа новичка — берётся меньший
+            var gentle = p.Clone(); gentle.TutorialReadPenaltyPercent = 25;
+            var g = new GameSession(21, new PlayerProfile(), gentle);
+            g.OnMoved += m =>
+            {
+                if (m.Outcome != MoveOutcome.Read || m.Energy == 0) return;
+                Eq(-(g.Journal.Count <= 6 ? 2 : 4) - g.CurrentWindow.WindowCost, m.EnergyDelta, "меньший из штрафов, развилка " + g.Journal.Count);
+            };
+            Play(g, ReadBot(4), maxSeconds: 300);
+
+            // штраф новичка не бывает больше обычного
+            var odd = p.Clone(); odd.NewbieReadPenalty = 20;
+            var o = new GameSession(21, new PlayerProfile { MimicForks = 100 }, odd);
+            o.OnWindowStarted += w => { if (w.IsMimic) Eq(8, w.ReadPenalty, "не больше ReadPenalty"); };
+            Play(o, ReadBot(4), maxSeconds: 120);
+
+            // поблажка заметно продлевает забег новичка, который часто «прочитан»
+            int Dist(int runs) { var x = new GameSession(21, new PlayerProfile { RunsPlayed = runs, MimicForks = 100 }); Play(x, ReadBot(4)); return x.Summary.Distance; }
+            int d0 = Dist(0), d3 = Dist(3);
+            Info("«всегда прочитан»: забег новичка " + d0 + " рядов, 4-й забег " + d3);
+            Check(d0 > d3, "забег новичка должен быть длиннее");
+        }
+
+        private static void NewbieRunsInput()
+        {
+            Check(!new GameSession(1).IsNewbieRun && new GameSession(1).RunsPlayedBefore == -1, "без профиля и runsPlayed — не новичок");
+            Check(new GameSession(1, null, null, runsPlayed: 0).IsNewbieRun, "runsPlayed без профиля");
+            Check(new GameSession(1, new PlayerProfile()).IsNewbieRun, "новый профиль — новичок");
+            Check(!new GameSession(1, new PlayerProfile { RunsPlayed = 3 }).IsNewbieRun, "4-й забег — не новичок");
+            Check(!new GameSession(1, new PlayerProfile(), null, runsPlayed: 7).IsNewbieRun, "явный runsPlayed важнее профиля");
+            Check(new GameSession(1, new PlayerProfile { RunsPlayed = 50 }, null, runsPlayed: 2).IsNewbieRun, "явный runsPlayed важнее профиля (2)");
+            var off = GameParams.CreateDefault(); off.NewbieRuns = 0;
+            Check(!new GameSession(1, new PlayerProfile(), off).IsNewbieRun, "NewbieRuns = 0 — выключено");
+
+            // счётчик живёт в профиле вызывающей стороны: RecordRun → следующий забег уже на 1 дальше
+            var profile = new PlayerProfile();
+            for (int i = 0; i < 4; i++)
+            {
+                var s = new GameSession(100 + i, profile);
+                Eq(i, s.RunsPlayedBefore, "забег " + (i + 1));
+                Eq(i < 3, s.IsNewbieRun, "забег " + (i + 1) + " новичок");
+                Play(s, MarkBot(i, 70), maxSeconds: 60);
+                profile.RecordRun(s);
+            }
+
+            // повтор с теми же входными данными совпадает; с другим runsPlayed — расходится (экономика другая)
+            var v = new GameSession(21, null, null, runsPlayed: 1);
+            Play(v, ReadBot(4), maxSeconds: 300);
+            Eq(v.Summary.ToJson(false), GameSession.Replay(21, v.InputLog, v.ClockMicros, null, null, runsPlayed: 1).ToJson(false), "повтор забега новичка");
+            bool diverged;
+            try { diverged = v.Summary.ToJson(false) != GameSession.Replay(21, v.InputLog, v.ClockMicros, null, null, runsPlayed: 5).ToJson(false); }
+            catch (InvalidOperationException) { diverged = true; }   // без поблажки забег кончился раньше ввода
+            Check(diverged, "runsPlayed влияет на итог");
         }
 
         private static void CourageWindows()
@@ -564,7 +754,7 @@ namespace Horse.Core.Tests
             while (s.IsRunning && s.ClockSeconds < 60) s.Tick(0.05f);
             Eq(GameOverReason.Swept, s.Summary.Reason, "причина");
             Eq(3, s.Summary.Timeouts, "StartLead=2 → накрыло на 3-м пропуске");
-            Eq(60 - 3 * 8, s.Summary.FinalEnergy, "энергия");
+            Eq(60 - 3 * (4 + 2), s.Summary.FinalEnergy, "энергия: таймаут −4 и расход мягкого старта 2");
         }
 
         private static void BigTickEquivalent()
@@ -676,16 +866,17 @@ namespace Horse.Core.Tests
                 var a = new GameSession(seed); Play(a, MarkBot(seed, 50), reactionMs: 150); fast.Add(a.Summary.Distance);
                 var b = new GameSession(seed); Play(b, MarkBot(seed, 50), reactionMs: 450); slow.Add(b.Summary.Distance);
             }
-            fast.Sort(); slow.Sort();
-            int mf = fast[20], ms = slow[20];
-            Info("медиана рядов: реакция 150 мс — " + mf + ", 450 мс — " + ms);
+            // межквартильное среднее: медиана 40 забегов может попасть в «дыру» распределения и прыгнуть на 10%+
+            int mf = InterquartileMean(fast), ms = InterquartileMean(slow);
+            Info("межквартильное среднее рядов: реакция 150 мс — " + mf + ", 450 мс — " + ms);
             Check(Math.Abs(mf - ms) * 100 <= 5 * Math.Max(mf, ms), "дистанция не должна зависеть от темпа больше чем на 5%");
         }
 
         private static void TutorialMimic()
         {
             int openSeen = 0, sealedSeen = 0, softReads = 0, hardReads = 0;
-            var s = new GameSession(21, new PlayerProfile());
+            // runsPlayed = NewbieRuns: обучение по развилкам без поблажек забегов новичка (их проверяет NewbieRuns)
+            var s = new GameSession(21, new PlayerProfile(), null, runsPlayed: GameParams.CreateDefault().NewbieRuns);
             s.OnWindowStarted += w =>
             {
                 if (!w.IsMimic) { Check(!w.IsOpenPrediction, "без Мимика прогноз не открыт"); return; }
@@ -724,6 +915,22 @@ namespace Horse.Core.Tests
             Eq(1, CountOpen(new PlayerProfile { MimicForks = 1 }), "профиль с 1 развилкой — ещё 1 открытая");
             Eq(0, CountOpen(new PlayerProfile { MimicForks = 6 }), "опытный профиль — без обучения");
             Eq(0, CountOpen(null), "без профиля (сервер/боты) — без обучения");
+        }
+
+        /// <summary>Ожидаемый расход окна: мягкий старт по ряду, +2 с 6-го цикла, 0 под куражом.</summary>
+        private static int ExpectedCost(GameParams p, WindowInfo w)
+        {
+            if (w.CourageActive) return 0;
+            return p.WindowCostAt(w.From.Row) + (w.Cycle >= p.WindowCostIncreaseFromCycle ? p.WindowCostIncrease : 0);
+        }
+
+        private static int InterquartileMean(List<int> values)
+        {
+            var v = values.OrderBy(x => x).ToList();
+            int from = v.Count / 4, to = v.Count - v.Count / 4;
+            long sum = 0;
+            for (int i = from; i < to; i++) sum += v[i];
+            return (int)(sum / Math.Max(1, to - from));
         }
 
         private static int CountOpen(PlayerProfile profile)
@@ -940,6 +1147,19 @@ namespace Horse.Core.Tests
                     if (sc > bestScore) { bestScore = sc; best = m; }
                 }
                 return best.HasValue ? best.Value.Dir : fallback(s);
+            };
+        }
+
+        /// <summary>Как MarkBot, но каждым everyNth ходом (если можно) прыгает мимо метки.</summary>
+        private static Bot SloppyBot(int seed, int everyNth)
+        {
+            Bot mark = MarkBot(seed);
+            int n = 0;
+            return s =>
+            {
+                var empty = s.GetLegalMoves().Where(m => !m.HasMark).ToList();
+                if (++n % everyNth == 0 && empty.Count > 0) return empty[0].Dir;
+                return mark(s);
             };
         }
 

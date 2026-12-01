@@ -72,8 +72,12 @@ namespace Horse.Core
         private long _nextOpenAt;
         private bool _softRead;
         private readonly long _tutorialBase;   // сколько развилок Мимика у профиля было до забега; −1 — без обучения
+        private readonly int _runsPlayed;      // сыгранных забегов профиля до этого; −1 — неизвестно
+        private readonly bool _newbieRun;
         private bool _costWaived;
         private int _windowCost;
+        private int _missPenalty;
+        private int _readPenalty;
         private bool _isFork;
         private JumpDir _forkA, _forkB;
         private int _markTargets;
@@ -103,7 +107,11 @@ namespace Horse.Core
         /// <param name="seed">Seed забега: определяет ленту, волны и длительность куража.</param>
         /// <param name="profile">Профиль игрока: из него берётся накопленная статистика предсказателя. Не изменяется сессией.</param>
         /// <param name="parameters">Параметры (копируются). null — по умолчанию.</param>
-        public GameSession(int seed, PlayerProfile profile = null, GameParams parameters = null)
+        /// <param name="runsPlayed">
+        /// Сколько забегов профиль уже сыграл (для поблажек новичка, GameParams.NewbieRuns). null — взять
+        /// profile.RunsPlayed; без профиля — неизвестно (не новичок). Хранит счётчик вызывающая сторона.
+        /// </param>
+        public GameSession(int seed, PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null)
         {
             _p = (parameters ?? GameParams.CreateDefault()).Clone();
             _p.Validate();
@@ -114,6 +122,8 @@ namespace Horse.Core
             if (profile != null) _predictor.ImportCounts(profile.PredictorGlobal, profile.PredictorPair, _p.ProfileCarryOverPercent);
             _courageRng = SeedMix.Create(seed, RngStream.Courage, 0);
             _tutorialBase = profile != null ? Math.Max(0L, profile.MimicForks) : -1L;
+            _runsPlayed = runsPlayed.HasValue ? Math.Max(0, runsPlayed.Value) : profile != null ? Math.Max(0, profile.RunsPlayed) : -1;
+            _newbieRun = _p.IsNewbieRun(_runsPlayed);
             _state = SessionState.NotStarted;
             _horse = new Cell(_p.Columns / 2, 0);
             _energy = _p.StartEnergy;
@@ -208,6 +218,11 @@ namespace Horse.Core
         /// (первые TutorialOpenForks развилок нового профиля). Иначе null: прогноз запечатан до конца окна.
         /// </summary>
         public JumpDir? OpenPrediction => _window.OpenPrediction;
+
+        /// <summary>Сколько забегов профиль сыграл до этого забега (−1 — неизвестно: нет профиля и runsPlayed).</summary>
+        public int RunsPlayedBefore => _runsPlayed;
+        /// <summary>Забег новичка (первые GameParams.NewbieRuns забегов профиля): «ПРОЧИТАН» мягче — NewbieReadPenalty.</summary>
+        public bool IsNewbieRun => _newbieRun;
 
         /// <summary>Пощада: Мимик отступил и не делает прогнозов, пока конь не дойдёт до конца фазы Мимика.</summary>
         public bool IsMercyActive => _state == SessionState.Running && _director.IsMercyActive(_horse.Row);
@@ -319,12 +334,12 @@ namespace Horse.Core
             {
                 case MoveOutcome.Hit: delta = _p.HitGain; break;
                 case MoveOutcome.Read:
-                    delta = _softRead ? -((_p.ReadPenalty * _p.TutorialReadPenaltyPercent + 50) / 100) : -_p.ReadPenalty;
+                    delta = -_readPenalty;
                     break;
                 case MoveOutcome.Fooled:
                     delta = _p.FooledGains[Math.Min(streak, _p.FooledGains.Length) - 1] + (bluff ? _p.BluffBonusEnergy : 0);
                     break;
-                default: delta = -_p.MissPenalty; break;
+                default: delta = -_missPenalty; break;
             }
             if (!_costWaived) delta -= _windowCost;
             int applied = ApplyEnergy(delta);
@@ -375,7 +390,12 @@ namespace Horse.Core
             _windowPhase = plan.Phase;
             _windowCycle = plan.Cycle;
             _windowDeadline = at + _director.GetWindowMs(plan) * 1000L;
-            _windowCost = _p.WindowCost + (plan.Cycle >= _p.WindowCostIncreaseFromCycle ? _p.WindowCostIncrease : 0);
+            // мягкий старт: по ряду коня в начале окна (лента та же — меняется только экономика)
+            int row = _horse.Row;
+            int baseCost = _p.WindowCostAt(row);
+            _missPenalty = _p.MissPenaltyAt(row);
+            bool softStart = baseCost != _p.WindowCost || _missPenalty != _p.MissPenalty;
+            _windowCost = baseCost + (plan.Cycle >= _p.WindowCostIncreaseFromCycle ? _p.WindowCostIncrease : 0);
             _windowMoved = false;
             _jumped = false;
             BuildLegalMoves();
@@ -407,12 +427,23 @@ namespace Horse.Core
                 _confidenceSum += confidence;
             }
 
+            _readPenalty = ComputeReadPenalty();
+
             _window = new WindowInfo(_windowIndex, at, _windowDeadline, plan.Phase, plan.Cycle, _horse, _markTargets,
                 _isFork, _pendingMimic != null, _forkA, _forkB, courage, mercy, mimicConfidence, _costWaived ? 0 : _windowCost,
-                openPrediction);
+                openPrediction, _missPenalty, _readPenalty, softStart);
 
             if (courageChanged) OnCourageChanged?.Invoke(courage);
             if (_state == SessionState.Running) OnWindowStarted?.Invoke(_window);
+        }
+
+        /// <summary>Штраф «ПРОЧИТАН» окна: обычный, в забеге новичка — не больше NewbieReadPenalty, на обучающей развилке — не больше обучающего.</summary>
+        private int ComputeReadPenalty()
+        {
+            int penalty = _p.ReadPenalty;
+            if (_newbieRun) penalty = Math.Min(penalty, _p.NewbieReadPenalty);
+            if (_softRead) penalty = Math.Min(penalty, (_p.ReadPenalty * _p.TutorialReadPenaltyPercent + 50) / 100);
+            return penalty;
         }
 
         private void BuildLegalMoves()
@@ -591,12 +622,13 @@ namespace Horse.Core
         /// <summary>
         /// Детерминированный повтор забега по журналу ввода (для сервера/античита и тестов).
         /// endClockMicros — момент конца забега (Summary.DurationMs * 1000 или Clock при Quit).
+        /// profile, parameters и runsPlayed — те же, что у исходной сессии.
         /// Бросает InvalidOperationException при рассинхронизации.
         /// </summary>
         public static RunSummary Replay(int seed, IReadOnlyList<InputRecord> inputs, long endClockMicros,
-            PlayerProfile profile = null, GameParams parameters = null)
+            PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null)
         {
-            var s = new GameSession(seed, profile, parameters);
+            var s = new GameSession(seed, profile, parameters, runsPlayed);
             s.Start();
             foreach (InputRecord rec in inputs)
             {

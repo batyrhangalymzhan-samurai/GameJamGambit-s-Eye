@@ -158,12 +158,22 @@ namespace Horse.Core
         public bool IsOpenPrediction => OpenPrediction.HasValue;
         /// <summary>Направление прогноза, если он открыт (обучающие развилки нового профиля); иначе null.</summary>
         public readonly JumpDir? OpenPrediction;
+        /// <summary>Штраф за промах мимо метки в этом окне (меньше в мягком старте; расход окна — отдельно).</summary>
+        public readonly int MissPenalty;
+        /// <summary>Штраф «ПРОЧИТАН» в этом окне (меньше в обучении и в забегах новичка; расход окна — отдельно).</summary>
+        public readonly int ReadPenalty;
+        /// <summary>Мягкий старт: расход окна и/или штраф за промах в этом окне ещё не вернулись к обычным.</summary>
+        public readonly bool SoftStart;
 
         internal WindowInfo(int index, long openMicros, long deadlineMicros, WavePhase phase, int cycle, Cell from,
             int markTargets, bool isFork, bool isMimic, JumpDir forkA, JumpDir forkB, bool courageActive, bool mercyActive,
-            int mimicConfidencePercent, int windowCost, JumpDir? openPrediction = null)
+            int mimicConfidencePercent, int windowCost, JumpDir? openPrediction = null, int missPenalty = 0,
+            int readPenalty = 0, bool softStart = false)
         {
             OpenPrediction = openPrediction;
+            MissPenalty = missPenalty;
+            ReadPenalty = readPenalty;
+            SoftStart = softStart;
             Index = index;
             OpenMicros = openMicros;
             DeadlineMicros = deadlineMicros;

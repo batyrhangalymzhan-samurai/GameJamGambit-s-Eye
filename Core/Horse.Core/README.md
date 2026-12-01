@@ -53,7 +53,7 @@ public class HorseRunner : MonoBehaviour
 
 `Core/Horse.Core` — локальный пакет Unity Package Manager:
 
-* `package.json`: `"name": "com.horse.core"`, версия `0.4.0`, `"unity": "6000.0"`.
+* `package.json`: `"name": "com.horse.core"`, версия `0.4.1`, `"unity": "6000.0"`.
 * `Horse.Core.asmdef`: сборка `Horse.Core`, `noEngineReferences: true`, так что случайно использовать
   UnityEngine в ядре не получится. `autoReferenced: true`: скрипты из `Assets/` видят ядро без
   ручных ссылок.
@@ -101,10 +101,10 @@ Unity-проект подключает пакет прямо из этой па
 | событие | изменение |
 |---|---|
 | попадание на метку | **+6** |
-| промах (пустая клетка) | **−4** |
-| расход за каждое окно | **−4**, с 6-го цикла волн **−6** (не списывается под куражом) |
+| промах (пустая клетка) | **−4**; в мягком старте **−2** (ряды 0–39, к ряду 60 плавно до −4) |
+| расход за каждое окно | **−4**, с 6-го цикла волн **−6** (не списывается под куражом); в мягком старте **−2** |
 | окно без хода (таймаут) | **−4** + расход окна |
-| «ПРОЧИТАН» | **−8** + расход окна |
+| «ПРОЧИТАН» | **−8** + расход окна; в первых 3 забегах профиля **−4** |
 | «ОБМАНУЛ» по серии подряд | 1-й **+6**, 2-й **+10**, 3-й и дальше **+14**; + расход окна |
 | «блеф» («ОБМАНУЛ» при уверенности Мимика ≥ 70%) | ещё **+8** |
 
@@ -112,10 +112,38 @@ Unity-проект подключает пакет прямо из этой па
 Мимика её не прерывают. Текущая серия — `session.FooledStreak`, в ходе — `MoveResult.FooledStreak`.
 
 Энергия ограничена `0..MaxEnergy`; при 0 — `GameOverReason.Exhausted`. Все числа — в `GameParams`.
+Сколько стоит текущее окно, видно в `WindowInfo`: `WindowCost`, `MissPenalty`, `ReadPenalty`, `SoftStart`.
+
+#### Мягкий старт и забеги новичка (v0.4.1)
+
+На плейтесте новичок понял игру сразу, но все его забеги длились 14–30 с, и каждый раз он умирал от
+нехватки энергии. Поэтому начало забега стало дешевле:
+
+* **Мягкий старт — в каждом забеге.** Пока конь в начале окна стоит на рядах **0–39**, расход окна равен
+  **2** вместо 4, а промах мимо метки стоит **−2** вместо −4. На рядах **40–60** оба значения линейно, с
+  округлением, возвращаются к обычным: 2 → 3 (ряд 45) → 4 (ряд 55). Прибавка поздних циклов
+  (`WindowCostIncrease`) идёт поверх. Таймаут и «ПРОЧИТАН» мягкий старт не трогает.
+  Мягкий старт только смягчает: если обычное значение меньше мягкого (например, `WindowCost = 0` в
+  тестах), берётся обычное. Параметры: `SoftStartRows=40`, `SoftStartBlendRows=20`,
+  `SoftStartWindowCost=2`, `SoftStartMissPenalty=2`; кривая — `GameParams.SoftStartValue`,
+  `WindowCostAt(row)`, `MissPenaltyAt(row)`.
+* **Забеги новичка — первые 3 забега профиля.** «ПРОЧИТАН» стоит **−4** вместо −8 на всех развилках
+  забега. Это работает поверх обучающего Мимика (6 мягких развилок): там, где действуют оба правила,
+  берётся меньший штраф, а не их произведение. Параметры: `NewbieRuns=3`, `NewbieReadPenalty=4`
+  (не больше `ReadPenalty`).
+* **Счётчик забегов хранит вызывающая сторона.** По умолчанию сессия берёт `profile.RunsPlayed` (его
+  увеличивает `profile.RecordRun`). Если профиль хранится по-другому, например на сервере, передайте
+  число явно: `new GameSession(seed, profile, params, runsPlayed: n)`. Явное значение важнее профиля.
+  Без профиля и без `runsPlayed` забег не считается забегом новичка, как и обучение.
+  Проверка: `session.IsNewbieRun`, `session.RunsPlayedBefore`.
+* **Лента не меняется.** Оба правила затрагивают только экономику: метки, фазы и темп по-прежнему
+  зависят только от seed.
 
 **Расход привязан к ряду ленты, а не ко времени.** Каждое окно сдвигает ленту на 1 ряд и стоит 4 энергии.
 Значит, расход идёт за шаг ленты, и быстрый игрок за пройденный ряд платит ровно столько же, сколько
 медленный. Он просто проходит этот ряд быстрее. Замер, бот-монетка, 100 seeds:
+
+Замер v0.4.0, до мягкого старта:
 
 | реакция | медиана рядов | медиана секунд | развилок Мимика в минуту |
 |---:|---:|---:|---:|
@@ -151,7 +179,8 @@ Unity-проект подключает пакет прямо из этой па
   стоит вдвое меньше (−4). Обойти открытый прогноз — это «ОБМАНУЛ», но без бонуса блефа. Счёт идёт
   по `PlayerProfile.MimicForks` плюс развилки текущего забега, поэтому не забывайте
   `profile.RecordRun(session)`. Без профиля (сервер, боты) обучения нет. Параметры: `TutorialOpenForks`,
-  `TutorialSoftReadForks`, `TutorialReadPenaltyPercent`.
+  `TutorialSoftReadForks`, `TutorialReadPenaltyPercent`. Кроме этого, в первых 3 забегах профиля
+  «ПРОЧИТАН» стоит −4 на всех развилках (см. «Мягкий старт и забеги новичка»).
 * **Уверенность видна, направление нет.** В окне с Мимиком `WindowInfo.MimicConfidencePercent`
   (и `session.MimicConfidencePercent`) показывает, насколько Мимик уверен в прогнозе: 50..100, 0 — прогноза
   нет. Куда он поставил, раскрывается только в журнале после окна.
@@ -260,10 +289,11 @@ P  = (100·Pg + 50·Pp) / 150                             — PairWeightPercent 
 ### `GameSession`
 
 ```csharp
-new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = null)
+new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null)
 ```
-Профиль сессия только **читает** (статистику предсказателя). Параметры копируются и проверяются
-(`ArgumentException`, если они несовместимы).
+Профиль сессия только **читает**: статистику предсказателя, `MimicForks` для обучения и `RunsPlayed`
+для забегов новичка. `runsPlayed` — сколько забегов профиль уже сыграл; если передан, он важнее
+`profile.RunsPlayed`. Параметры копируются и проверяются (`ArgumentException`, если они несовместимы).
 
 | метод | описание |
 |---|---|
@@ -275,7 +305,7 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 | `void Quit()` | Завершить досрочно (`GameOverReason.Quit`). |
 | `RowData GetRow(int)` / `bool TryGetRow(int, out RowData)` | Ряд ленты (ряды далеко позади отбрасываются). |
 | `WavePhase GetPhase(int row)` | Фаза волны ряда. |
-| `static RunSummary Replay(seed, inputs, endClockMicros, profile?, params?)` | Детерминированный повтор по `InputLog` (сервер / античит). При рассинхронизации — `InvalidOperationException`. |
+| `static RunSummary Replay(seed, inputs, endClockMicros, profile?, params?, runsPlayed?)` | Детерминированный повтор по `InputLog` (сервер / античит) с теми же профилем, параметрами и `runsPlayed`. При рассинхронизации — `InvalidOperationException`. |
 
 | свойство | описание |
 |---|---|
@@ -285,6 +315,7 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 | `WindowIndex`, `CurrentWindow` (`WindowInfo`), `WindowProgress` (0..1 от максимума; после хода замирает), `WindowTimeLeftSeconds` (0 после хода) | окно решения |
 | `IsJumping`, `JumpProgress` (0..1) | прыжок между ходом и следующим окном (`JumpDurationMs`) — для анимации |
 | `OpenPrediction` (`JumpDir?`) | открытый прогноз обучающего Мимика; `null` — прогноз запечатан |
+| `IsNewbieRun`, `RunsPlayedBefore` | забег новичка (первые `NewbieRuns` забегов профиля); сколько забегов сыграно до этого (−1 — неизвестно) |
 | `IsCourageActive`, `FooledStreak` | кураж; текущая серия «ОБМАНУЛ» подряд |
 | `MimicConfidencePercent` | уверенность Мимика в текущем окне, 50..100 (0 — прогноза нет), **без направления** |
 | `Score` | очки на текущий момент |
@@ -389,7 +420,9 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 * `Cell` — `(Col, Row)`. `RowData` — `Index, MarkMask, HasMark(col), MarkCount, Phase, Block, Cycle`.
 * `WindowInfo` — `Index, OpenMicros, DeadlineMicros, DurationSeconds, Phase, Cycle, From, MarkTargets,
   IsFork, IsMimic, ForkA, ForkB, CourageActive, MercyActive, MimicConfidencePercent, WindowCost,
-  IsOpenPrediction, OpenPrediction`. `DeadlineMicros` — край максимума на решение.
+  MissPenalty, ReadPenalty, SoftStart, IsOpenPrediction, OpenPrediction`. `DeadlineMicros` — край
+  максимума на решение. `WindowCost`, `MissPenalty`, `ReadPenalty` — сколько стоит это окно с учётом
+  мягкого старта, обучения и забега новичка; `SoftStart` — значения ещё не вернулись к обычным.
 * `InputRecord` — `WindowIndex, ClockMicros, Dir`.
 * `GameParams` — все числа игры (см. ниже). `WaveDirector`, `TrackGenerator`, `MimicPredictor`, `Pcg32`
   — публичные, их можно использовать отдельно (инструменты, редактор уровней, ботов).
@@ -409,7 +442,9 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
   `InputLog` пишется время хода (`InputRecord.ClockMicros`), и `Replay` воспроизводит забег точно, в том
   числе с разной реакцией на каждом ходу.
 * Схема для мультиплеера: клиент шлёт `InputLog` (или поток `InputRecord`), сервер вызывает
-  `GameSession.Replay(seed, inputs, endClock, profile)` и сравнивает `RunSummary`.
+  `GameSession.Replay(seed, inputs, endClock, profile, params, runsPlayed)` и сравнивает `RunSummary`.
+  Число сыгранных забегов меняет экономику (забег новичка), поэтому сервер должен знать его так же,
+  как профиль.
   Прогноз Мимика и пощаду сервер считает сам, клиенту их заранее знать не нужно.
 * Лента (метки, фазы рядов, номера блоков и циклов) зависит **только от seed** и не зависит от
   ввода, даже с правилом пощады. Игроки с одним seed бегут по одной ленте.
@@ -427,6 +462,8 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 | Волны | `IntroCalmBlocks=2`, `CalmBlocksMin=1`, `CalmBlocksMax=2`, `MimicBlocksStart=1` (0 — без Мимика), `MimicBlocksMax=1`, `MimicGrowEveryCycles=2`, `BreatherBlocks=1` |
 | Пощада | `MercyWindowForks=10` (0 — выключена), `MercyReadPercent=80` (срабатывает при угадывании строго больше), `MercyMinAvgConfidencePercent=65` |
 | Генератор | `CalmTargetsFromMark=1`, `CalmForkPercent=30` (свободные развилки в спокойной фазе), `MimicTargetsFromMark=2`, `BreatherTargetsFromMark=0`, меток в ряду: Calm 1–2, Mimic 1–3, Breather 2–3, `MimicCrossForkPercent=60` (доля развилок «влево/вправо») |
+| Мягкий старт | `SoftStartRows=40` (0 — выключен), `SoftStartBlendRows=20` (0 — возврат скачком), `SoftStartWindowCost=2`, `SoftStartMissPenalty=2` |
+| Новичок | `NewbieRuns=3` (0 — выключено), `NewbieReadPenalty=4` |
 | Обучение | `TutorialOpenForks=2`, `TutorialSoftReadForks=6`, `TutorialReadPenaltyPercent=50` |
 | Кураж | `CourageStreak=4`, `CourageMinMs=4000`, `CourageMaxMs=5000`, `CourageStreakResetOnMiss=true` |
 | Предсказатель | `PriorRightPercent=60`, `PriorLongPercent=62`, `GlobalSmoothing={6,6,8,10}`, `PairSmoothing={3,6,10,14}`, `PredictorDecayPermille=900` (×0.90 на развилку; 1000 — без забывания), `PredictorMoveDecayPermille=900` (на остальных ходах), `PairWeightPercent=50` (вес пары к глобальной), `PredictorLearnForcedMoves=false`, `ProfileCarryOverPercent=30` |
@@ -445,13 +482,17 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 встроенные в Unity Editor, и компилирует ядро против `netstandard.dll` 2.1 из Unity с
 `-warnaserror`; это заодно проверяет совместимость с Unity. Фильтр: `./Tests~/run-tests.sh --filter Мимик`.
 
-Тесты (30) проверяют:
+Тесты (34) проверяют:
 * темп: ход закрывает окно, следующее открывается после прыжка, таймаут — сразу; лента плавная;
   дистанция не зависит от скорости реакции; повтор с разной реакцией на каждом ходу;
 * обучающий Мимик: 2 открытых прогноза, 6 мягких «ПРОЧИТАН», счёт по жизни профиля, без профиля — нет;
 * генератор на 450 000 рядах: гарантию, свободные развилки спокойной фазы, метки у края,
   долю развилок «влево/вправо»;
 * правила ходов и энергии, рост расхода с 6-го цикла;
+* мягкий старт: кривую 2 → 4 по рядам 0–60, расход и промах в живом забеге, «бесплатная» экономика
+  остаётся бесплатной, лента от мягкого старта и забега новичка не меняется;
+* забеги новичка: «ПРОЧИТАН» −4 в первых 3 забегах и −8 дальше, сочетание с обучением (берётся меньший
+  штраф), `runsPlayed` из профиля или параметром, повтор с `runsPlayed`;
 * запись прогноза до ввода и его неизменность; публичную уверенность без направления;
 * «ПРОЧИТАН», награду «ОБМАНУЛ» по серии, очки × серия, блеф, кураж на 4-м и его интервал;
 * пощаду (9–10 из 10 и средняя уверенность ≥ 65%);
@@ -491,6 +532,34 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 привычку, иначе продолжает прикармливать. Против него Мимик угадывает **около 39%**. Медиана забега
 **~600 рядов против ~220 у случайного**, около 43 блефов за забег (стенд на 50 seeds; `Tests~` на
 40 seeds даёт то же).
+
+**Версия 0.4.1 — мягкий старт.** Замер на нетронутой копии `Horse.Sim` (собрана против нового ядра) с
+добавленным только в копию ботом «Новичок»: реакция 450 ± 150 мс, 15% прыжков мимо меток, на
+развилках 70% вправо; 200 забегов, seeds 1000–1199, длительность забега в секундах:
+
+| «Новичок» | v0.4.0: медиана / P25 / мин | v0.4.1: медиана / P25 / мин |
+|---|---:|---:|
+| забеги 1–3 нового профиля | 56,0 / 42,9 / 9,1 | **71,0** / 66,1 / 51,6 |
+| забег 4+ (и без профиля) | 52,3 / 31,1 / 9,1 | **64,3** / 60,1 / 36,2 |
+| то же, реакция нормальная (σ = 150 мс), забеги 1–3 | 44,7 / 34,5 / 9,3 | **60,9** / 53,3 / 33,1 |
+| то же, реакция нормальная, забег 4+ | 42,1 / 30,2 / 8,3 | **55,7** / 48,9 / 27,6 |
+
+Мягкий старт срезает в первую очередь короткие забеги: нижняя четверть выросла с 31 до 60 с.
+Ровно этот случай и был на плейтесте.
+
+Опытные боты (стандартный прогон `Horse.Sim`, 50 seeds): процент угадываний остался в коридорах,
+забеги стали немного длиннее, потому что первые 60 рядов дешевле:
+
+| бот | угадано v0.4.0 → v0.4.1 | рядов за забег (ср.) |
+|---|---:|---:|
+| Привычный правша | 64,8% → 65,2% | 184 → 194 |
+| Чередующий | 68,6% → 68,1% | 151 → 177 |
+| Случайный | 51,8% → 51,6% | 246 → 257 |
+| Прикармливающий (диагностика) | 70,1% → 69,9% | 164 → 182 |
+
+С переносом профиля: 65,5 → 65,8%, 68,6 → 68,3%, 51,9 → 51,5%. Средняя длительность при реакции
+300 ± 100 мс: правша 62 → 67 с, чередующий 58 → 65 с, случайный 95 → 98 с; «прикорм → слом»,
+«человекоподобный обманщик» и «умный» не изменились.
 
 Раннер `Tests~` в конце дополнительно печатает свой информативный отчёт о балансе.
 
