@@ -38,24 +38,24 @@ MonoBehaviour:
   sunPosition: {x: 0.56, y: 0.63}
   sunRadius: 0.34
   painterlyGrain: 0.012
-  horizonFadeStartRow: 7.4
-  horizonAlphaStartRow: 9.4
-  horizonFadeEndRow: 13.5
+  horizonFadeStartRow: 6.8
+  horizonAlphaStartRow: 9
+  horizonFadeEndRow: 11.6
   cloudLitColor: {r: 1, g: 0.8784314, b: 0.5254902, a: 1}
   cloudMidColor: {r: 0.6117647, g: 0.69803923, b: 0.89411765, a: 1}
   cloudShadowColor: {r: 0.13333334, g: 0.28235295, b: 0.6509804, a: 1}
   cloudRimColor: {r: 1, g: 0.9098039, b: 0.57254905, a: 1}
-  cloudOpacity: 0.88
-  cloudDriftSpeed: 0.18
-  cloudParallax: 0.14
-  cloudClusterCount: 12
+  cloudOpacity: 1
+  cloudDriftSpeed: 0.28
+  cloudParallax: 0.48
+  cloudClusterCount: 7
   cloudSeed: 1922
   islandTopColor: {r: 0.68235296, g: 0.65882355, b: 0.5176471, a: 1}
   islandRockColor: {r: 0.13333334, g: 0.22745098, b: 0.49411765, a: 1}
   islandShadowColor: {r: 0.05490196, g: 0.10980392, b: 0.32156864, a: 1}
   islandRimColor: {r: 1, g: 0.84705883, b: 0.5254902, a: 1}
-  islandParallax: 0.08
-  islandCount: 6
+  islandParallax: 0.34
+  islandCount: 4
   keyLightColor: {r: 1, g: 0.93333334, b: 0.7921569, a: 1}
   keyLightIntensity: 1.28
   keyLightAngles: {x: 40, y: 142, z: 0}

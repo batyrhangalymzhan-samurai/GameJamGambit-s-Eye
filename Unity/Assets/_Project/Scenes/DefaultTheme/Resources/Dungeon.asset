@@ -40,6 +40,10 @@ MonoBehaviour:
   columnModel: {fileID: 919132149155446097, guid: 4a1c1e0f649bb4a1e8165ba04af26364, type: 3}
   bridgeEdgeModel: {fileID: 919132149155446097, guid: 97f3b45cb9488405bacb1c8016111de7, type: 3}
   sarcophagusModel: {fileID: 919132149155446097, guid: 8a0f29626f353498db840a5814eb69ab, type: 3}
+  levelIslandModel: {fileID: 0}
+  levelIslandBossModel: {fileID: 0}
+  levelPathModel: {fileID: 0}
+  levelStarModel: {fileID: 0}
   postProcessProfile: {fileID: 11400000, guid: c932a9c655936453c82208cd0febbcc8, type: 2}
   lightPoolShader: {fileID: 4800000, guid: 25eae4c4e01d64b45a3a8de499e1d66a, type: 3}
   jellyTileShader: {fileID: 4800000, guid: d2fe6320b06ba4308918bb846839bd1b, type: 3}

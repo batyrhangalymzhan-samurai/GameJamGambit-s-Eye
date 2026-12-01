@@ -1,8 +1,10 @@
 #if UNITY_STANDALONE_OSX || UNITY_EDITOR
 using System;
 using System.Collections;
+using System.Globalization;
 using System.IO;
 using Horse.Core;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace Horse.Gameplay
@@ -22,6 +24,8 @@ namespace Horse.Gameplay
         bool shotsOnly062;
         bool shotsOnly063;
         bool capture070;
+        bool capture071;
+        string benchOutPath;
         HorseGame game;
         int recordedFrames;
         bool savedFullView, savedJellyClose, savedComparePair, savedHoneyClose;
@@ -40,6 +44,8 @@ namespace Horse.Gameplay
             bool is062 = false;
             bool is063 = false;
             bool is070 = false;
+            bool is071 = false;
+            string benchPath = FindArg("--horse-bench=");
             if (string.IsNullOrEmpty(argDir))
             {
                 argDir = FindArg("--horse-shots-062=");
@@ -55,7 +61,12 @@ namespace Horse.Gameplay
                 argDir = FindArg("--horse-capture-070=");
                 is070 = !string.IsNullOrEmpty(argDir);
             }
-            if (string.IsNullOrEmpty(argDir)) return;
+            if (string.IsNullOrEmpty(argDir))
+            {
+                argDir = FindArg("--horse-capture-071=");
+                is071 = !string.IsNullOrEmpty(argDir);
+            }
+            if (string.IsNullOrEmpty(argDir) && string.IsNullOrEmpty(benchPath)) return;
             var go = new GameObject("HorseDemoCapture");
             DontDestroyOnLoad(go);
             var runner = go.AddComponent<HorseDemoCapture>();
@@ -63,6 +74,8 @@ namespace Horse.Gameplay
             runner.shotsOnly062 = is062;
             runner.shotsOnly063 = is063;
             runner.capture070 = is070;
+            runner.capture071 = is071;
+            runner.benchOutPath = benchPath;
         }
 
         static string FindArg(string prefix)
@@ -85,11 +98,19 @@ namespace Horse.Gameplay
             targetH = (targetH / 2) * 2;
             Screen.SetResolution(targetW, targetH, FullScreenMode.Windowed);
             Application.runInBackground = true;
-            Time.captureFramerate = VideoFps;
-
-            Directory.CreateDirectory(outDir);
-            framesDir = Path.Combine(outDir, "frames");
-            Directory.CreateDirectory(framesDir);
+            if (!string.IsNullOrEmpty(benchOutPath))
+            {
+                Time.captureFramerate = 0;
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = -1;
+            }
+            else
+            {
+                Time.captureFramerate = VideoFps;
+                Directory.CreateDirectory(outDir);
+                framesDir = Path.Combine(outDir, "frames");
+                Directory.CreateDirectory(framesDir);
+            }
 
             yield return null;
             yield return null;
@@ -103,6 +124,18 @@ namespace Horse.Gameplay
                 yield break;
             }
 
+            if (!string.IsNullOrEmpty(benchOutPath))
+            {
+                yield return RunProfilerBenchmark();
+                Application.Quit(0);
+                yield break;
+            }
+            if (capture071)
+            {
+                yield return Capture071Showcase();
+                Application.Quit(0);
+                yield break;
+            }
             if (capture070)
             {
                 yield return Capture070Showcase();
@@ -513,6 +546,130 @@ namespace Horse.Gameplay
             }
 
             Debug.Log($"[HorseDemoCapture] Done 0.7.0! Recorded {recordedFrames} video frames ({recordedFrames / (float)VideoFps:F1}s), screen={Screen.width}x{Screen.height}");
+        }
+
+        IEnumerator RunProfilerBenchmark()
+        {
+            // Benchmark live gameplay (180 frames) + 3D Level Map (120 frames) with Unity ProfilerRecorder + FrameTimingManager!
+            var ci = CultureInfo.InvariantCulture;
+            using var mainThread = ProfilerRecorder.StartNew(ProfilerCategory.Internal, "Main Thread", 15);
+            using var renderThread = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Render Thread", 15);
+            using var drawCalls = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 15);
+            using var setPass = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count", 15);
+            using var batches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count", 15);
+            using var triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count", 15);
+
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"Resolution: {Screen.width}x{Screen.height}");
+
+            // Phase 1: Live Gameplay (Endless Dream Jelly, actively hopping!)
+            game.SetTilePreset(0);
+            game.DemoStartEndless(skipIntro: true);
+            for (int w = 0; w < 30; w++) yield return null;
+
+            double sumWallMs = 0, sumCpuMs = 0, sumRenderMs = 0, sumGpuMs = 0;
+            double sumDraws = 0, sumSetPass = 0, sumBatches = 0, sumTris = 0;
+            int gpuSamples = 0;
+            int playFrames = 180;
+            var timings = new FrameTiming[4];
+
+            for (int f = 0; f < playFrames; f++)
+            {
+                if (!game.IsJumping && !game.IsSummary && (f % 18 == 0))
+                {
+                    var moves = game.GetCurrentLegalMoves();
+                    if (moves.Count > 0) game.ExecuteLegalMove(ChooseBestMove(moves, preferMarks: true));
+                }
+                if (game.IsSummary) game.DemoStartEndless(skipIntro: true);
+
+                yield return null;
+                FrameTimingManager.CaptureFrameTimings();
+                uint got = FrameTimingManager.GetLatestTimings((uint)timings.Length, timings);
+                if (got > 0 && timings[0].gpuFrameTime > 0.001)
+                {
+                    sumGpuMs += timings[0].gpuFrameTime;
+                    gpuSamples++;
+                }
+
+                sumWallMs += Time.unscaledDeltaTime * 1000.0;
+                sumCpuMs += mainThread.LastValue * 1e-6;
+                sumRenderMs += renderThread.LastValue * 1e-6;
+                sumDraws += drawCalls.LastValue;
+                sumSetPass += setPass.LastValue;
+                sumBatches += batches.LastValue;
+                sumTris += triangles.LastValue;
+            }
+
+            double avgWall = sumWallMs / playFrames;
+            double avgFps = 1000.0 / Math.Max(0.01, avgWall);
+            double avgCpu = sumCpuMs / playFrames;
+            double avgRender = sumRenderMs / playFrames;
+            double avgGpu = gpuSamples > 0 ? sumGpuMs / gpuSamples : -1.0;
+            sb.AppendLine($"[Gameplay] frames={playFrames} fps={avgFps.ToString("F1", ci)} wallMs={avgWall.ToString("F2", ci)} cpuMainMs={avgCpu.ToString("F2", ci)} renderThreadMs={avgRender.ToString("F2", ci)} gpuMs={avgGpu.ToString("F2", ci)} drawCalls={(sumDraws / playFrames).ToString("F1", ci)} setPass={(sumSetPass / playFrames).ToString("F1", ci)} batches={(sumBatches / playFrames).ToString("F1", ci)} tris={(sumTris / playFrames).ToString("F0", ci)}");
+
+            // Phase 2: 3D Level Map scrolling
+            game.DemoSeedPreviewProgress(5);
+            game.DemoEnterLevelMap(focusIndex: 5, startScrollZ: 2.0f);
+            for (int w = 0; w < 20; w++) yield return null;
+
+            sumWallMs = sumCpuMs = sumRenderMs = sumGpuMs = sumDraws = sumSetPass = sumBatches = sumTris = 0;
+            gpuSamples = 0;
+            int mapFrames = 120;
+            for (int f = 0; f < mapFrames; f++)
+            {
+                game.DemoSetMapScroll(Mathf.Lerp(2f, 24f, f / (float)mapFrames));
+                yield return null;
+                FrameTimingManager.CaptureFrameTimings();
+                uint got = FrameTimingManager.GetLatestTimings((uint)timings.Length, timings);
+                if (got > 0 && timings[0].gpuFrameTime > 0.001)
+                {
+                    sumGpuMs += timings[0].gpuFrameTime;
+                    gpuSamples++;
+                }
+                sumWallMs += Time.unscaledDeltaTime * 1000.0;
+                sumCpuMs += mainThread.LastValue * 1e-6;
+                sumRenderMs += renderThread.LastValue * 1e-6;
+                sumDraws += drawCalls.LastValue;
+                sumSetPass += setPass.LastValue;
+                sumBatches += batches.LastValue;
+                sumTris += triangles.LastValue;
+            }
+
+            avgWall = sumWallMs / mapFrames;
+            avgFps = 1000.0 / Math.Max(0.01, avgWall);
+            avgCpu = sumCpuMs / mapFrames;
+            avgRender = sumRenderMs / mapFrames;
+            avgGpu = gpuSamples > 0 ? sumGpuMs / gpuSamples : -1.0;
+            sb.AppendLine($"[LevelMap] frames={mapFrames} fps={avgFps.ToString("F1", ci)} wallMs={avgWall.ToString("F2", ci)} cpuMainMs={avgCpu.ToString("F2", ci)} renderThreadMs={avgRender.ToString("F2", ci)} gpuMs={avgGpu.ToString("F2", ci)} drawCalls={(sumDraws / mapFrames).ToString("F1", ci)} setPass={(sumSetPass / mapFrames).ToString("F1", ci)} batches={(sumBatches / mapFrames).ToString("F1", ci)} tris={(sumTris / mapFrames).ToString("F0", ci)}");
+
+            string report = sb.ToString();
+            File.WriteAllText(benchOutPath, report);
+            Debug.Log("[HorseBench]\n" + report);
+        }
+
+        IEnumerator Capture071Showcase()
+        {
+            // Showcase 0.7.1: opaque jelly & honey, living scrolling background with parallax + sky shift, and new Blender Level Map pieces!
+            game.DemoSeedPreviewProgress(19); // Shows completed golden islands + Boss Level 20!
+            game.SetTilePreset(0);
+            game.DemoEnterLevelMap(focusIndex: 19, startScrollZ: 57.5f);
+            for (int w = 0; w < 18; w++) yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "01-LevelMap-Boss20.tga"));
+
+            game.DemoSeedPreviewProgress(5);
+            game.DemoEnterLevelMap(focusIndex: 5, startScrollZ: 12.2f);
+            for (int w = 0; w < 18; w++) yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "02-LevelMap-Chapter1.tga"));
+
+            // Live gameplay with opaque jelly & honey + living scrolling sky/clouds
+            game.SetTilePreset(0);
+            game.DemoStartEndless(skipIntro: true);
+            yield return AdvanceMovesCleanly(4);
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "03-Gameplay-OpaqueJelly.tga"));
+
+            game.SetTilePreset(1);
+            yield return AdvanceMovesCleanly(12); // Advance deep enough to see parallax clouds & shifting sky hue!
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "04-Gameplay-OpaqueHoney-SkyShift.tga"));
         }
 
         IEnumerator AdvanceMovesCleanly(int moveCount)

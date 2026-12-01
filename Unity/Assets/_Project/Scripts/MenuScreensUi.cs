@@ -185,22 +185,23 @@ namespace Horse.Gameplay
             Stretch(badgesLayer);
             for (int i = 0; i < MapNodeCount; i++)
             {
-                var borderImg = Panel(badgesLayer, $"NodeBorder_{i + 1}", theme.hudDividerColor);
+                var borderImg = Panel(badgesLayer, $"NodeBorder_{i + 1}", Color.clear);
                 var bRt = borderImg.rectTransform;
-                Place(bRt, Vector2.zero, Vector2.zero, new Vector2(56f, 34f), Vector2.one * .5f);
-                var bgImg = Panel(bRt, "Bg", theme.hudPanelColor);
+                Place(bRt, Vector2.zero, Vector2.zero, new Vector2(36f, 24f), Vector2.one * .5f);
+                var bgImg = Panel(bRt, "Bg", Color.clear);
                 bgImg.rectTransform.anchorMin = Vector2.zero;
                 bgImg.rectTransform.anchorMax = Vector2.one;
                 bgImg.rectTransform.offsetMin = new Vector2(1.5f, 1.5f);
                 bgImg.rectTransform.offsetMax = new Vector2(-1.5f, -1.5f);
 
-                var numLbl = Label(bRt, (i + 1).ToString(), 13, Color.white, TextAnchor.MiddleCenter);
+                var numLbl = Label(bRt, (i + 1).ToString(), 15, new Color(.08f, .14f, .36f, 1f), TextAnchor.MiddleCenter);
                 numLbl.fontStyle = FontStyle.Bold;
-                Place(numLbl.rectTransform, Vector2.one * .5f, new Vector2(0f, 5f), new Vector2(48f, 16f), Vector2.one * .5f);
+                Place(numLbl.rectTransform, Vector2.one * .5f, Vector2.zero, new Vector2(36f, 24f), Vector2.one * .5f);
 
                 for (int s = 0; s < 3; s++)
                 {
-                    nodeBadgeStars[i, s] = MakeStarImage(bRt, $"S{s}", new Vector2((s - 1) * 13f, -8f), 10f, theme.amber);
+                    nodeBadgeStars[i, s] = MakeStarImage(bRt, $"S{s}", Vector2.zero, 1f, Color.clear);
+                    nodeBadgeStars[i, s].enabled = false;
                 }
 
                 nodeBadgeRects[i] = bRt;
@@ -544,25 +545,23 @@ namespace Horse.Gameplay
                 bool isSel = i == selectedIndex;
                 bool isCur = i == frontierIndex;
 
+                // Numbers sit directly on Blender's ivory _Socket_Number plate; current/selected gets a crisp pill for readability!
+                bool showPill = isCur || isSel;
                 nodeBadgeBorders[i].color = isSel ? Color.white
                     : isCur ? theme.mint
-                    : completed ? goldCol
-                    : new Color(.28f, .38f, .64f, .60f);
+                    : Color.clear;
 
-                nodeBadgeBgs[i].color = isCur ? new Color(.14f, .22f, .48f, .95f)
-                    : completed ? new Color(.22f, .16f, .05f, .92f)
-                    : unlocked ? new Color(panelCol.r, panelCol.g, panelCol.b, .90f)
-                    : new Color(.04f, .07f, .18f, .72f);
+                nodeBadgeBgs[i].color = isCur ? new Color(.08f, .15f, .40f, .92f)
+                    : isSel ? new Color(.08f, .14f, .36f, .86f)
+                    : Color.clear;
 
-                nodeBadgeNums[i].color = unlocked ? Color.white : new Color(.65f, .72f, .88f, .55f);
+                nodeBadgeNums[i].color = showPill ? Color.white
+                    : completed ? new Color(.22f, .13f, .03f, .96f)
+                    : unlocked ? new Color(.08f, .14f, .36f, .96f)
+                    : new Color(.90f, .94f, 1f, .82f);
 
                 for (int s = 0; s < 3; s++)
-                {
-                    bool showStar = completed || unlocked;
-                    nodeBadgeStars[i, s].enabled = showStar;
-                    if (showStar)
-                        nodeBadgeStars[i, s].color = s < stars ? goldCol : dimStar;
-                }
+                    nodeBadgeStars[i, s].enabled = false;
             }
 
             // Update bottom selected-level launch card

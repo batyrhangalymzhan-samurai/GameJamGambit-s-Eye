@@ -35,7 +35,6 @@ Shader "Horse/Ride Surface"
             #pragma fragment Frag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -216,22 +215,7 @@ Shader "Horse/Ride Surface"
                 half bevelGlint = bevelBand * pow(1.0h - ndotv * 0.55h, 1.8h) * _BevelGlint;
                 lit += half3(1.0h, 0.68h, 0.28h) * (bevelGlint * (0.55h + nearLift * 1.6h));
 
-                // Up to 4 realtime per-pixel additional point lights (disabled automatically in Fast mode!)
-                #if defined(_ADDITIONAL_LIGHTS)
-                uint lightCount = GetAdditionalLightsCount();
-                for (uint li = 0u; li < lightCount; li++)
-                {
-                    Light addLight = GetAdditionalLight(li, input.positionWS);
-                    half3 addL = half3(addLight.direction);
-                    half addNdotL = saturate(dot(N, addL));
-                    half atten = addLight.distanceAttenuation * addLight.shadowAttenuation;
-                    half3 addRadiance = half3(addLight.color) * atten;
-                    lit += diffuseColor * addRadiance * (addNdotL * 0.85h + 0.15h);
-                    half3 addH = normalize(addL + V);
-                    half addSpec = pow(saturate(dot(N, addH)), specPower * 0.65h) * specScale * addNdotL;
-                    lit += lerp(half3(1.0h, 1.0h, 1.0h), albedo, metallic) * addRadiance * addSpec * 0.75h;
-                }
-                #endif
+                // Single realtime directional light (max 1 realtime light for 60 FPS mobile)
 
                 // Apply focal brightness near knight & darkening in distance before rim/emission
                 lit *= heroFactor;

@@ -8,16 +8,18 @@ namespace Horse.Gameplay
 {
     /// <summary>
     /// 3D Floating-Island Level Map for Chapter 1 (20 levels ascending through the Dream sky).
-    /// Completed islands gleam in 24k gold with orbiting 3D star gems; the current frontier island
-    /// pulses with a golden halo and hosts the 3D Hero Knight; locked islands shimmer softly in cobalt dusk.
-    /// All 20 islands are connected by an illuminated Catmull-Rom stepping-stone path with smooth inertial scrolling.
+    /// Uses Blender SM_LevelIsland (1..19), SM_LevelIsland_Boss (20), SM_LevelPath, and SM_Star,
+    /// attaching numbers and 3D stars directly to *_Socket_Number and *_Socket_Star_1..3.
     /// </summary>
     internal sealed class LevelMapView : IDisposable
     {
         const int NodeCount = 20;
-        const float StepZ = 3.15f;
+        const float StepZ = 3.25f;
         const float MaxScrollZ = (NodeCount - 1) * StepZ;
-        const int PathBeadsPerSegment = 6;
+        const float NormalPlateauHeight = 1.25f;
+        const float BossPlateauHeight = 1.90f;
+        const float NormalPlateauRadius = 0.90f;
+        const float BossPlateauRadius = 1.45f;
 
         static readonly int ColorProp = Shader.PropertyToID("_Color");
         static readonly int EmissionProp = Shader.PropertyToID("_EmissionColor");
@@ -34,48 +36,52 @@ namespace Horse.Gameplay
         static readonly int IslandHazeProp = Shader.PropertyToID("_HazeStrength");
         static readonly int IslandSunDirProp = Shader.PropertyToID("_SunDir");
 
+        enum IslandMatRole { Rock, LevelTop, LevelPlate, Trim, SocketCup }
+
         sealed class IslandNode
         {
             public Transform root;
             public Transform islandVisual;
-            public Transform plinth;
+            public Transform numberSocket;
+            public Transform[] starSockets = new Transform[3];
+            public Transform[] starModels = new Transform[3];
             public Transform haloPool;
-            public Transform[] starGems = new Transform[3];
-            public MeshRenderer[] starRenderers = new MeshRenderer[3];
-            public MeshRenderer plinthRenderer;
-            public MeshRenderer haloRenderer;
-            public readonly List<(MeshRenderer renderer, int matIndex, bool isTop)> islandRenderers = new List<(MeshRenderer, int, bool)>(4);
+            public readonly List<(MeshRenderer renderer, int matIndex, IslandMatRole role)> renderers =
+                new List<(MeshRenderer, int, IslandMatRole)>(8);
             public Vector3 basePos;
+            public float plateauRadius;
             public float bobPhase;
+            public bool isBoss;
             public bool completed;
             public bool unlocked;
             public int stars;
             public float nudgeTimer;
         }
 
-        sealed class PathBead
+        sealed class PathSegment
         {
             public Transform transform;
-            public MeshRenderer renderer;
             public int fromIndex;
-            public float tInSegment;
+            public readonly List<(MeshRenderer renderer, int matIndex, bool isGlow)> renderers =
+                new List<(MeshRenderer, int, bool)>(4);
             public Vector3 basePos;
+            public Vector3 baseScale;
         }
 
         readonly Transform mapRoot;
         readonly IslandNode[] nodes = new IslandNode[NodeCount];
-        readonly List<PathBead> pathBeads = new List<PathBead>(NodeCount * PathBeadsPerSegment);
+        readonly List<PathSegment> pathSegments = new List<PathSegment>(NodeCount - 1);
         readonly List<Object> owned = new List<Object>();
         readonly Transform knightMarker;
         readonly Transform selectionRing;
         readonly MeshRenderer selectionRingRenderer;
 
-        // Reusable shared materials (zero per-frame allocations)
-        readonly Material goldIslandTopMat, goldIslandRockMat;
-        readonly Material currentIslandTopMat, currentIslandRockMat;
-        readonly Material lockedIslandTopMat, lockedIslandRockMat;
-        readonly Material plinthGoldMat, plinthCurrentMat, plinthLockedMat;
-        readonly Material starLitMat, starDimMat;
+        // Reusable shared materials (SRP Batcher friendly, zero per-frame allocations)
+        readonly Material goldIslandRockMat, currentIslandRockMat, lockedIslandRockMat;
+        readonly Material goldLevelTopMat, currentLevelTopMat, lockedLevelTopMat;
+        readonly Material plateGoldMat, plateCurrentMat, plateLockedMat;
+        readonly Material trimGoldMat, trimLockedMat, socketCupMat;
+        readonly Material starLitMat;
         readonly Material pathGoldMat, pathLockedMat;
         readonly Material haloGoldMat, selectionPoolMat;
         readonly MaterialPropertyBlock pulseBlock = new MaterialPropertyBlock();
@@ -112,66 +118,77 @@ namespace Horse.Gameplay
                 sunDir = new Vector4(fwd.x, fwd.y, fwd.z, 0f);
             }
 
-            // Island materials: Completed (golden), Current (radiant champagne-gold), Locked (misty cobalt)
-            goldIslandTopMat = MakeIslandMat("MapIsland_GoldTop", islandShader,
-                new Color32(255, 202, 74, 255), new Color32(142, 92, 24, 255), new Color32(255, 236, 152, 255), horizonCol, sunDir, .85f, .18f);
+            // Island rock cones (M_IslandRock)
             goldIslandRockMat = MakeIslandMat("MapIsland_GoldRock", islandShader,
-                new Color32(84, 92, 148, 255), new Color32(28, 38, 86, 255), new Color32(255, 212, 110, 255), horizonCol, sunDir, .72f, .22f);
-
-            currentIslandTopMat = MakeIslandMat("MapIsland_CurrentTop", islandShader,
-                new Color32(255, 228, 136, 255), new Color32(158, 118, 48, 255), new Color32(255, 248, 204, 255), horizonCol, sunDir, 1.05f, .12f);
+                new Color32(84, 96, 156, 255), new Color32(28, 38, 88, 255), new Color32(255, 214, 112, 255), horizonCol, sunDir, .72f, .20f);
             currentIslandRockMat = MakeIslandMat("MapIsland_CurrentRock", islandShader,
-                new Color32(58, 84, 162, 255), new Color32(20, 36, 92, 255), new Color32(255, 224, 138, 255), horizonCol, sunDir, .85f, .16f);
-
-            lockedIslandTopMat = MakeIslandMat("MapIsland_LockedTop", islandShader,
-                new Color32(68, 88, 148, 255), new Color32(26, 40, 92, 255), new Color32(142, 174, 240, 255), horizonCol, sunDir, .38f, .34f);
+                new Color32(64, 94, 174, 255), new Color32(22, 38, 96, 255), new Color32(255, 228, 146, 255), horizonCol, sunDir, .88f, .14f);
             lockedIslandRockMat = MakeIslandMat("MapIsland_LockedRock", islandShader,
-                new Color32(26, 42, 96, 255), new Color32(10, 20, 58, 255), new Color32(118, 148, 220, 255), horizonCol, sunDir, .30f, .38f);
+                new Color32(30, 48, 108, 255), new Color32(12, 22, 64, 255), new Color32(118, 148, 220, 255), horizonCol, sunDir, .30f, .34f);
 
-            // Plinth, star, and glowing path materials
-            plinthGoldMat = MakeSurfaceMat("MapPlinth_Gold", surfaceShader,
-                new Color32(255, 186, 44, 255), .42f, ScaleHdr(new Color32(255, 168, 32, 255), .28f),
-                new Color32(255, 242, 186, 255), 2.8f, .58f, .88f, .88f);
-            plinthCurrentMat = MakeSurfaceMat("MapPlinth_Current", surfaceShader,
-                new Color32(255, 244, 212, 255), .58f, ScaleHdr(new Color32(255, 222, 118, 255), .92f),
-                new Color32(255, 252, 232, 255), 2.4f, .85f, .35f, .92f);
-            plinthLockedMat = MakeSurfaceMat("MapPlinth_Locked", surfaceShader,
-                new Color32(24, 34, 72, 255), .32f, Color.black,
-                new Color32(108, 142, 224, 255), 3.0f, .35f, .15f, .62f);
+            // Plateau top ring (M_LevelTop / M_IslandTop)
+            goldLevelTopMat = MakeSurfaceMat("MapTop_Gold", surfaceShader,
+                new Color32(255, 198, 66, 255), .52f, ScaleHdr(new Color32(255, 176, 38, 255), .18f),
+                new Color32(255, 242, 186, 255), 2.8f, .55f, .72f, .84f);
+            currentLevelTopMat = MakeSurfaceMat("MapTop_Current", surfaceShader,
+                new Color32(146, 174, 244, 255), .58f, ScaleHdr(new Color32(255, 222, 130, 255), .24f),
+                new Color32(255, 248, 212, 255), 2.4f, .75f, .18f, .78f);
+            lockedLevelTopMat = MakeSurfaceMat("MapTop_Locked", surfaceShader,
+                new Color32(58, 76, 138, 255), .42f, Color.black,
+                new Color32(126, 156, 228, 255), 3.0f, .32f, .08f, .52f);
 
-            Color starGold = new Color32(255, 204, 56, 255);
+            // Center ivory number plate (M_LevelPlate)
+            plateGoldMat = MakeSurfaceMat("MapPlate_Gold", surfaceShader,
+                new Color32(255, 244, 212, 255), .64f, ScaleHdr(new Color32(255, 220, 126, 255), .14f),
+                new Color32(255, 252, 232, 255), 3.0f, .35f, .10f, .78f);
+            plateCurrentMat = MakeSurfaceMat("MapPlate_Current", surfaceShader,
+                new Color32(255, 250, 236, 255), .72f, ScaleHdr(new Color32(255, 232, 152, 255), .45f),
+                new Color32(255, 255, 244, 255), 2.4f, .60f, .06f, .84f);
+            plateLockedMat = MakeSurfaceMat("MapPlate_Locked", surfaceShader,
+                new Color32(114, 132, 182, 255), .48f, Color.black,
+                new Color32(158, 182, 236, 255), 3.2f, .24f, .04f, .55f);
+
+            // Gold rim & socket rings (M_Trim) and sunken socket cups (M_StoneDark)
+            trimGoldMat = MakeSurfaceMat("MapTrim_Gold", surfaceShader,
+                new Color32(255, 194, 58, 255), .48f, ScaleHdr(new Color32(255, 180, 42, 255), .16f),
+                new Color32(255, 244, 194, 255), 2.6f, .58f, .86f, .88f);
+            trimLockedMat = MakeSurfaceMat("MapTrim_Locked", surfaceShader,
+                new Color32(94, 114, 174, 255), .38f, Color.black,
+                new Color32(150, 176, 234, 255), 3.0f, .30f, .45f, .68f);
+            socketCupMat = MakeSurfaceMat("MapSocket_Cup", surfaceShader,
+                new Color32(18, 26, 58, 255), .30f, Color.black,
+                new Color32(82, 108, 172, 255), 3.2f, .20f, .10f, .55f);
+
+            // Faceted 3D Reward Star (SM_Star -> M_Star)
+            Color starGold = new Color32(255, 206, 56, 255);
             starLitMat = MakeSurfaceMat("MapStar_Lit", surfaceShader,
-                starGold, .65f, ScaleHdr(starGold, 1.55f),
-                new Color32(255, 248, 204, 255), 2.2f, .60f, .90f, .92f);
-            starDimMat = MakeSurfaceMat("MapStar_Dim", surfaceShader,
-                new Color32(34, 48, 92, 255), .35f, Color.black,
-                new Color32(92, 118, 178, 255), 3.0f, .25f, .25f, .55f);
+                starGold, .60f, ScaleHdr(starGold, .65f),
+                new Color32(255, 248, 206, 255), 2.2f, .62f, .88f, .92f);
 
-            Color pathGold = new Color32(255, 214, 92, 255);
+            // Glowing path strip (SM_LevelPath -> M_PathGlow)
+            Color pathGold = new Color32(255, 218, 98, 255);
             pathGoldMat = MakeSurfaceMat("MapPath_Gold", surfaceShader,
-                pathGold, .82f, ScaleHdr(pathGold, 1.45f),
-                new Color32(255, 248, 204, 255), 2.4f, .55f, .65f, .86f);
-            Color pathBlue = new Color32(94, 134, 222, 255);
+                pathGold, .82f, ScaleHdr(pathGold, .95f),
+                new Color32(255, 248, 210, 255), 2.4f, .55f, .35f, .84f);
+            Color pathBlue = new Color32(104, 146, 232, 255);
             pathLockedMat = MakeSurfaceMat("MapPath_Locked", surfaceShader,
-                pathBlue, .55f, ScaleHdr(pathBlue, .35f),
-                new Color32(162, 192, 255, 255), 2.8f, .35f, .10f, .68f);
+                pathBlue, .55f, ScaleHdr(pathBlue, .28f),
+                new Color32(168, 198, 255, 255), 2.8f, .35f, .10f, .68f);
 
-            haloGoldMat = MakePoolMat("MapHalo_Gold", poolShader, new Color32(255, 212, 92, 255), .58f, 2.25f);
-            selectionPoolMat = MakePoolMat("MapHalo_Select", poolShader, new Color32(255, 244, 186, 255), .74f, 1.95f);
+            haloGoldMat = MakePoolMat("MapHalo_Gold", poolShader, new Color32(255, 212, 92, 255), .55f, 2.25f);
+            selectionPoolMat = MakePoolMat("MapHalo_Select", poolShader, new Color32(255, 244, 186, 255), .72f, 1.95f);
 
-            // Meshes (reuse Blender SM_Island_01..03, SM_Tile_Soft, SM_Knight + procedural diamond star & path pearl)
-            GameObject[] islandPrefabs = bgTheme != null ? bgTheme.islandModels : null;
-            Mesh softTileMesh = ExtractMesh(dreamTheme ? dreamTheme.softTileModel : null);
-            Mesh starMesh = BuildStarGemMesh();
-            Mesh beadMesh = BuildDiamondBeadMesh();
+            GameObject islandPrefab = dreamTheme ? dreamTheme.levelIslandModel : null;
+            GameObject bossPrefab = dreamTheme ? dreamTheme.levelIslandBossModel : null;
+            GameObject pathPrefab = dreamTheme ? dreamTheme.levelPathModel : null;
+            GameObject starPrefab = dreamTheme ? dreamTheme.levelStarModel : null;
             Mesh quadMesh = BuildQuadMesh();
-            owned.Add(starMesh);
-            owned.Add(beadMesh);
             owned.Add(quadMesh);
 
-            // Build the 20 Chapter 1 floating island nodes along a winding ascending dream path
+            // 1. Build the 20 Chapter 1 floating island nodes (Levels 1-19: SM_LevelIsland, Level 20: SM_LevelIsland_Boss)
             for (int i = 0; i < NodeCount; i++)
             {
+                bool isBoss = i == NodeCount - 1;
                 Vector3 pos = ComputeNodePosition(i);
                 var nodeGo = new GameObject($"MapLevel_{i + 1:D2}");
                 var nodeRoot = nodeGo.transform;
@@ -182,22 +199,21 @@ namespace Horse.Gameplay
                 {
                     root = nodeRoot,
                     basePos = pos,
-                    bobPhase = i * 0.85f
+                    plateauRadius = isBoss ? BossPlateauRadius : NormalPlateauRadius,
+                    bobPhase = i * 0.85f,
+                    isBoss = isBoss
                 };
 
-                // Sculpted 3D floating garden island from Blender SM_Island_01..03
-                GameObject prefab = (islandPrefabs != null && islandPrefabs.Length > 0)
-                    ? islandPrefabs[i % islandPrefabs.Length]
-                    : null;
+                GameObject prefab = isBoss && bossPrefab ? bossPrefab : islandPrefab;
                 if (prefab)
                 {
                     var inst = Object.Instantiate(prefab, nodeRoot);
-                    inst.name = "IslandBody";
+                    inst.name = isBoss ? "SM_LevelIsland_Boss" : "SM_LevelIsland";
                     var it = inst.transform;
-                    it.localPosition = new Vector3(0f, -.42f, 0f);
-                    float yaw = (i % 2 == 0 ? 18f : -22f) + Mathf.Sin(i * 1.7f) * 14f;
-                    it.localRotation = Quaternion.Euler(10f, yaw, 0f);
-                    it.localScale = Vector3.one * (i == NodeCount - 1 ? .29f : .24f);
+                    // Pivot is at rock bottom tip -> shift down by plateau height so all plateaus sit level at y = 0!
+                    it.localPosition = new Vector3(0f, isBoss ? -BossPlateauHeight : -NormalPlateauHeight, 0f);
+                    it.localRotation = Quaternion.identity;
+                    it.localScale = Vector3.one;
                     node.islandVisual = it;
 
                     foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true))
@@ -207,120 +223,142 @@ namespace Horse.Gameplay
                         for (int m = 0; m < mats.Length; m++)
                         {
                             string mn = mats[m] ? mats[m].name : "";
-                            bool isTop = mn.IndexOf("Top", StringComparison.OrdinalIgnoreCase) >= 0;
-                            node.islandRenderers.Add((r, m, isTop));
+                            IslandMatRole role = ClassifyIslandRole(mn);
+                            node.renderers.Add((r, m, role));
                         }
+                    }
+
+                    // Discover Blender empties: *_Socket_Number and *_Socket_Star_1..3
+                    node.numberSocket = FindChildBySuffix(it, "_Socket_Number");
+                    for (int s = 0; s < 3; s++)
+                        node.starSockets[s] = FindChildBySuffix(it, $"_Socket_Star_{s + 1}");
+                }
+
+                // Fallback synthetic sockets if model ever omitted them
+                if (!node.numberSocket)
+                {
+                    var fallbackNum = new GameObject("Fallback_Socket_Number").transform;
+                    fallbackNum.SetParent(nodeRoot, false);
+                    fallbackNum.localPosition = new Vector3(0f, .03f, 0f);
+                    node.numberSocket = fallbackNum;
+                }
+
+                // Attach 3D SM_Star instances directly into *_Socket_Star_1..3!
+                for (int s = 0; s < 3; s++)
+                {
+                    Transform sock = node.starSockets[s];
+                    if (!sock)
+                    {
+                        var fb = new GameObject($"Fallback_Socket_Star_{s + 1}").transform;
+                        fb.SetParent(nodeRoot, false);
+                        fb.localPosition = new Vector3((s - 1) * .36f, .02f, -.58f);
+                        sock = fb;
+                        node.starSockets[s] = sock;
+                    }
+
+                    if (starPrefab)
+                    {
+                        var starInst = Object.Instantiate(starPrefab, sock);
+                        starInst.name = $"SM_Star_{s + 1}";
+                        var st = starInst.transform;
+                        st.localPosition = new Vector3(0f, .01f, 0f);
+                        // Tilt back around +X so the faceted 5-point front face points squarely up at the 42-deg map camera!
+                        st.localRotation = Quaternion.Euler(50f, 0f, 0f);
+                        st.localScale = Vector3.one * (isBoss ? 1.38f : 1.16f);
+                        foreach (var sr in starInst.GetComponentsInChildren<MeshRenderer>(true))
+                        {
+                            ConfigureRenderer(sr);
+                            var smats = new Material[sr.sharedMaterials.Length];
+                            for (int m = 0; m < smats.Length; m++) smats[m] = starLitMat;
+                            sr.sharedMaterials = smats;
+                        }
+                        starInst.SetActive(false);
+                        node.starModels[s] = st;
                     }
                 }
 
-                // Chess plinth (SM_Tile_Soft) resting atop the island terrace
-                var plinthGo = new GameObject("Plinth");
-                var pt = plinthGo.transform;
-                pt.SetParent(nodeRoot, false);
-                pt.localPosition = new Vector3(0f, .10f, 0f);
-                pt.localScale = new Vector3(i == NodeCount - 1 ? 1.02f : .84f, .62f, i == NodeCount - 1 ? 1.02f : .84f);
-                plinthGo.AddComponent<MeshFilter>().sharedMesh = softTileMesh ? softTileMesh : beadMesh;
-                node.plinthRenderer = plinthGo.AddComponent<MeshRenderer>();
-                ConfigureRenderer(node.plinthRenderer);
-                node.plinthRenderer.sharedMaterial = plinthLockedMat;
-                node.plinth = pt;
-
-                // Soft glowing aura halo pool beneath/around plinth (active on completed & pulsing on current)
+                // Soft glowing aura halo pool atop the current frontier island
                 var haloGo = new GameObject("Halo");
                 var ht = haloGo.transform;
                 ht.SetParent(nodeRoot, false);
-                ht.localPosition = new Vector3(0f, .31f, 0f);
+                ht.localPosition = new Vector3(0f, .04f, 0f);
                 ht.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                ht.localScale = new Vector3(1.95f, 1.95f, 1f);
+                float hDiam = isBoss ? 3.2f : 2.2f;
+                ht.localScale = new Vector3(hDiam, hDiam, 1f);
                 haloGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
-                node.haloRenderer = haloGo.AddComponent<MeshRenderer>();
-                ConfigureRenderer(node.haloRenderer);
-                node.haloRenderer.sharedMaterial = haloGoldMat;
+                var hRend = haloGo.AddComponent<MeshRenderer>();
+                ConfigureRenderer(hRend);
+                hRend.sharedMaterial = haloGoldMat;
+                haloGo.SetActive(false);
                 node.haloPool = ht;
-
-                // 3 miniature 3D star gems hovering in an arc over the island (visible when completed)
-                for (int s = 0; s < 3; s++)
-                {
-                    var sGo = new GameObject($"Star_{s}");
-                    var st = sGo.transform;
-                    st.SetParent(nodeRoot, false);
-                    float sx = (s - 1) * .42f;
-                    float sy = .96f + (s == 1 ? .16f : 0f);
-                    st.localPosition = new Vector3(sx, sy, .10f);
-                    st.localScale = Vector3.one * (s == 1 ? .30f : .24f);
-                    sGo.AddComponent<MeshFilter>().sharedMesh = starMesh;
-                    var sr = sGo.AddComponent<MeshRenderer>();
-                    ConfigureRenderer(sr);
-                    sr.sharedMaterial = starDimMat;
-                    sGo.SetActive(false);
-                    node.starGems[s] = st;
-                    node.starRenderers[s] = sr;
-                }
 
                 nodes[i] = node;
             }
 
-            // Glowing stepping-stone spline path connecting island i -> i+1
+            // 2. Connect every adjacent island pair with Blender SM_LevelPath (19 clean segments instead of 114 beads!)
             for (int i = 0; i < NodeCount - 1; i++)
             {
-                Vector3 p0 = nodes[Mathf.Max(0, i - 1)].basePos;
-                Vector3 p1 = nodes[i].basePos;
-                Vector3 p2 = nodes[i + 1].basePos;
-                Vector3 p3 = nodes[Mathf.Min(NodeCount - 1, i + 2)].basePos;
+                Vector3 pa = nodes[i].basePos;
+                Vector3 pb = nodes[i + 1].basePos;
+                Vector3 delta = pb - pa;
+                float dist = delta.magnitude;
+                Vector3 dir = dist > .001f ? delta / dist : Vector3.forward;
 
-                for (int k = 1; k <= PathBeadsPerSegment; k++)
+                float rA = nodes[i].plateauRadius * .94f;
+                float rB = nodes[i + 1].plateauRadius * .94f;
+                float segLen = Mathf.Max(.25f, dist - rA - rB);
+                Vector3 start = pa + dir * rA + new Vector3(0f, -.045f, 0f);
+
+                if (pathPrefab)
                 {
-                    float t = k / (float)(PathBeadsPerSegment + 1);
-                    Vector3 bp = CatmullRom(p0, p1, p2, p3, t);
-                    bp.y += .22f + Mathf.Sin(Mathf.PI * t) * .16f;
+                    var segInst = Object.Instantiate(pathPrefab, mapRoot);
+                    segInst.name = $"SM_LevelPath_{i + 1:D2}";
+                    var pt = segInst.transform;
+                    pt.localPosition = start;
+                    pt.localRotation = Quaternion.LookRotation(dir, Vector3.up);
+                    pt.localScale = new Vector3(1.15f, 1.0f, segLen);
 
-                    var beadGo = new GameObject($"PathBead_{i}_{k}");
-                    var bt = beadGo.transform;
-                    bt.SetParent(mapRoot, false);
-                    bt.localPosition = bp;
-                    float midScale = Mathf.Lerp(.16f, .24f, Mathf.Sin(Mathf.PI * t));
-                    bt.localScale = new Vector3(midScale, midScale * .45f, midScale * 1.45f);
-
-                    Vector3 nextP = CatmullRom(p0, p1, p2, p3, Mathf.Min(1f, t + .04f));
-                    Vector3 dir = nextP - bp;
-                    dir.y = 0f;
-                    if (dir.sqrMagnitude > .0001f)
-                        bt.localRotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
-
-                    beadGo.AddComponent<MeshFilter>().sharedMesh = beadMesh;
-                    var br = beadGo.AddComponent<MeshRenderer>();
-                    ConfigureRenderer(br);
-                    br.sharedMaterial = pathLockedMat;
-
-                    pathBeads.Add(new PathBead
+                    var seg = new PathSegment
                     {
-                        transform = bt,
-                        renderer = br,
+                        transform = pt,
                         fromIndex = i,
-                        tInSegment = t,
-                        basePos = bp
-                    });
+                        basePos = start,
+                        baseScale = pt.localScale
+                    };
+
+                    foreach (var r in segInst.GetComponentsInChildren<MeshRenderer>(true))
+                    {
+                        ConfigureRenderer(r);
+                        var mats = r.sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            string mn = mats[m] ? mats[m].name : "";
+                            bool isGlow = mn.IndexOf("Glow", StringComparison.OrdinalIgnoreCase) >= 0;
+                            seg.renderers.Add((r, m, isGlow));
+                        }
+                    }
+                    pathSegments.Add(seg);
                 }
             }
 
-            // Selection glow ring that highlights whichever island the player tapped
+            // 3. Selection glow ring highlighting whichever island the player tapped
             var selGo = new GameObject("SelectionRing");
             selectionRing = selGo.transform;
             selectionRing.SetParent(mapRoot, false);
             selectionRing.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            selectionRing.localScale = new Vector3(2.55f, 2.55f, 1f);
+            selectionRing.localScale = new Vector3(2.45f, 2.45f, 1f);
             selGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
             selectionRingRenderer = selGo.AddComponent<MeshRenderer>();
             ConfigureRenderer(selectionRingRenderer);
             selectionRingRenderer.sharedMaterial = selectionPoolMat;
 
-            // 3D Hero Knight marker standing atop the current frontier island
+            // 4. 3D Hero Knight standing on the current frontier island's _Socket_Number
             if (dreamTheme && dreamTheme.horseModel)
             {
                 var kInst = Object.Instantiate(dreamTheme.horseModel, mapRoot);
                 kInst.name = "MapKnightMarker";
                 knightMarker = kInst.transform;
-                knightMarker.localScale = Vector3.one * .92f;
+                knightMarker.localScale = Vector3.one * .90f;
                 knightMarker.localRotation = Quaternion.Euler(0f, -125f, 0f);
                 var bodyMat = MakeSurfaceMat("MapKnight_Body", surfaceShader,
                     dreamTheme.knightBodyColor.a > 0 ? dreamTheme.knightBodyColor : new Color32(248, 241, 226, 255),
@@ -344,6 +382,27 @@ namespace Horse.Gameplay
             }
 
             SetVisible(false);
+        }
+
+        static IslandMatRole ClassifyIslandRole(string matName)
+        {
+            if (string.IsNullOrEmpty(matName)) return IslandMatRole.Rock;
+            if (matName.IndexOf("Plate", StringComparison.OrdinalIgnoreCase) >= 0) return IslandMatRole.LevelPlate;
+            if (matName.IndexOf("Trim", StringComparison.OrdinalIgnoreCase) >= 0) return IslandMatRole.Trim;
+            if (matName.IndexOf("StoneDark", StringComparison.OrdinalIgnoreCase) >= 0) return IslandMatRole.SocketCup;
+            if (matName.IndexOf("Top", StringComparison.OrdinalIgnoreCase) >= 0) return IslandMatRole.LevelTop;
+            return IslandMatRole.Rock;
+        }
+
+        static Transform FindChildBySuffix(Transform parent, string suffix)
+        {
+            if (!parent) return null;
+            foreach (Transform t in parent.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    return t;
+            }
+            return null;
         }
 
         public void SetVisible(bool show)
@@ -379,44 +438,59 @@ namespace Horse.Gameplay
                 node.unlocked = unlocked;
                 node.stars = stars;
 
-                Material topMat = isCurrent ? currentIslandTopMat : completed ? goldIslandTopMat : lockedIslandTopMat;
                 Material rockMat = isCurrent ? currentIslandRockMat : completed ? goldIslandRockMat : lockedIslandRockMat;
-                for (int r = 0; r < node.islandRenderers.Count; r++)
+                Material topMat = isCurrent ? currentLevelTopMat : completed ? goldLevelTopMat : lockedLevelTopMat;
+                Material plateMat = isCurrent ? plateCurrentMat : completed ? plateGoldMat : plateLockedMat;
+                Material trimMat = (completed || isCurrent || unlocked) ? trimGoldMat : trimLockedMat;
+
+                for (int r = 0; r < node.renderers.Count; r++)
                 {
-                    var (mr, idx, isTop) = node.islandRenderers[r];
+                    var (mr, idx, role) = node.renderers[r];
                     if (!mr) continue;
                     var mats = mr.sharedMaterials;
                     if (idx >= 0 && idx < mats.Length)
                     {
-                        mats[idx] = isTop ? topMat : rockMat;
+                        mats[idx] = role switch
+                        {
+                            IslandMatRole.LevelTop => topMat,
+                            IslandMatRole.LevelPlate => plateMat,
+                            IslandMatRole.Trim => trimMat,
+                            IslandMatRole.SocketCup => socketCupMat,
+                            _ => rockMat
+                        };
                         mr.sharedMaterials = mats;
                     }
-                }
-
-                if (node.plinthRenderer)
-                {
-                    node.plinthRenderer.sharedMaterial = isCurrent ? plinthCurrentMat : completed ? plinthGoldMat : plinthLockedMat;
-                    node.plinthRenderer.SetPropertyBlock(null);
+                    mr.SetPropertyBlock(null);
                 }
 
                 if (node.haloPool)
-                    node.haloPool.gameObject.SetActive(completed || isCurrent);
+                    node.haloPool.gameObject.SetActive(isCurrent);
 
+                // Show real 3D SM_Star inside *_Socket_Star_1..3 for each earned star (empty dark socket cup stays visible when unearned!)
                 for (int s = 0; s < 3; s++)
                 {
-                    if (node.starGems[s]) node.starGems[s].gameObject.SetActive(completed);
-                    if (node.starRenderers[s]) node.starRenderers[s].sharedMaterial = s < stars ? starLitMat : starDimMat;
+                    if (node.starModels[s])
+                        node.starModels[s].gameObject.SetActive(completed && s < stars);
                 }
             }
 
-            for (int i = 0; i < pathBeads.Count; i++)
+            // Color glowing SM_LevelPath segments (golden for completed links, cool blue-violet for locked ahead)
+            for (int i = 0; i < pathSegments.Count; i++)
             {
-                PathBead bead = pathBeads[i];
-                bool lit = bead.fromIndex < currentFrontierIndex || nodes[bead.fromIndex].completed;
-                if (bead.renderer)
+                PathSegment seg = pathSegments[i];
+                bool lit = seg.fromIndex < currentFrontierIndex || nodes[seg.fromIndex].completed;
+                for (int r = 0; r < seg.renderers.Count; r++)
                 {
-                    bead.renderer.sharedMaterial = lit ? pathGoldMat : pathLockedMat;
-                    bead.renderer.SetPropertyBlock(null);
+                    var (mr, idx, isGlow) = seg.renderers[r];
+                    if (!mr) continue;
+                    var mats = mr.sharedMaterials;
+                    if (idx >= 0 && idx < mats.Length)
+                    {
+                        mats[idx] = isGlow
+                            ? (lit ? pathGoldMat : pathLockedMat)
+                            : (lit ? trimGoldMat : trimLockedMat);
+                        mr.sharedMaterials = mats;
+                    }
                 }
             }
 
@@ -451,6 +525,13 @@ namespace Horse.Gameplay
         public void SetScrollTarget(float z)
         {
             targetScrollZ = Mathf.Clamp(z, -1.6f, MaxScrollZ - 1.4f);
+        }
+
+        public void SetScrollInstant(float z)
+        {
+            float clamped = Mathf.Clamp(z, -1.6f, MaxScrollZ - 1.4f);
+            scrollZ = targetScrollZ = clamped;
+            scrollVelocity = 0f;
         }
 
         public void BeginDrag()
@@ -488,7 +569,7 @@ namespace Horse.Gameplay
             {
                 IslandNode node = nodes[i];
                 bool isCurrent = i == currentFrontierIndex;
-                float bobAmp = isCurrent ? .12f : .075f;
+                float bobAmp = isCurrent ? .11f : .065f;
                 float bob = Mathf.Sin(clock * (isCurrent ? 2.4f : 1.55f) + node.bobPhase) * bobAmp;
                 float shakeX = 0f;
                 if (node.nudgeTimer > 0f)
@@ -501,43 +582,40 @@ namespace Horse.Gameplay
                 if (isCurrent)
                 {
                     float pulse = .5f + .5f * Mathf.Sin(clock * 4.4f);
-                    float plinthScale = (.84f + (i == NodeCount - 1 ? .18f : 0f)) * (1f + .065f * pulse);
-                    node.plinth.localScale = new Vector3(plinthScale, .62f * (1f + .05f * pulse), plinthScale);
+                    if (node.islandVisual)
+                        node.islandVisual.localScale = Vector3.one * (1f + .035f * pulse);
                     if (node.haloPool)
                     {
-                        float hScale = Mathf.Lerp(1.85f, 2.55f, pulse);
+                        float hBase = node.isBoss ? 3.1f : 2.15f;
+                        float hScale = hBase * Mathf.Lerp(.94f, 1.18f, pulse);
                         node.haloPool.localScale = new Vector3(hScale, hScale, 1f);
                     }
-                    if (node.plinthRenderer)
-                    {
-                        Color glow = ScaleHdr(new Color32(255, 224, 118, 255), Mathf.Lerp(.65f, 1.45f, pulse));
-                        pulseBlock.SetColor(EmissionProp, glow);
-                        node.plinthRenderer.SetPropertyBlock(pulseBlock);
-                    }
                 }
-                else if (node.completed)
+                else
                 {
-                    float spin = clock * 58f + i * 24f;
-                    for (int s = 0; s < 3; s++)
+                    if (node.islandVisual) node.islandVisual.localScale = Vector3.one;
+                    if (node.completed)
                     {
-                        if (node.starGems[s])
+                        for (int s = 0; s < 3; s++)
                         {
-                            float starBob = Mathf.Sin(clock * 2.6f + s * 1.1f + i) * .04f;
-                            float sx = (s - 1) * .42f;
-                            float sy = .98f + (s == 1 ? .16f : 0f) + starBob;
-                            node.starGems[s].localPosition = new Vector3(sx, sy, .10f);
-                            node.starGems[s].localRotation = Quaternion.Euler(28f, spin + s * 35f, 0f);
+                            if (node.starModels[s] && node.starModels[s].gameObject.activeSelf)
+                            {
+                                float sway = Mathf.Sin(clock * 2.4f + s * 1.1f + i) * 10f;
+                                node.starModels[s].localRotation = Quaternion.Euler(50f, sway, 0f);
+                            }
                         }
                     }
                 }
             }
 
-            // Position Hero Knight marker gently breathing on top of the current frontier island
+            // Position Hero Knight proudly on the current frontier island's _Socket_Number
             if (knightMarker)
             {
                 IslandNode cur = nodes[currentFrontierIndex];
-                float kBob = Mathf.Sin(clock * 3.1f) * .045f;
-                knightMarker.localPosition = cur.root.localPosition + new Vector3(0f, .29f + kBob, 0f);
+                Vector3 sockWorld = cur.numberSocket ? cur.numberSocket.position : cur.root.position;
+                Vector3 sockLocal = mapRoot.InverseTransformPoint(sockWorld);
+                float kBob = Mathf.Sin(clock * 3.1f) * .04f;
+                knightMarker.localPosition = sockLocal + new Vector3(0f, .02f + kBob, .08f);
                 knightMarker.localRotation = Quaternion.Euler(0f, -125f + Mathf.Sin(clock * 1.1f) * 14f, 0f);
             }
 
@@ -546,36 +624,18 @@ namespace Horse.Gameplay
             {
                 IslandNode sel = nodes[selectedIndex];
                 float sp = .5f + .5f * Mathf.Sin(clock * 5.2f);
-                float sr = Mathf.Lerp(2.25f, 2.68f, sp);
-                selectionRing.localPosition = sel.root.localPosition + new Vector3(0f, .32f, 0f);
+                float baseR = sel.isBoss ? 3.35f : 2.35f;
+                float sr = baseR * Mathf.Lerp(.94f, 1.12f, sp);
+                selectionRing.localPosition = sel.root.localPosition + new Vector3(0f, .05f, 0f);
                 selectionRing.localScale = new Vector3(sr, sr, 1f);
-            }
-
-            // Animate traveling golden pulse wave flowing along completed path beads toward the current island
-            float wavePos = Mathf.Repeat(clock * 2.4f, Mathf.Max(1f, currentFrontierIndex + 1.5f));
-            for (int i = 0; i < pathBeads.Count; i++)
-            {
-                PathBead b = pathBeads[i];
-                bool isLit = b.fromIndex < currentFrontierIndex || nodes[b.fromIndex].completed;
-                float beadWave = Mathf.Sin(clock * 2.2f + i * .55f) * .04f;
-                b.transform.localPosition = b.basePos + new Vector3(0f, beadWave, 0f);
-                if (isLit && b.renderer)
-                {
-                    float segPos = b.fromIndex + b.tInSegment;
-                    float dist = Mathf.Abs(segPos - wavePos);
-                    float glowBoost = Mathf.Exp(-dist * dist * 4.5f);
-                    float sMul = 1f + glowBoost * .35f;
-                    float baseW = Mathf.Lerp(.16f, .24f, Mathf.Sin(Mathf.PI * b.tInSegment));
-                    b.transform.localScale = new Vector3(baseW * sMul, baseW * .45f * sMul, baseW * 1.45f * sMul);
-                }
             }
         }
 
         public void GetCameraPose(out Vector3 position, out Quaternion rotation, out float fov)
         {
-            float swayX = Mathf.Sin(scrollZ * .16f) * .30f;
-            Vector3 focus = new Vector3(swayX, .20f, scrollZ + 4.15f);
-            position = new Vector3(swayX * .38f, 11.8f, scrollZ - 7.6f);
+            float swayX = Mathf.Sin(scrollZ * .15f) * .28f;
+            Vector3 focus = new Vector3(swayX, .05f, scrollZ + 4.15f);
+            position = new Vector3(swayX * .38f, 11.6f, scrollZ - 7.4f);
             rotation = Quaternion.LookRotation((focus - position).normalized, Vector3.up);
             fov = 39f;
         }
@@ -584,11 +644,11 @@ namespace Horse.Gameplay
         {
             levelIndex = -1;
             if (!visible || !cam) return false;
-            float maxDistPx = 46f * (Screen.width / 390f);
+            float maxDistPx = 50f * (Screen.width / 390f);
             float bestDist = maxDistPx;
             for (int i = 0; i < NodeCount; i++)
             {
-                Vector3 wp = nodes[i].root.position + new Vector3(0f, .22f, 0f);
+                Vector3 wp = nodes[i].numberSocket ? nodes[i].numberSocket.position : nodes[i].root.position;
                 Vector3 sp = cam.WorldToScreenPoint(wp);
                 if (sp.z <= 0.5f) continue;
                 float d = Vector2.Distance(new Vector2(sp.x, sp.y), screenPos);
@@ -611,11 +671,13 @@ namespace Horse.Gameplay
             int count = Mathf.Min(NodeCount, Mathf.Min(outScreenPos.Length, outVisible.Length));
             for (int i = 0; i < count; i++)
             {
-                Vector3 wp = nodes[i].root.position + new Vector3(0f, -.25f, -.55f);
+                // Project directly onto Blender *_Socket_Number (ivory center plate)!
+                Vector3 wp = nodes[i].numberSocket ? nodes[i].numberSocket.position : nodes[i].root.position;
+                if (i == currentFrontierIndex) wp += new Vector3(0f, .05f, -.52f); // Keep frontier number crisp in front of Hero Knight!
                 Vector3 sp = cam.WorldToScreenPoint(wp);
-                bool onScreen = sp.z > 1.0f && sp.z < 36f
+                bool onScreen = sp.z > 1.0f && sp.z < 38f
                     && sp.x > -40f && sp.x < Screen.width + 40f
-                    && sp.y > Screen.height * .16f && sp.y < Screen.height * .84f;
+                    && sp.y > Screen.height * .16f && sp.y < Screen.height * .85f;
                 outVisible[i] = onScreen;
                 outScreenPos[i] = new Vector2(sp.x, sp.y);
             }
@@ -624,27 +686,10 @@ namespace Horse.Gameplay
         static Vector3 ComputeNodePosition(int index)
         {
             float z = index * StepZ;
-            float x = Mathf.Sin(index * .84f) * 1.48f;
-            float y = Mathf.Sin(index * .62f) * .26f;
+            // Boss Level 20 sits centered & proud at the crest of Chapter 1!
+            float x = index == NodeCount - 1 ? 0f : Mathf.Sin(index * .88f) * 1.48f;
+            float y = Mathf.Sin(index * .62f) * .22f;
             return new Vector3(x, y, z);
-        }
-
-        static Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
-        {
-            float t2 = t * t;
-            float t3 = t2 * t;
-            return 0.5f * (
-                (2f * p1) +
-                (-p0 + p2) * t +
-                (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
-                (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
-        }
-
-        static Mesh ExtractMesh(GameObject prefab)
-        {
-            if (!prefab) return null;
-            var mf = prefab.GetComponentInChildren<MeshFilter>(true);
-            return mf ? mf.sharedMesh : null;
         }
 
         Material MakeIslandMat(string name, Shader sh, Color baseCol, Color shadowCol, Color rimCol,
@@ -697,68 +742,6 @@ namespace Horse.Gameplay
             r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
         }
 
-        // Sculpted 5-point beveled star gem mesh (zero external dependency, gleams nicely with Bloom)
-        static Mesh BuildStarGemMesh()
-        {
-            var verts = new List<Vector3>(48);
-            var norms = new List<Vector3>(48);
-            var tris = new List<int>(90);
-            const int points = 5;
-            const float rOuter = .52f, rInner = .23f, halfDepth = .16f;
-            Vector3 front = new Vector3(0f, 0f, halfDepth);
-            Vector3 back = new Vector3(0f, 0f, -halfDepth);
-
-            var rim = new Vector3[points * 2];
-            for (int i = 0; i < points * 2; i++)
-            {
-                float ang = (i * Mathf.PI / points) + Mathf.PI * .5f;
-                float r = (i & 1) == 0 ? rOuter : rInner;
-                rim[i] = new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(ang) * r, 0f);
-            }
-            for (int i = 0; i < rim.Length; i++)
-            {
-                Vector3 a = rim[i];
-                Vector3 b = rim[(i + 1) % rim.Length];
-                AddTri(verts, norms, tris, front, b, a);
-                AddTri(verts, norms, tris, back, a, b);
-            }
-            var m = new Mesh { name = "MapStarGem" };
-            m.SetVertices(verts);
-            m.SetNormals(norms);
-            m.SetTriangles(tris, 0);
-            m.RecalculateBounds();
-            return m;
-        }
-
-        static Mesh BuildDiamondBeadMesh()
-        {
-            var verts = new List<Vector3>(24);
-            var norms = new List<Vector3>(24);
-            var tris = new List<int>(24);
-            Vector3 top = new Vector3(0f, .5f, 0f);
-            Vector3 bot = new Vector3(0f, -.5f, 0f);
-            Vector3[] ring =
-            {
-                new Vector3(0f, 0f, .5f),
-                new Vector3(.5f, 0f, 0f),
-                new Vector3(0f, 0f, -.5f),
-                new Vector3(-.5f, 0f, 0f)
-            };
-            for (int i = 0; i < 4; i++)
-            {
-                Vector3 a = ring[i];
-                Vector3 b = ring[(i + 1) % 4];
-                AddTri(verts, norms, tris, top, a, b);
-                AddTri(verts, norms, tris, bot, b, a);
-            }
-            var m = new Mesh { name = "MapPathBead" };
-            m.SetVertices(verts);
-            m.SetNormals(norms);
-            m.SetTriangles(tris, 0);
-            m.RecalculateBounds();
-            return m;
-        }
-
         static Mesh BuildQuadMesh()
         {
             var m = new Mesh { name = "MapQuad" };
@@ -771,15 +754,6 @@ namespace Horse.Gameplay
             m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
             m.RecalculateNormals();
             return m;
-        }
-
-        static void AddTri(List<Vector3> verts, List<Vector3> norms, List<int> tris, Vector3 a, Vector3 b, Vector3 c)
-        {
-            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-            int idx = verts.Count;
-            verts.Add(a); verts.Add(b); verts.Add(c);
-            norms.Add(n); norms.Add(n); norms.Add(n);
-            tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
         }
 
         public void Dispose()

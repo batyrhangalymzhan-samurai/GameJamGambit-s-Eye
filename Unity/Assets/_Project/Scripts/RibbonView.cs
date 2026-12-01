@@ -2647,67 +2647,10 @@ namespace Horse.Gameplay
                 }
             }
 
-            if (fastMode)
-            {
-                if (leftTorchLight && leftTorchLight.enabled) leftTorchLight.enabled = false;
-                if (rightTorchLight && rightTorchLight.enabled) rightTorchLight.enabled = false;
-                if (accentPointLight && accentPointLight.enabled) accentPointLight.enabled = false;
-                return;
-            }
-
-            float flickerA = 1f + .08f * Mathf.Sin(flameClock * 9.5f);
-            float flickerB = 1f + .08f * Mathf.Sin(flameClock * 11.2f + 1.4f);
-
-            if (bestLeft && leftTorchLight)
-            {
-                leftTorchLight.enabled = true;
-                leftTorchLight.transform.position = bestLeft.position + new Vector3(.38f, .18f, 0f);
-                leftTorchLight.intensity = 2.4f * flickerA;
-            }
-            else if (leftTorchLight) leftTorchLight.enabled = false;
-
-            if (bestRight && rightTorchLight)
-            {
-                rightTorchLight.enabled = true;
-                rightTorchLight.transform.position = bestRight.position + new Vector3(-.38f, .18f, 0f);
-                rightTorchLight.intensity = 2.6f * flickerB;
-            }
-            else if (rightTorchLight) rightTorchLight.enabled = false;
-
-            // 3rd realtime light: illuminates active open/biting Mimic jaws, else provides soft cool fill near Knight
-            if (accentPointLight)
-            {
-                MimicSlot litMimic = null;
-                if (useArtMimic)
-                {
-                    for (int i = 0; i < mimicSlots.Length; i++)
-                    {
-                        if (mimicSlots[i] != null && mimicSlots[i].active && mimicSlots[i].OpenAmount > .1f)
-                        {
-                            litMimic = mimicSlots[i];
-                            break;
-                        }
-                    }
-                }
-
-                if (litMimic != null)
-                {
-                    accentPointLight.enabled = true;
-                    accentPointLight.color = mimicMouthGlowColor;
-                    accentPointLight.transform.position = litMimic.root.position + new Vector3(0f, .78f, -.12f);
-                    float dreamBoost = floatingBoard ? (.72f + .75f * litMimic.DrainFlash) : 3.4f;
-                    accentPointLight.intensity = dreamBoost * litMimic.OpenAmount * flickerA;
-                    accentPointLight.range = floatingBoard ? (2.8f + litMimic.DrainFlash * 1.4f) : 4.5f;
-                }
-                else
-                {
-                    accentPointLight.enabled = true;
-                    accentPointLight.color = floatingBoard ? new Color(1.0f, .86f, .58f, 1f) : new Color(.65f, .96f, 1.0f, 1f);
-                    accentPointLight.transform.position = heroWorld + new Vector3(0f, 1.65f, -.55f);
-                    accentPointLight.intensity = floatingBoard ? 1.45f : 1.55f;
-                    accentPointLight.range = 5.0f;
-                }
-            }
+            // 0.7.1 mobile performance: enforce max 1 realtime light (directional keyLight only; light pools & emission carry local glow!)
+            if (leftTorchLight && leftTorchLight.enabled) leftTorchLight.enabled = false;
+            if (rightTorchLight && rightTorchLight.enabled) rightTorchLight.enabled = false;
+            if (accentPointLight && accentPointLight.enabled) accentPointLight.enabled = false;
         }
 
         public bool TryGetOpenMimicWorldPosition(out Vector3 worldPos)

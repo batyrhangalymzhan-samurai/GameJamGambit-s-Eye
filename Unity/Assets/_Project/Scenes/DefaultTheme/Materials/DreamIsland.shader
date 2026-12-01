@@ -19,7 +19,7 @@ Shader "Horse/Dream Island"
         Tags
         {
             "RenderType" = "Opaque"
-            "Queue" = "Background+40"
+            "Queue" = "Geometry+2"
             "RenderPipeline" = "UniversalPipeline"
         }
 

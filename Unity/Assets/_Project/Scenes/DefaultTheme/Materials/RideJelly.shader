@@ -7,8 +7,8 @@ Shader "Horse/Ride Jelly"
         [HDR] _RimColor ("Bright Edge Rim Color", Color) = (1.0, 0.90, 0.68, 1)
         _SpecColor ("Wet Specular Color", Color) = (1.0, 0.98, 0.92, 1)
         [HDR] _ImpactColor ("Impact Glow", Color) = (0, 0, 0, 0)
-        _CenterAlpha ("Core Opacity", Range(0.2, 1.0)) = 0.84
-        _EdgeAlpha ("Edge Opacity", Range(0.1, 1.0)) = 0.42
+        _CenterAlpha ("Core Density (Fake Translucency)", Range(0.2, 1.0)) = 0.84
+        _EdgeAlpha ("Edge Density (Fake Translucency)", Range(0.1, 1.0)) = 0.42
         _SSSStrength ("Transmission & SSS", Range(0, 3.0)) = 1.15
         _SSSWrap ("Wrap Softness", Range(0.05, 1.2)) = 0.48
         _SSSPower ("Backlight Power", Range(0.8, 8.0)) = 2.4
@@ -27,8 +27,8 @@ Shader "Horse/Ride Jelly"
     {
         Tags
         {
-            "RenderType" = "Transparent"
-            "Queue" = "Transparent-20"
+            "RenderType" = "Opaque"
+            "Queue" = "Geometry"
             "RenderPipeline" = "UniversalPipeline"
         }
 
@@ -36,7 +36,6 @@ Shader "Horse/Ride Jelly"
         {
             Name "UniversalForward"
             Tags { "LightMode" = "UniversalForward" }
-            Blend SrcAlpha OneMinusSrcAlpha
             ZWrite On
             Cull Back
 
@@ -46,7 +45,6 @@ Shader "Horse/Ride Jelly"
             #pragma fragment Frag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -56,8 +54,15 @@ Shader "Horse/Ride Jelly"
             float4 _HorseEnvZenith;       // rgb + w (1 = active)
             float4 _HorseEnvHorizon;
             float4 _HorseEnvNadir;
-            float4 _HorseHorizonFade;     // x = colorFogStartRow, y = dissolveEndRow, z = alphaFadeStartRow, w = enabled
+            float4 _HorseHorizonFade;     // x = colorFogStartRow, y = dissolveEndRow, z = horizonBlendRow, w = enabled
             float4 _HorseHorizonFogColor; // rgb = sunlit horizon blend color
+            float4 _HorseSkyGradZenith;
+            float4 _HorseSkyGradMid;
+            float4 _HorseSkyGradHorizon;
+            float4 _HorseSkyGradAbyss;
+            float4 _HorseSkyGradSunCore;
+            float4 _HorseSkyGradSunPos;   // xy = sun UV, z = radius, w = aspect
+            float4 _HorseSkyGradParams;   // x = horizonHeight, y = bandWidth, z = mimicBlend, w = active
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
@@ -95,6 +100,7 @@ Shader "Horse/Ride Jelly"
                 half3  normalWS   : TEXCOORD1;
                 half3  tileMeta   : TEXCOORD2; // x = radial, y = edgeThinness, z = topHeight
                 half   fogFactor  : TEXCOORD3;
+                float4 screenPos  : TEXCOORD4;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -114,19 +120,18 @@ Shader "Horse/Ride Jelly"
                 float bevelEdge = smoothstep(0.54, 0.98, boxEdge);
                 float edgeThin = saturate(bevelEdge * 0.84 + (1.0 - saturate(norm.y)) * 0.44);
 
-                // Expressive gelatinous / viscous vertex wobble across the 8x8 top grid:
+                // Expressive gelatinous / viscous vertex wobble across the 8x8 top grid
                 float dip = _WobbleData.x;
                 float squash = _WobbleData.y;
                 float jx = _WobbleData.z;
                 float jz = _WobbleData.w;
 
-                // Soft central cushion dimple + subtle elastic radial ripple ring
                 float centerWeight = smoothstep(0.96, 0.0, radial);
                 float rippleRing = sin(radial * 7.2 - abs(squash) * 4.5) * 0.016 * abs(dip) * (1.0 - radial * 0.35);
                 float verticalBend = (dip * (0.28 + 0.72 * centerWeight) + rippleRing) * (h * h);
                 pos.y += verticalBend;
 
-                // Volume-preserving lateral bulge when squashed (stronger at mid-height like real jelly!)
+                // Volume-preserving lateral bulge when squashed
                 float bulge = 1.0 + squash * 0.22 * sin(h * 3.14159265);
                 pos.xz *= bulge;
 
@@ -135,7 +140,7 @@ Shader "Horse/Ride Jelly"
                 pos.x += jx * shearW;
                 pos.z += jz * shearW;
 
-                // Bend top normals along the sag/dimple gradient so wet glossy highlights visibly ripple!
+                // Bend top normals along the sag/dimple gradient so wet glossy highlights visibly ripple
                 if (abs(dip) > 0.0004 && h > 0.45)
                 {
                     float2 gradXZ = pos.xz * (-dip * 4.6 * h * (1.0 - radial * 0.35));
@@ -151,6 +156,7 @@ Shader "Horse/Ride Jelly"
                 output.normalWS = half3(normInputs.normalWS);
                 output.tileMeta = half3(radial, edgeThin, h);
                 output.fogFactor = ComputeFogFactor(posInputs.positionCS.z);
+                output.screenPos = ComputeScreenPos(posInputs.positionCS);
                 return output;
             }
 
@@ -179,43 +185,48 @@ Shader "Horse/Ride Jelly"
                 half radial = input.tileMeta.x;
                 half edgeThin = input.tileMeta.y;
 
-                // Main golden Parrish sunlight
+                // Single realtime directional Parrish sunlight (max 1 realtime light for 60 FPS mobile!)
                 Light mainLight = GetMainLight();
                 half3 L = half3(mainLight.direction);
                 half3 lightCol = half3(mainLight.color);
                 half ndotlRaw = dot(N, L);
                 half ndotl = saturate(ndotlRaw);
 
-                // 1. Optical thickness & Beer-Lambert depth absorption:
-                //    - Flat center core = thick & pure (_Color: near-obsidian black / milky white / dark chestnut-amber honey)
-                //    - 10 cm rounded bevels & corners = thin & translucent (_SSSColor: light passes through along edges & rim!)
+                // 1. Optical thickness & Beer-Lambert depth absorption (100% opaque, zero alpha blending!):
+                //    - Flat center core = thick & deep (_Color: near-obsidian black / milky white / chestnut-amber honey)
+                //    - 10 cm rounded bevels & corners = thin & luminous (_SSSColor: faked sky & light transmission!)
                 half bevelMask = smoothstep(0.24h, 0.96h, edgeThin);
                 half thickness = saturate(1.0h - bevelMask * 0.90h);
                 half depthCurve = pow(thickness, lerp(1.15h, 1.35h, _Viscosity));
                 half3 volumeColor = lerp(_SSSColor.rgb, _Color.rgb, depthCurve);
 
-                // 2. Core surface response (keeps obsidian truly deep dark, white jelly clean milky, honey rich dark amber!)
+                // 2. Core diffuse surface response
                 half coreLuma = dot(_Color.rgb, half3(0.299h, 0.587h, 0.114h));
                 half wrapNdotL = saturate((ndotlRaw + _SSSWrap) / (1.0h + _SSSWrap));
                 half diffuseWeight = lerp(lerp(0.30h, 0.74h, coreLuma), 0.56h, _Viscosity);
                 half3 lit = volumeColor * (lightCol * (0.28h + 0.72h * wrapNdotL) * diffuseWeight);
 
-                // 3. Light passing through the translucent volume:
-                //    - Jelly (_Viscosity ~ 0): strictly concentrated in the thin rounded edges & bevels (obsidian core stays deep!)
-                //    - Honey (_Viscosity ~ 0.88): warm amber light penetrates gently into the deep golden core too
+                // 3. Faked translucent light transmission WITHOUT alpha blending:
+                //    Simulates sky & horizon light refracting cleanly through thin rounded jelly/honey edges!
                 half3 refrDir = normalize(-V * 0.78h - N * _SSSDistortion);
                 half3 refrSky = SampleSkyEnv(refrDir, 0.35h);
                 half edgeTrans = saturate(1.0h - depthCurve * lerp(0.97h, 0.80h, _Viscosity));
-                half3 transmittedTint = lerp(_SSSColor.rgb, volumeColor, depthCurve * 0.70h);
-                lit += refrSky * transmittedTint * (edgeTrans * _SSSStrength * lerp(0.64h, 0.30h, _Viscosity));
+                half fakeSeeThrough = saturate(1.0h - lerp(_CenterAlpha, _EdgeAlpha, bevelMask));
+                half3 transmittedTint = lerp(_SSSColor.rgb, volumeColor, depthCurve * 0.65h);
+                lit += refrSky * transmittedTint * ((edgeTrans * _SSSStrength + fakeSeeThrough * 0.55h) * lerp(0.68h, 0.34h, _Viscosity));
 
-                // Direct forward-scattered sunlight passing through thin bevels & honey edges
+                // Direct forward-scattered sunlight passing through thin bevels & amber honey
                 half3 backVec = normalize(-L + N * _SSSDistortion);
                 half backScatter = pow(saturate(dot(V, backVec)), _SSSPower);
                 half internalCaustic = (backScatter * edgeTrans * 0.78h + (0.24h + 0.76h * wrapNdotL) * edgeTrans * 0.72h) * _SSSStrength;
-                lit += _SSSColor.rgb * lightCol * (internalCaustic * lerp(0.56h, 0.56h, _Viscosity));
+                lit += _SSSColor.rgb * lightCol * (internalCaustic * 0.58h);
 
-                // 4. Wet liquid specular (crisp glassy wet highlight + broad syrupy sheen on honey without washing out dark core!)
+                // Subtle faked background sky bleed strictly on the outer bevel contour (replaces alpha-blend edge!)
+                half outerSkyBleed = smoothstep(0.62h, 0.99h, edgeThin) * fakeSeeThrough * lerp(0.42h, 0.22h, _Viscosity);
+                half3 behindSky = lerp(half3(_HorseEnvNadir.rgb), half3(_HorseEnvHorizon.rgb), saturate(0.35h + bevelMask * 0.45h));
+                lit = lerp(lit, max(lit, behindSky * 0.88h + _SSSColor.rgb * 0.32h), outerSkyBleed);
+
+                // 4. Wet liquid specular (crisp glassy wet highlight + broad syrupy sheen on honey)
                 half3 H = normalize(L + V);
                 half ndoth = saturate(dot(N, H));
                 half tightPower = exp2(5.2h + _Smoothness * 4.4h);
@@ -223,59 +234,74 @@ Shader "Horse/Ride Jelly"
                 half specTight = pow(ndoth, tightPower) * _SpecStrength * (0.42h + 0.58h * ndotl);
                 half specBroad = pow(ndoth, broadPower) * _BroadSpecStrength * (0.40h + 0.60h * wrapNdotL) * lerp(0.75h, 0.65h, _Viscosity);
 
-                // Secondary horizon liquid sheen strictly across the curved 10cm bevel shoulder
                 half3 horizonL = normalize(half3(0.28h, 0.48h, 0.82h));
                 half3 H2 = normalize(horizonL + V);
                 half bevelSheen = pow(saturate(dot(N, H2)), lerp(30.0h, 10.0h, _Viscosity)) * bevelMask;
                 lit += _SpecColor.rgb * lightCol * (specTight + specBroad) + _RimColor.rgb * (bevelSheen * (_BroadSpecStrength * 0.42h + 0.24h));
 
-                // 5. Crisp glossy sky reflection (strictly Fresnel-grazing & bevel-weighted so dark obsidian core stays deep!)
+                // 5. Glossy Fresnel sky reflection (obsidian core stays deep dark, grazing angles gleam!)
                 half3 R = reflect(-V, N);
                 half envCoat = (0.014h + 0.986h * fresnel5 + bevelMask * 0.08h) * _EnvReflectStrength * lerp(0.82h, 0.65h, _Viscosity);
                 lit += SampleSkyEnv(R, _Smoothness) * envCoat;
 
-                // 6. Optional realtime point lights (disabled automatically in Fast mode)
-                #if defined(_ADDITIONAL_LIGHTS)
-                uint lightCount = GetAdditionalLightsCount();
-                for (uint li = 0u; li < lightCount; li++)
-                {
-                    Light addLight = GetAdditionalLight(li, input.positionWS);
-                    half3 addL = half3(addLight.direction);
-                    half addWrap = saturate((dot(N, addL) + _SSSWrap) / (1.0h + _SSSWrap));
-                    half atten = addLight.distanceAttenuation * addLight.shadowAttenuation;
-                    half3 addRad = half3(addLight.color) * atten;
-                    lit += (volumeColor * 0.45h + _SSSColor.rgb * (edgeTrans * 0.55h)) * addRad * addWrap;
-                    half3 addH = normalize(addL + V);
-                    half addSpec = pow(saturate(dot(N, addH)), tightPower * 0.55h) * _SpecStrength * 0.45h;
-                    lit += _SpecColor.rgb * addRad * addSpec;
-                }
-                #endif
-
-                // 7. Bright luminous liquid edge rim ("яркая кромка") concentrated on the rounded bevel & silhouette
+                // 6. Bright luminous liquid edge rim ("яркая кромка")
                 half bevelContour = smoothstep(0.56h, 0.97h, edgeThin) * (0.38h + 0.62h * (1.0h - N.y * 0.65h));
                 half rimMask = fresnel * (0.12h + 0.88h * bevelMask) + bevelContour * 0.62h;
                 lit += _RimColor.rgb * (rimMask * _RimStrength);
                 lit += _ImpactColor.rgb * (_ImpactColor.a * (0.35h + 0.65h * (1.0h - radial * 0.35h)));
 
-                // 8. Optical alpha: solid deep core (near-obsidian / milky white / thick amber), translucent along edges!
-                half edgeAlphaMix = saturate(smoothstep(0.32h, 0.98h, edgeThin) * 0.88h + pow(1.0h - ndotv, 3.0h) * 0.14h);
-                half alpha = lerp(_CenterAlpha, _EdgeAlpha, edgeAlphaMix);
-
-                // 9. Seamless horizon dissolve (Requirement 2: far rows melt smoothly into the glowing sky/clouds!)
+                // 7. Seamless opaque horizon dissolve: evaluate the exact ParrishSky gradient + sun glow at this pixel's
+                //    sky-quad UV so far rows melt 100% invisibly into the sky with ZERO alpha blending!
                 if (_HorseHorizonFade.w > 0.5)
                 {
                     float rowAhead = input.positionWS.z - _HorseHeroPos.z;
                     half colorFog = half(smoothstep(_HorseHorizonFade.x, _HorseHorizonFade.y, rowAhead));
-                    half alphaFade = 1.0h - half(smoothstep(_HorseHorizonFade.z, _HorseHorizonFade.y, rowAhead));
-                    lit = lerp(lit, half3(_HorseHorizonFogColor.rgb), colorFog * 0.92h);
-                    alpha *= alphaFade;
+                    half3 skyMatch = half3(_HorseHorizonFogColor.rgb);
+                    if (_HorseSkyGradParams.w > 0.5 && colorFog > 0.001h)
+                    {
+                        // Platform- & RenderScale-safe viewport UV (0 = bottom, 1 = top on Vulkan, GLES, Metal & D3D!)
+                        float2 vpUv = input.screenPos.xy / max(0.0001, input.screenPos.w);
+                        // SkyBackdropQuad covers 1.18x of frustum -> map viewport UV into exact SkyQuad UV!
+                        float2 sUv = (vpUv - 0.5) / 1.18 + 0.5;
+                        float horizArc = (sUv.x - 0.5) * (sUv.x - 0.5) * 0.09;
+                        float hLine = _HorseSkyGradParams.x - horizArc;
+                        half3 midCol = half3(_HorseSkyGradMid.rgb);
+                        half3 horCol = half3(_HorseSkyGradHorizon.rgb);
+                        half3 zenCol = half3(_HorseSkyGradZenith.rgb);
+                        half3 abyCol = half3(_HorseSkyGradAbyss.rgb);
+                        half3 cerulean = lerp(midCol, half3(0.16h, 0.46h, 0.84h), 0.55h);
+                        if (sUv.y >= hLine)
+                        {
+                            float uT = saturate((sUv.y - hLine) / max(0.08, 0.83 - hLine));
+                            half3 s0 = lerp(horCol, cerulean, half(smoothstep(0.0, 0.34, uT)));
+                            half3 s1 = lerp(s0, midCol, half(smoothstep(0.24, 0.62, uT)));
+                            skyMatch = lerp(s1, zenCol, half(smoothstep(0.52, 0.96, uT)));
+                        }
+                        else
+                        {
+                            float lT = saturate((hLine - sUv.y) / max(0.08, hLine));
+                            half3 s0 = lerp(horCol, cerulean * 0.78h, half(smoothstep(0.0, 0.30, lT)));
+                            skyMatch = lerp(s0, abyCol, half(smoothstep(0.24, 0.86, lT)));
+                        }
+                        float bDist = abs(sUv.y - hLine) / max(0.05, _HorseSkyGradParams.y);
+                        half bGlow = half(exp(-bDist * bDist * 2.4));
+                        skyMatch = lerp(skyMatch, horCol, bGlow * 0.58h);
+
+                        float2 sunDelta = sUv - _HorseSkyGradSunPos.xy;
+                        sunDelta.x *= max(0.35, _HorseSkyGradSunPos.w);
+                        float sunDist = length(sunDelta) / max(0.08, _HorseSkyGradSunPos.z);
+                        half sunHalo = half(exp(-sunDist * sunDist * 2.8));
+                        half sunCore = half(exp(-sunDist * sunDist * 14.0));
+                        skyMatch += horCol * (sunHalo * 0.38h) + half3(_HorseSkyGradSunCore.rgb) * (sunCore * 0.50h);
+                    }
+                    lit = lerp(lit, skyMatch, colorFog);
                 }
                 else
                 {
                     lit = MixFog(lit, input.fogFactor);
                 }
 
-                return half4(lit, saturate(alpha));
+                return half4(lit, 1.0h);
             }
             ENDHLSL
         }

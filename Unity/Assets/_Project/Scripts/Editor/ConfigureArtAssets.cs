@@ -52,7 +52,11 @@ internal static class ConfigureArtAssets
         "SM_Cloud_04.fbx",
         "SM_Island_01.fbx",
         "SM_Island_02.fbx",
-        "SM_Island_03.fbx"
+        "SM_Island_03.fbx",
+        "SM_LevelIsland.fbx",
+        "SM_LevelIsland_Boss.fbx",
+        "SM_LevelPath.fbx",
+        "SM_Star.fbx"
     };
 
     public static void ConfigureAndWire()
@@ -158,28 +162,28 @@ internal static class ConfigureArtAssets
         bg.sunPosition = new Vector2(0.56f, 0.63f);
         bg.sunRadius = 0.34f;
         bg.painterlyGrain = 0.012f;
-        bg.horizonFadeStartRow = 7.4f;
-        bg.horizonAlphaStartRow = 9.4f;
-        bg.horizonFadeEndRow = 13.5f;
+        bg.horizonFadeStartRow = 6.8f;
+        bg.horizonAlphaStartRow = 9.0f;
+        bg.horizonFadeEndRow = 11.6f;
 
         // Painterly Maxfield Parrish cloud palette: warm golden sunlit tops, cool periwinkle midtone (less beige!), rich bluish-cobalt undersides
         bg.cloudLitColor = new Color32(255, 224, 134, 255);
         bg.cloudMidColor = new Color32(156, 178, 228, 255);
         bg.cloudShadowColor = new Color32(34, 72, 166, 255);
         bg.cloudRimColor = new Color32(255, 232, 146, 255);
-        bg.cloudOpacity = 0.88f;
-        bg.cloudDriftSpeed = 0.18f;
-        bg.cloudParallax = 0.14f;
-        bg.cloudClusterCount = 12;
+        bg.cloudOpacity = 1.0f;
+        bg.cloudDriftSpeed = 0.28f;
+        bg.cloudParallax = 0.48f;
+        bg.cloudClusterCount = 7;
         bg.cloudSeed = 1922;
 
-        // Floating garden terrace islands (SM_Island_01..03) for distant Parrish depth & gentle parallax
+        // Floating garden terrace islands (SM_Island_01..03) for distant Parrish depth & parallax
         bg.islandTopColor = new Color32(174, 168, 132, 255);
         bg.islandRockColor = new Color32(34, 58, 126, 255);
         bg.islandShadowColor = new Color32(14, 28, 82, 255);
         bg.islandRimColor = new Color32(255, 216, 134, 255);
-        bg.islandParallax = 0.08f;
-        bg.islandCount = 6;
+        bg.islandParallax = 0.34f;
+        bg.islandCount = 4;
 
         // Warm golden Parrish sunlight angled from upper-right horizon ahead of the board
         bg.keyLightColor = new Color32(255, 238, 202, 255);
@@ -338,6 +342,10 @@ internal static class ConfigureArtAssets
         dream.defaultTilePresetIndex = 0;
 
         dream.softTileModel = RequireModel($"{ModelsRoot}/SM_Tile_Soft.fbx");
+        dream.levelIslandModel = RequireModel($"{ModelsRoot}/SM_LevelIsland.fbx");
+        dream.levelIslandBossModel = RequireModel($"{ModelsRoot}/SM_LevelIsland_Boss.fbx");
+        dream.levelPathModel = RequireModel($"{ModelsRoot}/SM_LevelPath.fbx");
+        dream.levelStarModel = RequireModel($"{ModelsRoot}/SM_Star.fbx");
         dream.horseModel = sharedSource.horseModel;
         dream.knightLandClip = sharedSource.knightLandClip;
         dream.mimicTileModel = RequireModel(DreamMimicPath);
@@ -504,6 +512,9 @@ internal static class ConfigureArtAssets
         if (!ppData)
             throw new Exception("Could not load URP PostProcessData.asset");
         rendererData.postProcessData = ppData;
+        var rendSo = new SerializedObject(rendererData);
+        SetIntProp(rendSo, "m_IntermediateTextureMode", 0); // Auto: avoid forced fullscreen blit pass on mobile!
+        rendSo.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(rendererData);
 
         var urpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(UrpAssetPath);
@@ -519,16 +530,16 @@ internal static class ConfigureArtAssets
         urpAsset.supportsCameraDepthTexture = false;
         urpAsset.supportsCameraOpaqueTexture = false;
         urpAsset.useSRPBatcher = true;
-        urpAsset.maxAdditionalLightsCount = 4;
+        urpAsset.maxAdditionalLightsCount = 0;
 
         var so = new SerializedObject(urpAsset);
         SetBoolProp(so, "m_MainLightShadowsSupported", false);
         SetBoolProp(so, "m_AdditionalLightShadowsSupported", false);
         SetIntProp(so, "m_MainLightRenderingMode", (int)LightRenderingMode.PerPixel);
-        SetIntProp(so, "m_AdditionalLightsRenderingMode", (int)LightRenderingMode.PerPixel);
-        SetIntProp(so, "m_AdditionalLightsPerObjectLimit", 4);
+        SetIntProp(so, "m_AdditionalLightsRenderingMode", (int)LightRenderingMode.Disabled);
+        SetIntProp(so, "m_AdditionalLightsPerObjectLimit", 0);
         SetIntProp(so, "m_ColorGradingMode", (int)ColorGradingMode.HighDynamicRange);
-        SetIntProp(so, "m_ColorGradingLutSize", 32);
+        SetIntProp(so, "m_ColorGradingLutSize", 16);
         var volProp = so.FindProperty("m_VolumeProfile");
         if (volProp != null) volProp.objectReferenceValue = postProfile;
         so.ApplyModifiedPropertiesWithoutUndo();
@@ -575,8 +586,10 @@ internal static class ConfigureArtAssets
         bloom.clamp.value = 6f;
         bloom.highQualityFiltering.overrideState = true;
         bloom.highQualityFiltering.value = false;
+        bloom.downscale.overrideState = true;
+        bloom.downscale.value = BloomDownscaleMode.Quarter;
         bloom.maxIterations.overrideState = true;
-        bloom.maxIterations.value = 4;
+        bloom.maxIterations.value = 1;
 
         var tone = GetOrAddVolumeComponent<Tonemapping>(profile);
         tone.active = true;
@@ -641,8 +654,10 @@ internal static class ConfigureArtAssets
         bloom.clamp.value = 5f;
         bloom.highQualityFiltering.overrideState = true;
         bloom.highQualityFiltering.value = false;
+        bloom.downscale.overrideState = true;
+        bloom.downscale.value = BloomDownscaleMode.Quarter;
         bloom.maxIterations.overrideState = true;
-        bloom.maxIterations.value = 4;
+        bloom.maxIterations.value = 1;
 
         var tone = GetOrAddVolumeComponent<Tonemapping>(profile);
         tone.active = true;

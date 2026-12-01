@@ -185,6 +185,12 @@ namespace Horse.Gameplay
         public GameObject bridgeEdgeModel;      // SM_Bridge_Edge (Chasm bridge parapets)
         public GameObject sarcophagusModel;     // SM_Sarcophagus (Crypt decor with candles)
 
+        [Header("3D Level Map Models (SM_LevelMap FBX)")]
+        public GameObject levelIslandModel;     // SM_LevelIsland (with _Socket_Number, _Socket_Star_1..3)
+        public GameObject levelIslandBossModel; // SM_LevelIsland_Boss (boss node with gold crown & satellite rocks)
+        public GameObject levelPathModel;       // SM_LevelPath (1m glowing path along +Z from start pivot)
+        public GameObject levelStarModel;       // SM_Star (chunky faceted gold reward star)
+
         [Header("URP Post-Processing & Shaders")]
         public VolumeProfile postProcessProfile;
         public Shader lightPoolShader;

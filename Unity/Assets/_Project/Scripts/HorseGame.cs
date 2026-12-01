@@ -27,9 +27,11 @@ namespace Horse.Gameplay
         const float IntroDuration = 1.25f;
         const float DeathOrbitDuration = 1.05f;
         const float LevelCompleteOrbitDuration = .38f;
-        const float QualityProbeWarmup = .60f;
-        const float QualityProbeDuration = 10.0f;
-        const float QualityAutoThresholdFps = 45f;
+        const float QualityProbeWarmup = .35f;
+        const float QualityProbeDuration = 5.0f;
+        const float QualityAutoThresholdFps = 50f;
+        const float MobileRenderScaleHigh = .80f;
+        const float MobileRenderScaleFast = .75f;
         const string PrefQualityManual = "HorseQualityManual";
         const string PrefFastMode = "HorseFastMode";
         const string PrefThemeIsDream = "HorseThemeIsDream";
@@ -154,8 +156,7 @@ namespace Horse.Gameplay
             EnterLevelMap(focusIndex >= 0 ? (int?)focusIndex : null);
             if (startScrollZ >= 0f && levelMap != null)
             {
-                levelMap.SetScrollTarget(startScrollZ);
-                levelMap.FocusIsland(0, instant: true);
+                levelMap.SetScrollInstant(startScrollZ);
                 levelMap.SelectIsland(focusIndex >= 0 ? focusIndex : levelMap.CurrentFrontierIndex, scrollToIt: false);
                 hud?.SyncLevelMap(chapter1, progressStore.Data, levelMap.SelectedIndex, levelMap.CurrentFrontierIndex);
             }
@@ -233,6 +234,7 @@ namespace Horse.Gameplay
 
         void Awake()
         {
+            QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = 60;
             Screen.orientation = ScreenOrientation.Portrait;
             dreamThemeAsset = Resources.Load<ThemeData>("Dream");
@@ -417,7 +419,11 @@ namespace Horse.Gameplay
                 ? theme.postProcessProfile
                 : (defaultTheme ? defaultTheme.postProcessProfile : null);
             if (postVolume && postProfile)
+            {
                 postVolume.sharedProfile = postProfile;
+                if (postVolume.profile && postVolume.profile.TryGet(out Bloom bloom))
+                    bloom.active = !fastMode && !Application.isMobilePlatform;
+            }
 
             BackgroundTheme bg = ActiveBackground;
             appliedBackground = bg;
@@ -466,20 +472,43 @@ namespace Horse.Gameplay
         void ApplyQualityMode(bool fast, string reason, float measuredFps)
         {
             fastMode = fast;
-            if (urpCam) urpCam.renderPostProcessing = !fast;
-            if (view) view.allowHDR = !fast;
-            if (postVolume) postVolume.enabled = !fast;
+            bool isMobile = Application.isMobilePlatform;
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+            {
+                urp.msaaSampleCount = 1;
+                urp.maxAdditionalLightsCount = 0;
+                if (isMobile)
+                    urp.renderScale = fast ? MobileRenderScaleFast : MobileRenderScaleHigh;
+            }
+            if (urpCam)
+            {
+                // On mobile: disable FXAA pass completely; disable full post-processing in Fast mode
+                urpCam.renderPostProcessing = !fast;
+                urpCam.antialiasing = (fast || isMobile)
+                    ? AntialiasingMode.None
+                    : AntialiasingMode.FastApproximateAntialiasing;
+            }
+            // On mobile or Fast mode: 32-bit LDR framebuffer (half GPU memory bandwidth!) + Bloom disabled on mobile
+            bool useHdr = !fast && !isMobile;
+            if (view) view.allowHDR = useHdr;
+            if (postVolume)
+            {
+                postVolume.enabled = !fast;
+                if (postVolume.profile && postVolume.profile.TryGet(out Bloom bloom))
+                    bloom.active = !fast && !isMobile;
+            }
             if (keyLight)
             {
                 BackgroundTheme bg = ActiveBackground;
                 float baseIntensity = (theme.floatingBoard && bg != null) ? bg.keyLightIntensity : theme.intensity;
-                keyLight.intensity = fast ? baseIntensity * 1.14f : baseIntensity;
+                keyLight.intensity = fast ? baseIntensity * 1.10f : baseIntensity;
             }
             ribbon?.SetFastMode(fast);
             SyncSettingsHud();
 #if DEVELOPMENT_BUILD
             var culture = System.Globalization.CultureInfo.InvariantCulture;
-            Debug.Log($"RideQuality mode={(fast ? "Fast" : "High")} reason={reason} avgFps={measuredFps.ToString("0.0", culture)}");
+            float scale = GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urpLog ? urpLog.renderScale : 1f;
+            Debug.Log($"RideQuality mode={(fast ? "Fast" : "High")} mobile={isMobile} renderScale={scale.ToString("0.00", culture)} hdr={useHdr} reason={reason} avgFps={measuredFps.ToString("0.0", culture)}");
 #endif
         }
 
@@ -1826,6 +1855,20 @@ namespace Horse.Gameplay
         void OnApplicationPause(bool paused)
         {
             if (paused) buffered = false;
+            else
+            {
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = 60;
+            }
+        }
+
+        void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus)
+            {
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = 60;
+            }
         }
 
         void DetachSession()
