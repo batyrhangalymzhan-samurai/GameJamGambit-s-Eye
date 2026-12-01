@@ -1,0 +1,97 @@
+namespace Horse.Gameplay
+{
+    /// <summary>
+    /// Единый файл всех текстовых заглушек UI (версия 0.7.0).
+    /// Финальные формулировки пишет капитан — достаточно отредактировать строки здесь.
+    /// </summary>
+    public static class GameStrings
+    {
+        // ---- Главное меню
+        public const string GameTitle = "КОНЬ";
+        public const string MenuSubtitle = "Сон шахматной доски";
+        public const string BtnPlay = "Играть";
+        public const string BtnEndless = "Бесконечный режим";
+        public const string BtnSettings = "Настройки";
+        public const string MenuStarsFormat = "★ {0} / {1}";
+        public const string MenuEndlessRecordFormat = "Рекорд: {0}";
+
+        // ---- Карта уровней (Глава 1)
+        public const string Chapter1Title = "ГЛАВА 1";
+        public const string Chapter1Subtitle = "20 островов сна";
+        public const string BtnBackToMenu = "Меню";
+        public const string MapScrollHint = "Тяни вверх и вниз, чтобы прокрутить карту";
+        public const string MapLevelHeaderFormat = "Уровень {0}  •  {1}";
+        public const string MapGoalFormat = "Цель: {0} рядов";
+        public const string MapBestScoreFormat = "Лучший счёт: {0}";
+        public const string MapNotPlayedYet = "Ещё не пройден";
+        public const string MapLockedHint = "Пройди предыдущий остров, чтобы открыть";
+        public const string BtnStartLevel = "Играть";
+
+        // ---- Настройки (переехали в Главное меню)
+        public const string SettingsTitle = "НАСТРОЙКИ";
+        public const string SettingsRowTheme = "ТЕМА";
+        public const string SettingsRowTiles = "ПЛИТКИ";
+        public const string SettingsRowBackground = "ФОН";
+        public const string SettingsRowGraphics = "ГРАФИКА";
+        public const string SettingsRowWidth = "ШИРИНА";
+        public const string OptThemeDream = "Dream";
+        public const string OptThemeDungeon = "Dungeon";
+        public const string OptTileJelly = "Желе";
+        public const string OptTileHoney = "Мёд";
+        public const string OptBgParrish = "Пэрриш";
+        public const string OptBgDungeon = "Подземелье";
+        public const string OptQualityHigh = "Макс";
+        public const string OptQualityFast = "Быстр";
+        public const string BtnClose = "Закрыть";
+
+        // ---- Пауза в игре (иконка шестерёнки)
+        public const string PauseTitle = "ПАУЗА";
+        public const string PauseLevelFormat = "Уровень {0}  •  {1}";
+        public const string PauseEndlessLabel = "Бесконечный режим";
+        public const string BtnResume = "Продолжить";
+        public const string BtnRetry = "Ещё раз";
+        public const string BtnMap = "Карта";
+        public const string BtnMainMenu = "В меню";
+
+        // ---- Игровой HUD
+        public const string HudEnergy = "ЭНЕРГИЯ";
+        public const string HudScore = "СЧЁТ";
+        public const string HudStreakFormat = "СЕРИЯ {0}/{1}";
+        public const string HudCourageFormat = "КУРАЖ  •  СЕРИЯ {0}";
+        public const string HudGoalFormat = "ЦЕЛЬ {0}/{1}";
+        public const string HudTutorial = "Нажми на светящуюся клетку";
+        public const string FeedbackPredicted = "ПРОЧИТАН!";
+        public const string FeedbackFooled = "ОБМАНУЛ!";
+        public const string FeedbackBluff = "БЛЕФ!";
+
+        // ---- Экран «Уровень пройден»
+        public const string LevelCompleteTitle = "УРОВЕНЬ ПРОЙДЕН";
+        public const string NewRecordBadge = "НОВЫЙ РЕКОРД!";
+        public const string NextStarScoreFormat = "Следующая ★: {0} очков";
+        public const string NextStarScoreAndBluffsFormat = "Следующая ★: {0} очков и {1} блеф.";
+        public const string AllStarsEarned = "Все звёзды собраны!";
+        public const string BtnNext = "Дальше";
+
+        // ---- Экран «Не вышло»
+        public const string LevelFailedTitle = "НЕ ВЫШЛО";
+        public const string FailProgressFormat = "Пройдено {0} из {1} рядов";
+        public const string FailReasonEnergy = "Закончилась энергия";
+        public const string FailReasonSwept = "Доска ушла вперёд";
+        public const string FailReasonQuit = "Попытка прервана";
+        public const string FailReasonGeneric = "Попробуй ещё раз";
+
+        // ---- Досье (краткое на «Не вышло» и полное в бесконечном режиме)
+        public const string DossierTitle = "ДОСЬЕ";
+        public const string MetricScore = "СЧЁТ";
+        public const string MetricGuessed = "УГАДАНО";
+        public const string MetricBluffs = "БЛЕФЫ";
+        public const string MetricDash = "—";
+        public const string StyleFormat = "СТИЛЬ  •  {0}";
+        public const string TotalScoreFormat = "СЧЁТ  {0}";
+        public const string EndlessRestartHint = "Коснитесь, чтобы начать снова";
+        public const string BtnExport = "Экспорт";
+        public const string StatsSaveError = "Статистику пока не удалось записать";
+        public const string StatsExportError = "Не удалось экспортировать статистику";
+        public const string StatsJsonCopied = "JSON скопирован";
+    }
+}

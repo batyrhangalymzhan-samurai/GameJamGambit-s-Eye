@@ -19,6 +19,11 @@ namespace Horse.Gameplay
         public readonly AudioClip CourageChord;
         public readonly AudioClip MimicBite;
         public readonly AudioClip MimicEnter;
+        public readonly AudioClip UiClick;
+        public readonly AudioClip StarChime1;
+        public readonly AudioClip StarChime2;
+        public readonly AudioClip StarChime3;
+        public readonly AudioClip LevelFailTone;
 
         public RideAudioSynth(float baseChimeHz)
         {
@@ -30,6 +35,11 @@ namespace Horse.Gameplay
             CourageChord = BuildCourageChord(hz);
             MimicBite = BuildMimicBite();
             MimicEnter = BuildMimicEnter();
+            UiClick = BuildUiClick();
+            StarChime1 = BuildStarChime(523.25f, withSparkle: false); // C5
+            StarChime2 = BuildStarChime(659.25f, withSparkle: false); // E5
+            StarChime3 = BuildStarChime(783.99f, withSparkle: true);  // G5 + C6 sparkle!
+            LevelFailTone = BuildLevelFailTone();
         }
 
         // Short crisp wooden/ivory click (~28 ms, instant 1 ms attack) synced to tap/takeoff
@@ -197,6 +207,77 @@ namespace Horse.Gameplay
             return MakeClip("Placeholder_MimicEnter", data);
         }
 
+        static AudioClip BuildUiClick()
+        {
+            const float seconds = 0.042f;
+            int n = (int)(SampleRate * seconds);
+            var data = new float[n];
+            float phase = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / n;
+                float freq = Mathf.Lerp(920f, 640f, t);
+                phase += 2f * Mathf.PI * freq / SampleRate;
+                float env = Mathf.Clamp01(i / 20f) * Mathf.Exp(-t * 7.5f);
+                data[i] = Mathf.Sin(phase) * env * 0.45f;
+            }
+            return MakeClip("Placeholder_UiClick", data);
+        }
+
+        // Ascending crystalline bell chime for Level Complete star reveal (1 -> 2 -> 3)
+        static AudioClip BuildStarChime(float f0, bool withSparkle)
+        {
+            float seconds = withSparkle ? 0.56f : 0.34f;
+            int n = (int)(SampleRate * seconds);
+            var data = new float[n];
+            float fOct = f0 * 1.33484f; // +5 st (C6 over G5) for triumphant 3rd star shimmer
+            int sparkleOffset = (int)(SampleRate * 0.055f);
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / n;
+                float atk = Mathf.Clamp01(i / 28f);
+                float env = atk * Mathf.Exp(-t * (withSparkle ? 3.4f : 4.6f));
+                float ph = 2f * Mathf.PI * f0 * i / SampleRate;
+                float s = (Mathf.Sin(ph) * 0.62f + Mathf.Sin(ph * 2f) * 0.25f + Mathf.Sin(ph * 3.01f) * 0.12f) * env;
+                if (withSparkle && i >= sparkleOffset)
+                {
+                    int j = i - sparkleOffset;
+                    float t2 = (float)j / Mathf.Max(1, n - sparkleOffset);
+                    float e2 = Mathf.Clamp01(j / 24f) * Mathf.Exp(-t2 * 3.8f);
+                    float ph2 = 2f * Mathf.PI * fOct * j / SampleRate;
+                    s += (Mathf.Sin(ph2) * 0.55f + Mathf.Sin(ph2 * 2f) * 0.24f) * e2 * 0.72f;
+                }
+                data[i] = Mathf.Clamp(s * 0.72f, -0.95f, 0.95f);
+            }
+            return MakeClip($"Placeholder_StarChime_{(int)f0}", data);
+        }
+
+        // Gentle descending twilight fifth for Level Failed screen
+        static AudioClip BuildLevelFailTone()
+        {
+            const float seconds = 0.44f;
+            int n = (int)(SampleRate * seconds);
+            var data = new float[n];
+            int secondStart = (int)(SampleRate * 0.14f);
+            for (int i = 0; i < n; i++)
+            {
+                float s = 0f;
+                float t1 = (float)i / n;
+                float e1 = Mathf.Clamp01(i / 40f) * Mathf.Exp(-t1 * 4.8f);
+                s += Mathf.Sin(2f * Mathf.PI * 330f * i / SampleRate) * 0.48f * e1;
+                if (i >= secondStart)
+                {
+                    int j = i - secondStart;
+                    float t2 = (float)j / Mathf.Max(1, n - secondStart);
+                    float e2 = Mathf.Clamp01(j / 45f) * Mathf.Exp(-t2 * 4.0f);
+                    s += (Mathf.Sin(2f * Mathf.PI * 220f * j / SampleRate) * 0.58f +
+                          Mathf.Sin(2f * Mathf.PI * 110f * j / SampleRate) * 0.22f) * e2;
+                }
+                data[i] = Mathf.Clamp(s * 0.65f, -0.95f, 0.95f);
+            }
+            return MakeClip("Placeholder_LevelFail", data);
+        }
+
         static float NextNoise(ref uint state)
         {
             state ^= state << 13;
@@ -221,6 +302,11 @@ namespace Horse.Gameplay
             DestroyClip(CourageChord);
             DestroyClip(MimicBite);
             DestroyClip(MimicEnter);
+            DestroyClip(UiClick);
+            DestroyClip(StarChime1);
+            DestroyClip(StarChime2);
+            DestroyClip(StarChime3);
+            DestroyClip(LevelFailTone);
         }
 
         static void DestroyClip(AudioClip clip)

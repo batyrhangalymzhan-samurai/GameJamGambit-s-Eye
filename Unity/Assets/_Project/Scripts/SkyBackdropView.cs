@@ -250,6 +250,24 @@ namespace Horse.Gameplay
             SetVisible(true);
         }
 
+        public void SetMapMode(bool mapMode, float followZ = 0f, float offsetY = 0f)
+        {
+            if (propsRoot)
+                propsRoot.localPosition = new Vector3(0f, offsetY, mapMode ? followZ : 0f);
+            for (int i = 0; i < props.Count; i++)
+            {
+                if (!props[i].isCloud && props[i].transform)
+                    props[i].transform.gameObject.SetActive(!mapMode);
+            }
+            if (currentBg && visible)
+            {
+                if (mapMode)
+                    Shader.SetGlobalVector(HorizonFadeGlobal, new Vector4(16.0f, 34.0f, 24.0f, 1f));
+                else
+                    Shader.SetGlobalVector(HorizonFadeGlobal, new Vector4(currentBg.horizonFadeStartRow, currentBg.horizonFadeEndRow, currentBg.horizonAlphaStartRow, 1f));
+            }
+        }
+
         public void Tick(Camera cam, float dt, float scroll, float mimicBlend)
         {
             if (!visible || !currentBg || !cam) return;

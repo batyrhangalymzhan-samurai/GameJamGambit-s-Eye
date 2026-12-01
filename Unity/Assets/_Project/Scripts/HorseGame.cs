@@ -26,15 +26,32 @@ namespace Horse.Gameplay
         const float CameraFovDeg = 38f;
         const float IntroDuration = 1.25f;
         const float DeathOrbitDuration = 1.05f;
+        const float LevelCompleteOrbitDuration = .38f;
         const float QualityProbeWarmup = .60f;
         const float QualityProbeDuration = 10.0f;
         const float QualityAutoThresholdFps = 45f;
         const string PrefQualityManual = "HorseQualityManual";
         const string PrefFastMode = "HorseFastMode";
+        const string PrefThemeIsDream = "HorseThemeIsDream";
+        const string PrefTilePreset = "HorseTilePreset";
         const int SfxPoolSize = 4;
+
+        static readonly int HeroPosGlobalProp = Shader.PropertyToID("_HorseHeroPos");
 
         readonly GameParams rules = GameParams.CreateDefault();
         readonly Dictionary<int, RowData> liveRows = new Dictionary<int, RowData>(32);
+        List<LevelDefinition> chapter1;
+        ProgressStore progressStore;
+        LevelMapView levelMap;
+        GameScreen screen = GameScreen.MainMenu;
+        LevelDefinition activeLevel;
+        int activeLevelIndex = -1;
+        bool lastRunWasNewRecord;
+        float menuFlyClock, menuScroll;
+        int menuNextScenicRow;
+        bool mapPointerDown, mapDragging;
+        Vector2 mapPointerDownPos, mapPointerLastPos;
+
         BackgroundTheme[] availableBackgrounds = Array.Empty<BackgroundTheme>();
         ThemeData defaultTheme, dreamThemeAsset, dungeonThemeAsset;
         PlayerProfile profile;
@@ -110,11 +127,67 @@ namespace Horse.Gameplay
         }
         public JumpDir? OpenMimicDir => hasLastWindow && lastWindow.IsOpenPrediction && !pendingEnd ? lastWindow.OpenPrediction : null;
         public bool IsSettingsOpen => hud != null && hud.IsSettingsOpen;
+        public GameScreen CurrentScreen => screen;
+        public int Chapter1Count => chapter1 != null ? chapter1.Count : 0;
 
         public void SetDemoCloseUp(float targetBlend, bool focusMimic = false)
         {
             demoCloseUpTarget = Mathf.Clamp01(targetBlend);
             demoFocusMimic = focusMimic;
+        }
+
+        public void DemoSeedPreviewProgress(int completedLevels)
+        {
+            if (progressStore == null || chapter1 == null) return;
+            progressStore.UseTemporaryPreview(chapter1, completedLevels);
+            hud?.SyncMainMenu(progressStore.Data, chapter1.Count);
+            if (levelMap != null)
+            {
+                levelMap.SyncProgress(chapter1, progressStore.Data);
+                hud?.SyncLevelMap(chapter1, progressStore.Data, levelMap.SelectedIndex, levelMap.CurrentFrontierIndex);
+            }
+        }
+
+        public void DemoEnterMainMenu() => EnterMainMenu();
+        public void DemoEnterLevelMap(int focusIndex = -1, float startScrollZ = -1f)
+        {
+            EnterLevelMap(focusIndex >= 0 ? (int?)focusIndex : null);
+            if (startScrollZ >= 0f && levelMap != null)
+            {
+                levelMap.SetScrollTarget(startScrollZ);
+                levelMap.FocusIsland(0, instant: true);
+                levelMap.SelectIsland(focusIndex >= 0 ? focusIndex : levelMap.CurrentFrontierIndex, scrollToIt: false);
+                hud?.SyncLevelMap(chapter1, progressStore.Data, levelMap.SelectedIndex, levelMap.CurrentFrontierIndex);
+            }
+        }
+        public void DemoSetMapScroll(float z) => levelMap?.SetScrollTarget(z);
+        public void DemoStartLevel(int index, bool skipIntro = true) => StartLevel(index, skipIntro);
+        public void DemoStartEndless(bool skipIntro = true) => StartEndless(skipIntro);
+        public void DemoSetPaused(bool paused) => SetPaused(paused);
+
+        public void DemoShowLevelComplete(int levelIndex, int stars, int score, int bluffs, int guessedPct, bool isRecord = true)
+        {
+            int idx = Mathf.Clamp(levelIndex, 0, chapter1.Count - 1);
+            activeLevelIndex = idx;
+            activeLevel = chapter1[idx];
+            screen = GameScreen.LevelComplete;
+            summary = true;
+            pendingEnd = true;
+            inDeathOrbit = false;
+            hud.ShowLevelCompletePreview(activeLevel, idx, stars, score, bluffs, guessedPct, isRecord, idx + 1 < chapter1.Count);
+        }
+
+        public void DemoShowLevelFailed(int levelIndex, int distance, int score, int bluffs, int guessedPct, string styleTitle)
+        {
+            int idx = Mathf.Clamp(levelIndex, 0, chapter1.Count - 1);
+            activeLevelIndex = idx;
+            activeLevel = chapter1[idx];
+            screen = GameScreen.LevelFailed;
+            summary = true;
+            pendingEnd = true;
+            inDeathOrbit = false;
+            hud.ShowLevelFailedPreview(activeLevel, idx, GameOverReason.Exhausted, distance, activeLevel.GoalRow, score, guessedPct, bluffs, styleTitle);
+            PlaySfx(audioSynth.LevelFailTone, .72f, 1f);
         }
 
         public void OpenSettings(bool open)
@@ -129,25 +202,32 @@ namespace Horse.Gameplay
             int next = columns <= 3 ? 3 : columns >= 7 ? 7 : 5;
             if (rules.Columns == next && ribbon != null) return;
             rules.Columns = next;
-
-            ribbon?.Dispose();
-            ribbon = new RibbonView(transform, theme, defaultTheme, rules.Columns);
-            ribbon.SetFastMode(fastMode);
-            SyncTilePresetVisuals(tilePresetIndex);
-            skyBackdrop?.SetBoardWidth(rules.Columns);
-            FitCamera();
-            Restart(skipIntro: true);
+            RebuildRibbonForColumns(rules.Columns);
+            if (screen == GameScreen.MainMenu)
+                ResetScenicMenuRibbon();
+            else if (screen == GameScreen.Playing || screen == GameScreen.Paused)
+                Restart(skipIntro: true);
             SyncSettingsHud();
 #if DEVELOPMENT_BUILD
             Debug.Log($"RideBoardWidth columns={rules.Columns}");
 #endif
         }
 
+        void RebuildRibbonForColumns(int columns)
+        {
+            ribbon?.Dispose();
+            ribbon = new RibbonView(transform, theme, defaultTheme, columns);
+            ribbon.SetFastMode(fastMode);
+            SyncTilePresetVisuals(tilePresetIndex);
+            skyBackdrop?.SetBoardWidth(columns);
+            FitCamera();
+        }
+
         public IReadOnlyList<LegalMove> GetCurrentLegalMoves() => session != null ? session.GetLegalMoves() : Array.Empty<LegalMove>();
 
         public bool ExecuteLegalMove(JumpDir dir)
         {
-            if (session == null || inIntro || pendingEnd || summary || jumping || IsSettingsOpen) return false;
+            if (screen != GameScreen.Playing || session == null || inIntro || pendingEnd || summary || jumping || IsSettingsOpen) return false;
             return session.TryMove(dir).Landed;
         }
 
@@ -160,13 +240,24 @@ namespace Horse.Gameplay
             if (!dungeonThemeAsset) dungeonThemeAsset = Resources.Load<ThemeData>("Dusk");
             availableBackgrounds = Resources.LoadAll<BackgroundTheme>("Backgrounds");
             defaultTheme = dreamThemeAsset ? dreamThemeAsset : dungeonThemeAsset;
+
+            // Restore persisted user visual preferences (default Dream + Jelly)
+            if (PlayerPrefs.HasKey(PrefThemeIsDream))
+            {
+                bool wantDream = PlayerPrefs.GetInt(PrefThemeIsDream, 1) == 1;
+                if (wantDream && dreamThemeAsset) theme = dreamThemeAsset;
+                else if (!wantDream && dungeonThemeAsset) theme = dungeonThemeAsset;
+            }
             if (!theme) theme = defaultTheme;
             if (!secondaryTheme)
                 secondaryTheme = theme == dreamThemeAsset ? dungeonThemeAsset : dreamThemeAsset;
             if (theme && theme.juice != null && theme.juice.jumpArcHeight > .01f) juice = theme.juice;
             if (juice == null || juice.jumpArcHeight <= .01f) juice = JuiceSettings.CreateDefault();
-            tilePresetIndex = theme ? theme.defaultTilePresetIndex : 0;
+            tilePresetIndex = PlayerPrefs.HasKey(PrefTilePreset)
+                ? PlayerPrefs.GetInt(PrefTilePreset, theme ? theme.defaultTilePresetIndex : 0)
+                : (theme ? theme.defaultTilePresetIndex : 0);
 
+            chapter1 = LevelCatalog.Chapter1();
             audioSynth = new RideAudioSynth(juice.baseChimeHz);
             BuildCamera(defaultTheme);
             skyBackdrop = new SkyBackdropView(transform, view);
@@ -179,19 +270,32 @@ namespace Horse.Gameplay
                 sfxPool[i] = src;
             }
             ribbon = new RibbonView(transform, theme, defaultTheme, rules.Columns);
-            hud = new RideHud(transform, theme, rules.CourageStreak);
+            ThemeData mapTheme = dreamThemeAsset ? dreamThemeAsset : theme;
+            BackgroundTheme mapBg = mapTheme && mapTheme.backgroundTheme ? mapTheme.backgroundTheme : ActiveBackground;
+            levelMap = new LevelMapView(transform, mapTheme, mapBg);
+            hud = new RideHud(transform, theme, rules.CourageStreak, OnStarPopped);
             appliedTheme = theme;
             ApplyThemeEnvironment();
             SyncTilePresetVisuals(tilePresetIndex);
 
             stats = new RunStatsStore(Application.persistentDataPath);
+            progressStore = new ProgressStore(Application.persistentDataPath);
             profilePath = Path.Combine(Application.persistentDataPath, "player-profile.json");
             profile = LoadProfile();
             InitQualityMode();
             SyncSettingsHud();
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
-            Restart();
+
+            EnterMainMenu();
+        }
+
+        void OnStarPopped(int starNumber)
+        {
+            AudioClip clip = starNumber == 1 ? audioSynth.StarChime1
+                : starNumber == 2 ? audioSynth.StarChime2
+                : audioSynth.StarChime3;
+            PlaySfx(clip, .82f, 1f);
         }
 
         public void SetTilePreset(int index)
@@ -546,10 +650,164 @@ namespace Horse.Gameplay
             buffered = false;
         }
 
+        void EnterMainMenu()
+        {
+            DetachSession();
+            session = null;
+            jumping = buffered = pendingEnd = summary = courageArmed = false;
+            inIntro = inDeathOrbit = false;
+            inMimicPhase = false;
+            currentMimicConfidence = 0;
+            mapPointerDown = mapDragging = false;
+
+            screen = GameScreen.MainMenu;
+            levelMap?.SetVisible(false);
+            ribbon?.SetVisible(true);
+            ribbon?.SetKnightVisible(false);
+            ribbon?.SetMimicPhase(false);
+            ApplyThemeEnvironment();
+            // Elevate sky clouds/islands slightly for the shallow 21-deg Main Menu flyover pitch!
+            skyBackdrop?.SetMapMode(false, 0f, offsetY: 5.4f);
+            ResetScenicMenuRibbon();
+
+            hud.OpenSettings(false);
+            hud.SetScreen(GameScreen.MainMenu);
+            hud.SyncMainMenu(progressStore.Data, chapter1.Count);
+            ApplyMenuFlyoverCamera(0f);
+            skyBackdrop?.Tick(view, 0f, menuScroll, 0f);
+        }
+
+        void ResetScenicMenuRibbon()
+        {
+            if (ribbon == null) return;
+            menuFlyClock = 0f;
+            menuScroll = 2f;
+            menuNextScenicRow = 0;
+            ribbon.ResetRows(2026);
+            ribbon.SetMimicPhase(false);
+            ribbon.SetStartPulse(false);
+            FeedScenicMenuRows();
+            ribbon.Pose(rules.Columns * .5f - .5f, menuScroll, 0f, 0f, menuScroll);
+        }
+
+        void FeedScenicMenuRows()
+        {
+            if (ribbon == null) return;
+            int targetAhead = Mathf.CeilToInt(menuScroll) + 18;
+            while (menuNextScenicRow <= targetAhead)
+            {
+                int mask = 0;
+                // Tasteful sparse golden diamonds scattered along the surreal floating chessboard
+                if (menuNextScenicRow >= 2 && (menuNextScenicRow % 3 == 0))
+                {
+                    int col = (menuNextScenicRow * 2 + 1) % rules.Columns;
+                    mask = 1 << col;
+                }
+                ribbon.SpawnRow(new RowData(menuNextScenicRow, mask, WavePhase.Calm, 0, 0, rules.Columns));
+                menuNextScenicRow++;
+            }
+            ribbon.SweepBefore(Mathf.Max(0, Mathf.FloorToInt(menuScroll) - 3));
+        }
+
+        void EnterLevelMap(int? focusIndex = null)
+        {
+            DetachSession();
+            session = null;
+            jumping = buffered = pendingEnd = summary = courageArmed = false;
+            inIntro = inDeathOrbit = false;
+            inMimicPhase = false;
+            currentMimicConfidence = 0;
+            mapPointerDown = mapDragging = false;
+
+            screen = GameScreen.LevelMap;
+            ribbon?.SetVisible(false);
+
+            // Level Map always presents the 20 floating Chapter 1 islands in the Dream sky!
+            BackgroundTheme mapBg = (dreamThemeAsset && dreamThemeAsset.backgroundTheme)
+                ? dreamThemeAsset.backgroundTheme
+                : ActiveBackground;
+            if (mapBg != null)
+            {
+                skyBackdrop?.ApplyBackground(mapBg, keyLight, fastMode);
+                if (view) view.backgroundColor = mapBg.abyssSkyColor;
+            }
+
+            levelMap.SyncProgress(chapter1, progressStore.Data);
+            int focus = focusIndex ?? (activeLevelIndex >= 0 ? activeLevelIndex : progressStore.GetCurrentLevelIndex(chapter1));
+            levelMap.SelectIsland(focus, scrollToIt: true);
+            levelMap.FocusIsland(focus, instant: true);
+            levelMap.SetVisible(true);
+            skyBackdrop?.SetMapMode(true, levelMap.ScrollZ);
+
+            hud.OpenSettings(false);
+            hud.SetScreen(GameScreen.LevelMap);
+            hud.SyncLevelMap(chapter1, progressStore.Data, levelMap.SelectedIndex, levelMap.CurrentFrontierIndex);
+
+            levelMap.Tick(0f);
+            levelMap.GetCameraPose(out Vector3 mPos, out Quaternion mRot, out float mFov);
+            view.transform.SetPositionAndRotation(mPos, mRot);
+            view.fieldOfView = mFov;
+            Shader.SetGlobalVector(HeroPosGlobalProp, new Vector4(0f, 0f, levelMap.ScrollZ, 0f));
+            skyBackdrop?.Tick(view, 0f, levelMap.ScrollZ * .35f, 0f);
+            hud.UpdateLevelMapBadges(levelMap, view);
+        }
+
+        void StartLevel(int index, bool skipIntro = false)
+        {
+            if (chapter1 == null || chapter1.Count == 0) return;
+            activeLevelIndex = Mathf.Clamp(index, 0, chapter1.Count - 1);
+            activeLevel = chapter1[activeLevelIndex];
+            if (rules.Columns != activeLevel.Columns)
+            {
+                rules.Columns = activeLevel.Columns;
+                RebuildRibbonForColumns(rules.Columns);
+            }
+            levelMap?.SetVisible(false);
+            ribbon?.SetVisible(true);
+            ribbon?.SetKnightVisible(true);
+            ApplyThemeEnvironment();
+            skyBackdrop?.SetMapMode(false, 0f);
+            screen = GameScreen.Playing;
+            hud.SetScreen(GameScreen.Playing);
+            Restart(skipIntro: skipIntro);
+        }
+
+        void StartEndless(bool skipIntro = false)
+        {
+            activeLevel = null;
+            activeLevelIndex = -1;
+            levelMap?.SetVisible(false);
+            ribbon?.SetVisible(true);
+            ribbon?.SetKnightVisible(true);
+            ApplyThemeEnvironment();
+            skyBackdrop?.SetMapMode(false, 0f);
+            screen = GameScreen.Playing;
+            hud.SetScreen(GameScreen.Playing);
+            Restart(skipIntro: skipIntro);
+        }
+
+        void SetPaused(bool paused)
+        {
+            if (paused)
+            {
+                if (screen != GameScreen.Playing || pendingEnd || summary) return;
+                screen = GameScreen.Paused;
+                buffered = false;
+                hud.SyncPause(activeLevel);
+                hud.SetScreen(GameScreen.Paused);
+            }
+            else if (screen == GameScreen.Paused)
+            {
+                screen = GameScreen.Playing;
+                hud.SetScreen(GameScreen.Playing);
+            }
+        }
+
         void Restart(bool skipIntro = false)
         {
             DetachSession();
             jumping = buffered = pendingEnd = summary = courageArmed = false;
+            lastRunWasNewRecord = false;
             inMimicPhase = false;
             currentMimicConfidence = 0;
             jumpProgress = 0;
@@ -575,10 +833,11 @@ namespace Horse.Gameplay
             courageBoostRemaining = 0f;
 
             hud.Reset();
+            hud.SetScreen(GameScreen.Playing);
             hud.ShowTutorial(skipIntro); // Shown right after intro fly-in finishes
             liveRows.Clear();
             hasLastWindow = false;
-            int runSeed = Random.Range(0, int.MaxValue);
+            int runSeed = activeLevel != null ? activeLevel.Seed : Random.Range(0, int.MaxValue);
             currentRunSeed = runSeed;
             ribbon.ResetRows(runSeed);
             scroll = 0;
@@ -587,8 +846,10 @@ namespace Horse.Gameplay
             view.fieldOfView = CameraFovDeg;
             ribbon.Pose(rules.Columns / 2, 0, 0, 0, 0);
 
-            // Core 0.5.0: supports chapter widths 3 / 5 / 7 + soft-start / newbie forgiveness
-            session = new GameSession(runSeed, profile, rules, runsPlayed: profile.RunsPlayed);
+            // Core 0.6.0: launch either Chapter 1 LevelDefinition or Endless session!
+            session = activeLevel != null
+                ? activeLevel.CreateSession(profile, rules, runsPlayed: profile.RunsPlayed)
+                : new GameSession(runSeed, profile, rules, runsPlayed: profile.RunsPlayed);
             session.OnRowSpawned += HandleRowSpawned;
             session.OnWindowStarted += ShowMoves;
             session.OnMoved += BeginJump;
@@ -603,7 +864,7 @@ namespace Horse.Gameplay
             UpdateStatus();
             if (skipIntro) PlaceTutorial();
 #if DEVELOPMENT_BUILD
-            Debug.Log($"RideSession seed={runSeed} cols={rules.Columns} runsPlayed={profile.RunsPlayed} newbie={session.IsNewbieRun}");
+            Debug.Log($"RideSession mode={(activeLevel != null ? activeLevel.Id : "endless")} seed={runSeed} cols={rules.Columns} runsPlayed={profile.RunsPlayed} newbie={session.IsNewbieRun}");
 #endif
         }
 
@@ -687,25 +948,57 @@ namespace Horse.Gameplay
             Vector2 position = pointer.position.ReadValue();
             if (hud.IsSettingsOpen)
             {
+                PlaySfx(audioSynth.UiClick, .6f, 1f);
                 HandleSettingsAction(hud.HandleSettingsTap(position));
                 return;
             }
-            if (hud.IsSettingsButtonTap(position))
+
+            if (screen == GameScreen.MainMenu)
             {
-                OpenSettings(true);
+                HandleMenuAction(hud.HandleMenuTap(position));
                 return;
             }
-            if (summary)
+
+            // LevelMap handles press/drag/release cleanly in UpdateLevelMapPointer()
+            if (screen == GameScreen.LevelMap)
+                return;
+
+            if (screen == GameScreen.Paused || screen == GameScreen.LevelComplete || screen == GameScreen.LevelFailed)
             {
-                if (hud.IsExportTap(position))
+                HandleMenuAction(hud.HandleMenuTap(position));
+                return;
+            }
+
+            if (screen == GameScreen.EndlessSummary)
+            {
+                if (hud.IsEndlessMenuTap(position))
                 {
+                    PlaySfx(audioSynth.UiClick, .6f, 1f);
+                    EnterMainMenu();
+                }
+                else if (hud.IsExportTap(position))
+                {
+                    PlaySfx(audioSynth.UiClick, .6f, 1f);
                     bool exported = stats.TryExport();
                     hud.ShowExportResult(exported);
                 }
-                else Restart();
+                else
+                {
+                    PlaySfx(audioSynth.UiClick, .6f, 1f);
+                    StartEndless();
+                }
                 return;
             }
-            // Input locked during start cinematic fly-in and during death orbit!
+
+            // In-game Gear icon -> Pause menu (Settings live in Main Menu!)
+            if (hud.IsSettingsButtonTap(position))
+            {
+                PlaySfx(audioSynth.UiClick, .65f, 1f);
+                SetPaused(true);
+                return;
+            }
+
+            // Input locked during start cinematic fly-in and during end orbit!
             if (inIntro || pendingEnd) return;
             if (jumping)
             {
@@ -717,6 +1010,120 @@ namespace Horse.Gameplay
             TryMoveAt(position);
         }
 
+        void HandleMenuAction(MenuAction action)
+        {
+            if (action == MenuAction.None) return;
+            PlaySfx(audioSynth.UiClick, .65f, 1f);
+            switch (action)
+            {
+                case MenuAction.PlayCampaign:
+                    EnterLevelMap();
+                    break;
+                case MenuAction.PlayEndless:
+                    StartEndless();
+                    break;
+                case MenuAction.OpenSettings:
+                    OpenSettings(true);
+                    break;
+                case MenuAction.BackToMenu:
+                    EnterMainMenu();
+                    break;
+                case MenuAction.StartSelectedLevel:
+                    if (levelMap != null && progressStore.Data.IsUnlocked(chapter1, levelMap.SelectedIndex))
+                        StartLevel(levelMap.SelectedIndex);
+                    break;
+                case MenuAction.ResumeGame:
+                    SetPaused(false);
+                    break;
+                case MenuAction.RetryRun:
+                    if (activeLevel != null && activeLevelIndex >= 0) StartLevel(activeLevelIndex, skipIntro: true);
+                    else StartEndless(skipIntro: true);
+                    break;
+                case MenuAction.OpenLevelMap:
+                    EnterLevelMap(activeLevelIndex >= 0 ? (int?)activeLevelIndex : null);
+                    break;
+                case MenuAction.NextLevel:
+                    if (activeLevelIndex + 1 < chapter1.Count)
+                        StartLevel(activeLevelIndex + 1);
+                    else
+                        EnterLevelMap(activeLevelIndex);
+                    break;
+            }
+        }
+
+        void UpdateLevelMapPointer()
+        {
+            if (screen != GameScreen.LevelMap || hud.IsSettingsOpen || levelMap == null) return;
+
+            var mouse = Mouse.current;
+            if (mouse != null)
+            {
+                float wheelY = mouse.scroll.ReadValue().y;
+                if (Mathf.Abs(wheelY) > .01f)
+                    levelMap.SetScrollTarget(levelMap.ScrollZ + wheelY * .018f);
+            }
+
+            var ptr = Pointer.current;
+            if (ptr == null) return;
+            Vector2 pos = ptr.position.ReadValue();
+            bool pressed = ptr.press.isPressed;
+
+            if (pressed && !mapPointerDown)
+            {
+                mapPointerDown = true;
+                mapDragging = false;
+                mapPointerDownPos = mapPointerLastPos = pos;
+            }
+            else if (pressed && mapPointerDown)
+            {
+                Vector2 delta = pos - mapPointerLastPos;
+                mapPointerLastPos = pos;
+                if (!mapDragging && !hud.IsPointOnMapChrome(mapPointerDownPos) && Vector2.Distance(pos, mapPointerDownPos) > 12f)
+                {
+                    mapDragging = true;
+                    levelMap.BeginDrag();
+                }
+                if (mapDragging)
+                    levelMap.DragByPixels(delta.y, Screen.height);
+            }
+            else if (!pressed && mapPointerDown)
+            {
+                bool wasDragging = mapDragging;
+                mapPointerDown = false;
+                mapDragging = false;
+                if (wasDragging)
+                {
+                    levelMap.EndDrag();
+                    return;
+                }
+
+                // Clean tap on Level Map UI or a 3D floating island
+                MenuAction act = hud.HandleMenuTap(pos);
+                if (act != MenuAction.None)
+                {
+                    HandleMenuAction(act);
+                    return;
+                }
+
+                if (hud.TryPickMapBadge(pos, out int idx) || levelMap.TryPickIsland(view, pos, out idx))
+                {
+                    bool unlocked = progressStore.Data.IsUnlocked(chapter1, idx);
+                    if (unlocked && idx == levelMap.SelectedIndex)
+                    {
+                        PlaySfx(audioSynth.UiClick, .72f, 1.08f);
+                        StartLevel(idx);
+                    }
+                    else
+                    {
+                        PlaySfx(audioSynth.UiClick, .55f, unlocked ? 1f : .72f);
+                        levelMap.SelectIsland(idx, scrollToIt: true);
+                        if (!unlocked) levelMap.NudgeLockedIsland(idx);
+                        hud.SyncLevelMap(chapter1, progressStore.Data, levelMap.SelectedIndex, levelMap.CurrentFrontierIndex);
+                    }
+                }
+            }
+        }
+
         void HandleSettingsAction(SettingsAction action)
         {
             switch (action)
@@ -725,15 +1132,31 @@ namespace Horse.Gameplay
                     OpenSettings(false);
                     break;
                 case SettingsAction.ThemeDream:
-                    if (dreamThemeAsset) SetTheme(dreamThemeAsset);
+                    if (dreamThemeAsset)
+                    {
+                        PlayerPrefs.SetInt(PrefThemeIsDream, 1);
+                        PlayerPrefs.Save();
+                        SetTheme(dreamThemeAsset);
+                        if (screen == GameScreen.MainMenu) ResetScenicMenuRibbon();
+                    }
                     break;
                 case SettingsAction.ThemeDungeon:
-                    if (dungeonThemeAsset) SetTheme(dungeonThemeAsset);
+                    if (dungeonThemeAsset)
+                    {
+                        PlayerPrefs.SetInt(PrefThemeIsDream, 0);
+                        PlayerPrefs.Save();
+                        SetTheme(dungeonThemeAsset);
+                        if (screen == GameScreen.MainMenu) ResetScenicMenuRibbon();
+                    }
                     break;
                 case SettingsAction.PresetJelly:
+                    PlayerPrefs.SetInt(PrefTilePreset, 0);
+                    PlayerPrefs.Save();
                     SetTilePreset(0);
                     break;
                 case SettingsAction.PresetHoney:
+                    PlayerPrefs.SetInt(PrefTilePreset, 1);
+                    PlayerPrefs.Save();
                     SetTilePreset(1);
                     break;
                 case SettingsAction.BackgroundNext:
@@ -815,6 +1238,7 @@ namespace Horse.Gameplay
         {
             profile.RecordRun(session);
             SaveProfile();
+            lastRunWasNewRecord = progressStore.Record(session);
             ComputeRunFps(out float avgFps, out float minFps);
             if (!stats.Record(run, firstMoveMs, avgFps, minFps))
                 hud.ShowStatsSaveError();
@@ -869,10 +1293,30 @@ namespace Horse.Gameplay
         {
             inDeathOrbit = false;
             summary = true;
-            hud.End(session.Summary);
-            Sound(theme.end);
+
+            if (session != null && session.IsLevel && session.LevelResult != null && activeLevel != null)
+            {
+                LevelResult lr = session.LevelResult;
+                if (lr.Completed)
+                {
+                    screen = GameScreen.LevelComplete;
+                    hud.ShowLevelComplete(activeLevel, activeLevelIndex, lr, lastRunWasNewRecord, activeLevelIndex + 1 < chapter1.Count);
+                }
+                else
+                {
+                    screen = GameScreen.LevelFailed;
+                    hud.ShowLevelFailed(activeLevel, activeLevelIndex, lr, session.Summary);
+                    PlaySfx(audioSynth.LevelFailTone, .75f, 1f);
+                }
+            }
+            else
+            {
+                screen = GameScreen.EndlessSummary;
+                hud.End(session.Summary);
+                Sound(theme.end);
+            }
 #if DEVELOPMENT_BUILD
-            Debug.Log($"RideDossier score={session.Summary.Score} moves={session.Summary.MovesTotal} read={session.Summary.ReadCount} fooled={session.Summary.FooledCount}");
+            Debug.Log($"RideDossier screen={screen} score={session.Summary.Score} moves={session.Summary.MovesTotal} read={session.Summary.ReadCount} fooled={session.Summary.FooledCount}");
 #endif
         }
 
@@ -915,9 +1359,62 @@ namespace Horse.Gameplay
         {
             CheckLiveThemeSwitches();
             float rawDt = Time.deltaTime;
-            float unscaledDt = Time.unscaledDeltaTime;
+            float unscaledDt = Time.captureFramerate > 0 ? Time.deltaTime : Time.unscaledDeltaTime;
             SampleQualityAutoGuard(unscaledDt);
             FitCamera();
+
+            // ---- Main Menu: slow scenic flyover across the sunlit Dream world
+            if (screen == GameScreen.MainMenu)
+            {
+                menuFlyClock += unscaledDt;
+                menuScroll += unscaledDt * .72f;
+                FeedScenicMenuRows();
+                ribbon.Pose(rules.Columns * .5f - .5f, menuScroll, 0f, 0f, menuScroll);
+                ApplyMenuFlyoverCamera(unscaledDt);
+                ribbon.AnimateVisuals(unscaledDt);
+                skyBackdrop?.Tick(view, unscaledDt, menuScroll, 0f);
+                hud.Animate(unscaledDt);
+#if DEVELOPMENT_BUILD
+                hud.SampleFps(unscaledDt, "menu");
+#endif
+                return;
+            }
+
+            // ---- 3D Level Map: 20 floating Chapter 1 islands + smooth camera scroll
+            if (screen == GameScreen.LevelMap)
+            {
+                UpdateLevelMapPointer();
+                levelMap.Tick(unscaledDt);
+                levelMap.GetCameraPose(out Vector3 mPos, out Quaternion mRot, out float mFov);
+                view.transform.SetPositionAndRotation(mPos, mRot);
+                view.fieldOfView = mFov;
+                Shader.SetGlobalVector(HeroPosGlobalProp, new Vector4(0f, 0f, levelMap.ScrollZ, 0f));
+                skyBackdrop?.SetMapMode(true, levelMap.ScrollZ);
+                skyBackdrop?.Tick(view, unscaledDt, levelMap.ScrollZ * .35f, 0f);
+                hud.UpdateLevelMapBadges(levelMap, view);
+                hud.Animate(unscaledDt);
+#if DEVELOPMENT_BUILD
+                hud.SampleFps(unscaledDt, "map");
+#endif
+                return;
+            }
+
+            // ---- Paused / End overlays: keep sky & star celebration animations alive, freeze gameplay simulation
+            if (screen == GameScreen.Paused || screen == GameScreen.LevelComplete
+                || screen == GameScreen.LevelFailed || screen == GameScreen.EndlessSummary || IsSettingsOpen)
+            {
+                ApplyCameraPose(unscaledDt);
+                ribbon.AnimateVisuals(0f);
+                skyBackdrop?.Tick(view, unscaledDt, scroll, ribbon.MimicTintBlend);
+                SyncPhaseBackdrop();
+                hud.Animate(unscaledDt);
+#if DEVELOPMENT_BUILD
+                hud.SampleFps(unscaledDt, screen == GameScreen.Paused ? "pause" : "summary");
+#endif
+                return;
+            }
+
+            if (session == null) return;
 
             // Micro slow-motion (Mimic bite / BLUFF) & short Courage speed-up burst
             float simScale = 1f;
@@ -933,18 +1430,6 @@ namespace Horse.Gameplay
                 simScale = Mathf.Lerp(1f, juice.courageBoostScale, boostT * boostT);
             }
             float simDt = rawDt * simScale;
-
-            // 1. Start cinematic fly-in (1.25s) — paused cleanly while Settings overlay is open
-            bool paused = IsSettingsOpen;
-            if (paused)
-            {
-                ApplyCameraPose(unscaledDt);
-                ribbon.AnimateVisuals(0f);
-                skyBackdrop?.Tick(view, unscaledDt, scroll, ribbon.MimicTintBlend);
-                SyncPhaseBackdrop();
-                hud.Animate(unscaledDt);
-                return;
-            }
 
             if (inIntro)
             {
@@ -1040,11 +1525,14 @@ namespace Horse.Gameplay
                 ribbon.Pose(poseCol, poseRow, landHop, landSquash, scroll, poseTilt);
             }
 
-            // Death orbit (runs after any final bite slow-mo finishes, then opens Dossier)
+            // End orbit (quick joyful settle on Level Complete; cinematic orbit on failure/endless)
             if (inDeathOrbit && dramaticSlowRemaining <= 0f)
             {
                 deathOrbitTime += unscaledDt;
-                if (deathOrbitTime >= DeathOrbitDuration)
+                float orbitLen = (session.IsLevel && session.LevelResult != null && session.LevelResult.Completed)
+                    ? LevelCompleteOrbitDuration
+                    : DeathOrbitDuration;
+                if (deathOrbitTime >= orbitLen)
                     ShowSummary();
             }
 
@@ -1166,8 +1654,29 @@ namespace Horse.Gameplay
             hud.PlaceTutorial(Mathf.Min(Mathf.Max(.58f, top + .16f), hud.BoardTopViewportY - .06f));
         }
 
-        void UpdateStatus() => hud.Status(session.Score, (float)session.Energy / session.MaxEnergy,
-            session.FooledStreak, !pendingEnd && (courageArmed || session.IsCourageActive));
+        void ApplyMenuFlyoverCamera(float unscaledDt)
+        {
+            // Slow surreal flyover gliding above the floating Dream board, clouds & distant islands
+            float swayX = Mathf.Sin(menuFlyClock * .30f) * 1.45f;
+            float hoverY = 6.9f + Mathf.Sin(menuFlyClock * .44f) * .48f;
+            Vector3 pos = new Vector3(swayX, hoverY, -7.8f);
+            Vector3 target = new Vector3(swayX * .22f, .55f, 8.8f);
+            Quaternion rot = Quaternion.LookRotation((target - pos).normalized, Vector3.up);
+            view.transform.SetPositionAndRotation(pos, rot);
+            view.fieldOfView = 42f;
+        }
+
+        void UpdateStatus()
+        {
+            if (session == null) return;
+            float energyNorm = (activeLevel != null && !activeLevel.Mechanics.Energy)
+                ? 1f
+                : (float)session.Energy / Mathf.Max(1, session.MaxEnergy);
+            int goalRow = activeLevel != null ? activeLevel.GoalRow : 0;
+            int currentRow = session.Horse.Row;
+            hud.Status(session.Score, energyNorm, session.FooledStreak,
+                !pendingEnd && (courageArmed || session.IsCourageActive), goalRow, currentRow);
+        }
 
         void AnimateJump()
         {
@@ -1333,6 +1842,8 @@ namespace Horse.Gameplay
             press?.Dispose();
             DetachSession();
             ribbon?.Dispose();
+            levelMap?.Dispose();
+            hud?.Dispose();
             skyBackdrop?.Dispose();
             audioSynth?.Dispose();
         }

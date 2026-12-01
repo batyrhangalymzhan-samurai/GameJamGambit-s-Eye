@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Horse.Core;
 using UnityEngine;
 using UnityEngine.UI;
@@ -20,20 +22,22 @@ namespace Horse.Gameplay
         Width7
     }
 
-    internal sealed class RideHud
+    internal sealed class RideHud : IDisposable
     {
         const float ReferenceWidth = 390, HeaderBottom = 92, EyeDeckHeight = 52;
         const float TopZoneHeight = HeaderBottom + EyeDeckHeight + 8;
         const float FeedbackSeconds = .66f;
 
-        readonly RectTransform canvasRect, safe, topBackdrop, track, fill, exportButton, settingsButton, tutorial;
+        readonly RectTransform canvasRect, safe, topBackdrop, track, fill, exportButton, endlessMenuButton, settingsButton, tutorial;
+        readonly GameObject gameplayHudGroup;
+        readonly MenuScreensUi menus;
         readonly RectTransform[] sparks = new RectTransform[8];
         readonly Image[] eyeSegments = new Image[5];
         readonly Image[] gearIconParts = new Image[6];
         readonly Image topBackdropImg, headerImg, trackImg, fillImg, eyeFrameImg, eyeRecess, eyeDivider;
-        readonly Image settingsBtnBg, gearInnerHole, tutorialBg, cardBg, cardDivider, exportBg, flash;
-        readonly Text energyLabel, scoreLabel, counter, streak;
-        readonly Text titleLabel, guessedHeading, bluffsHeading, exportLabel;
+        readonly Image settingsBtnBg, gearInnerHole, tutorialBg, cardBg, cardDivider, exportBg, endlessMenuBg, flash;
+        readonly Text energyLabel, scoreLabel, counter, streak, tutorialLabel;
+        readonly Text titleLabel, guessedHeading, bluffsHeading, exportLabel, endlessMenuLabel;
         readonly Text result, total, guessed, bluffs, style, exportStatus;
         readonly GameObject card;
 
@@ -85,11 +89,14 @@ namespace Horse.Gameplay
         // Cached Settings state for live theme re-tinting
         bool stIsDream = true, stFastMode;
         int stPresetIdx, stBoardWidth = 5;
-        string stBgName = "Пэрриш";
+        string stBgName = GameStrings.OptBgParrish;
+        int displayedGoalRow = -1, displayedGoalDist = -1;
+        GameScreen currentScreen = GameScreen.MainMenu;
 
         public bool IsSettingsOpen => settingsOverlay && settingsOverlay.activeSelf;
+        public GameScreen CurrentScreen => currentScreen;
 
-        public RideHud(Transform parent, ThemeData theme, int courageThreshold)
+        public RideHud(Transform parent, ThemeData theme, int courageThreshold, Action<int> onStarPopped = null)
         {
             this.theme = theme;
             this.courageThreshold = courageThreshold;
@@ -124,13 +131,17 @@ namespace Horse.Gameplay
             safe = Rect("Safe area", canvasRect);
             Layout();
 
-            headerImg = Panel(safe, "Status", theme.hudPanelColor);
+            var hudGroupRect = Rect("GameplayHudGroup", safe);
+            Stretch(hudGroupRect);
+            gameplayHudGroup = hudGroupRect.gameObject;
+
+            headerImg = Panel(hudGroupRect, "Status", theme.hudPanelColor);
             var header = headerImg.rectTransform;
             header.anchorMin = new Vector2(0, 1);
             header.anchorMax = Vector2.one;
             header.offsetMin = new Vector2(12, -HeaderBottom);
             header.offsetMax = new Vector2(-12, -8);
-            energyLabel = Label(header, theme.energy, 12, theme.mint, TextAnchor.MiddleLeft);
+            energyLabel = Label(header, GameStrings.HudEnergy, 12, theme.mint, TextAnchor.MiddleLeft);
             Place(energyLabel.rectTransform, new Vector2(0, 1), new Vector2(14, -20), new Vector2(140, 24), new Vector2(0, .5f));
             trackImg = Panel(header, "Reserve", theme.hudTrackColor);
             track = trackImg.rectTransform;
@@ -138,15 +149,15 @@ namespace Horse.Gameplay
             fillImg = Panel(track, "Energy", theme.mint);
             fill = fillImg.rectTransform;
             Stretch(fill);
-            scoreLabel = Label(header, theme.score, 11, theme.ivory, TextAnchor.MiddleRight);
+            scoreLabel = Label(header, GameStrings.HudScore, 11, theme.ivory, TextAnchor.MiddleRight);
             Place(scoreLabel.rectTransform, Vector2.one, new Vector2(-14, -15), new Vector2(105, 20), new Vector2(1, .5f));
             counter = Label(header, "0", 28, Color.white, TextAnchor.MiddleRight);
             Place(counter.rectTransform, Vector2.one, new Vector2(-14, -44), new Vector2(120, 34), new Vector2(1, .5f));
             streak = Label(header, "", 12, theme.ivory, TextAnchor.MiddleLeft);
-            Place(streak.rectTransform, Vector2.zero, new Vector2(14, 15), new Vector2(210, 19), new Vector2(0, .5f));
+            Place(streak.rectTransform, Vector2.zero, new Vector2(14, 15), new Vector2(226, 19), new Vector2(0, .5f));
 
             // Dedicated Mimic Eye docked cleanly above the board
-            eyeFrameImg = Panel(safe, "Mimic eye frame", theme.hudPanelColor);
+            eyeFrameImg = Panel(hudGroupRect, "Mimic eye frame", theme.hudPanelColor);
             var eyeFrame = eyeFrameImg.rectTransform;
             Place(eyeFrame, new Vector2(.5f, 1), new Vector2(0, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
                 new Vector2(142, 42), new Vector2(.5f, .5f));
@@ -169,8 +180,8 @@ namespace Horse.Gameplay
             pupil.rectTransform.localRotation = Quaternion.Euler(0, 0, 45f);
             eyeSegments[seg] = pupil;
 
-            // Clean Settings Gear Icon button (replaces JELLY/HONEY & FX buttons on the gameplay bar)
-            settingsBtnBg = Panel(safe, "Settings gear button", theme.hudButtonBg);
+            // In-game Gear-Pause icon button
+            settingsBtnBg = Panel(hudGroupRect, "Pause gear button", theme.hudButtonBg);
             settingsButton = settingsBtnBg.rectTransform;
             Place(settingsButton, new Vector2(1, 1), new Vector2(-12, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
                 new Vector2(38, 38), new Vector2(1, .5f));
@@ -179,35 +190,43 @@ namespace Horse.Gameplay
             tutorialBg = Panel(canvasRect, "First moves", theme.hudTutorialBg);
             tutorial = tutorialBg.rectTransform;
             Place(tutorial, new Vector2(.5f, .60f), Vector2.zero, new Vector2(354, 46), Vector2.one * .5f);
-            var tutorialLabel = Label(tutorial, "Нажми на светящуюся клетку", 20, Color.white, TextAnchor.MiddleCenter);
+            tutorialLabel = Label(tutorial, GameStrings.HudTutorial, 20, Color.white, TextAnchor.MiddleCenter);
             tutorialLabel.fontStyle = FontStyle.Bold;
             Stretch(tutorialLabel.rectTransform);
 
-            // End-of-run Dossier card
+            // Endless mode End-of-run Dossier card
             cardBg = Panel(safe, "Dossier", theme.hudPanelColor);
             card = cardBg.gameObject;
-            Place((RectTransform)card.transform, Vector2.one * .5f, Vector2.zero, new Vector2(312, 264), Vector2.one * .5f);
-            titleLabel = Label(card.transform, theme.summary, 17, theme.mint, TextAnchor.MiddleCenter);
-            Center(titleLabel.rectTransform, 106, 25);
+            Place((RectTransform)card.transform, Vector2.one * .5f, Vector2.zero, new Vector2(316, 304), Vector2.one * .5f);
+            titleLabel = Label(card.transform, GameStrings.DossierTitle, 17, theme.mint, TextAnchor.MiddleCenter);
+            titleLabel.fontStyle = FontStyle.Bold;
+            Center(titleLabel.rectTransform, 124, 25);
             total = Label(card.transform, "", 28, theme.ivory, TextAnchor.MiddleCenter);
-            Center(total.rectTransform, 72, 36);
-            guessed = Metric("УГАДАНО", -70, out guessedHeading);
-            bluffs = Metric("БЛЕФЫ", 70, out bluffsHeading);
-            style = Label(card.transform, "", 16, theme.ivory, TextAnchor.MiddleCenter);
-            Center(style.rectTransform, -24, 24);
+            Center(total.rectTransform, 88, 36);
+            guessed = Metric(GameStrings.MetricGuessed, -70, out guessedHeading);
+            bluffs = Metric(GameStrings.MetricBluffs, 70, out bluffsHeading);
+            style = Label(card.transform, "", 15, theme.ivory, TextAnchor.MiddleCenter);
+            Center(style.rectTransform, -10, 24);
             cardDivider = Panel(card.transform, "Divider", theme.hudTrackColor);
-            Center(cardDivider.rectTransform, -43, 1);
-            var prompt = Label(card.transform, theme.restart, 13, Color.white, TextAnchor.MiddleCenter);
-            Place(prompt.rectTransform, Vector2.one * .5f, new Vector2(-69, -75), new Vector2(133, 42), Vector2.one * .5f);
+            Center(cardDivider.rectTransform, -30, 1);
+            var prompt = Label(card.transform, GameStrings.EndlessRestartHint, 13, Color.white, TextAnchor.MiddleCenter);
+            Place(prompt.rectTransform, Vector2.one * .5f, new Vector2(-70, -64), new Vector2(134, 40), Vector2.one * .5f);
             exportBg = Panel(card.transform, "Export", theme.mint);
             exportButton = exportBg.rectTransform;
-            Place(exportButton, Vector2.one * .5f, new Vector2(70, -75), new Vector2(132, 42), Vector2.one * .5f);
-            exportLabel = Label(exportButton, "Экспорт", 15, theme.background, TextAnchor.MiddleCenter);
+            Place(exportButton, Vector2.one * .5f, new Vector2(70, -64), new Vector2(132, 40), Vector2.one * .5f);
+            exportLabel = Label(exportButton, GameStrings.BtnExport, 14, theme.background, TextAnchor.MiddleCenter);
+            exportLabel.fontStyle = FontStyle.Bold;
             Stretch(exportLabel.rectTransform);
+            endlessMenuBg = Panel(card.transform, "EndlessBackMenu", theme.hudButtonBg);
+            endlessMenuButton = endlessMenuBg.rectTransform;
+            Place(endlessMenuButton, Vector2.one * .5f, new Vector2(0, -112), new Vector2(272, 36), Vector2.one * .5f);
+            endlessMenuLabel = Label(endlessMenuButton, GameStrings.BtnMainMenu, 14, theme.ivory, TextAnchor.MiddleCenter);
+            endlessMenuLabel.fontStyle = FontStyle.Bold;
+            Stretch(endlessMenuLabel.rectTransform);
             exportStatus = Label(card.transform, "", 12, theme.ivory, TextAnchor.MiddleCenter);
-            Center(exportStatus.rectTransform, -111, 22);
+            Center(exportStatus.rectTransform, -140, 20);
 
-            result = Label(safe, "", 28, theme.amber, TextAnchor.MiddleCenter);
+            result = Label(hudGroupRect, "", 28, theme.amber, TextAnchor.MiddleCenter);
             Place(result.rectTransform, new Vector2(.5f, .44f), Vector2.zero, new Vector2(340, 44), Vector2.one * .5f);
 
             for (int i = 0; i < sparks.Length; i++)
@@ -217,8 +236,11 @@ namespace Horse.Gameplay
                 spark.localRotation = Quaternion.Euler(0, 0, 35 + 12 * i);
             }
 
-            // Settings Modal Overlay (Theme, Tile Preset, Background, FX, + Debug 3/5/7 Width)
-            var dimBg = Panel(canvasRect, "Settings overlay", new Color(0.02f, 0.04f, 0.12f, 0.62f));
+            // 0.7.0 Screen overlays (Main Menu, Level Map, Pause, Level Complete, Level Failed)
+            menus = new MenuScreensUi(safe, font, theme, onStarPopped);
+
+            // Settings Modal Overlay (opened from Main Menu -> "Настройки"; renders on top of all screens!)
+            var dimBg = Panel(canvasRect, "Settings overlay", new Color(0.02f, 0.04f, 0.12f, 0.68f));
             Stretch(dimBg.rectTransform);
             settingsOverlay = dimBg.gameObject;
 
@@ -232,7 +254,7 @@ namespace Horse.Gameplay
             Place(settingsCardRect, Vector2.one * .5f, new Vector2(0f, -12f), new Vector2(332f, modalH), Vector2.one * .5f);
 
             float topY = modalH * .5f - 28f;
-            settingsTitle = Label(settingsCardRect, "НАСТРОЙКИ", 17, theme.mint, TextAnchor.MiddleCenter);
+            settingsTitle = Label(settingsCardRect, GameStrings.SettingsTitle, 17, theme.mint, TextAnchor.MiddleCenter);
             settingsTitle.fontStyle = FontStyle.Bold;
             Place(settingsTitle.rectTransform, Vector2.one * .5f, new Vector2(0f, topY), new Vector2(240f, 28f), Vector2.one * .5f);
 
@@ -242,32 +264,27 @@ namespace Horse.Gameplay
             float rowY = topY - 54f;
             const float rowStep = 50f;
 
-            // Row 0: Theme (Dream / Dungeon)
-            settingsRowLabels[0] = MakeSettingsRowLabel(settingsCardRect, "ТЕМА", rowY);
-            btnThemeDream = MakeSettingsOption(settingsCardRect, "Dream", 24f, rowY, 84f, out imgThemeDream, out lblThemeDream);
-            btnThemeDungeon = MakeSettingsOption(settingsCardRect, "Dungeon", 114f, rowY, 84f, out imgThemeDungeon, out lblThemeDungeon);
+            settingsRowLabels[0] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowTheme, rowY);
+            btnThemeDream = MakeSettingsOption(settingsCardRect, GameStrings.OptThemeDream, 24f, rowY, 84f, out imgThemeDream, out lblThemeDream);
+            btnThemeDungeon = MakeSettingsOption(settingsCardRect, GameStrings.OptThemeDungeon, 114f, rowY, 84f, out imgThemeDungeon, out lblThemeDungeon);
             rowY -= rowStep;
 
-            // Row 1: Tile Preset (Желе / Мёд)
-            settingsRowLabels[1] = MakeSettingsRowLabel(settingsCardRect, "ПЛИТКИ", rowY);
-            btnPresetJelly = MakeSettingsOption(settingsCardRect, "Желе", 24f, rowY, 84f, out imgPresetJelly, out lblPresetJelly);
-            btnPresetHoney = MakeSettingsOption(settingsCardRect, "Мёд", 114f, rowY, 84f, out imgPresetHoney, out lblPresetHoney);
+            settingsRowLabels[1] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowTiles, rowY);
+            btnPresetJelly = MakeSettingsOption(settingsCardRect, GameStrings.OptTileJelly, 24f, rowY, 84f, out imgPresetJelly, out lblPresetJelly);
+            btnPresetHoney = MakeSettingsOption(settingsCardRect, GameStrings.OptTileHoney, 114f, rowY, 84f, out imgPresetHoney, out lblPresetHoney);
             rowY -= rowStep;
 
-            // Row 2: Background (BackgroundTheme selector)
-            settingsRowLabels[2] = MakeSettingsRowLabel(settingsCardRect, "ФОН", rowY);
-            btnBackground = MakeSettingsOption(settingsCardRect, "Пэрриш", 69f, rowY, 174f, out imgBackground, out lblBackground);
+            settingsRowLabels[2] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowBackground, rowY);
+            btnBackground = MakeSettingsOption(settingsCardRect, GameStrings.OptBgParrish, 69f, rowY, 174f, out imgBackground, out lblBackground);
             rowY -= rowStep;
 
-            // Row 3: Graphics / FX (Макс / Быстр)
-            settingsRowLabels[3] = MakeSettingsRowLabel(settingsCardRect, "ГРАФИКА", rowY);
-            btnFxHigh = MakeSettingsOption(settingsCardRect, "Макс", 24f, rowY, 84f, out imgFxHigh, out lblFxHigh);
-            btnFxFast = MakeSettingsOption(settingsCardRect, "Быстр", 114f, rowY, 84f, out imgFxFast, out lblFxFast);
+            settingsRowLabels[3] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowGraphics, rowY);
+            btnFxHigh = MakeSettingsOption(settingsCardRect, GameStrings.OptQualityHigh, 24f, rowY, 84f, out imgFxHigh, out lblFxHigh);
+            btnFxFast = MakeSettingsOption(settingsCardRect, GameStrings.OptQualityFast, 114f, rowY, 84f, out imgFxFast, out lblFxFast);
             rowY -= rowStep;
 
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
-            // Row 4 (Debug only): Core 0.5.0 Board Width 3 / 5 / 7
-            settingsRowLabels[4] = MakeSettingsRowLabel(settingsCardRect, "ШИРИНА", rowY);
+            settingsRowLabels[4] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowWidth, rowY);
             btnWidth3 = MakeSettingsOption(settingsCardRect, "3", 8f, rowY, 52f, out imgWidth3, out lblWidth3);
             btnWidth5 = MakeSettingsOption(settingsCardRect, "5", 69f, rowY, 52f, out imgWidth5, out lblWidth5);
             btnWidth7 = MakeSettingsOption(settingsCardRect, "7", 130f, rowY, 52f, out imgWidth7, out lblWidth7);
@@ -277,7 +294,7 @@ namespace Horse.Gameplay
             settingsCloseBg = Panel(settingsCardRect, "Close settings", theme.mint);
             settingsCloseBtn = settingsCloseBg.rectTransform;
             Place(settingsCloseBtn, Vector2.one * .5f, new Vector2(0f, -modalH * .5f + 32f), new Vector2(156f, 36f), Vector2.one * .5f);
-            settingsCloseLabel = Label(settingsCloseBtn, "Закрыть", 14, theme.background, TextAnchor.MiddleCenter);
+            settingsCloseLabel = Label(settingsCloseBtn, GameStrings.BtnClose, 14, theme.background, TextAnchor.MiddleCenter);
             settingsCloseLabel.fontStyle = FontStyle.Bold;
             Stretch(settingsCloseLabel.rectTransform);
             settingsOverlay.SetActive(false);
@@ -291,6 +308,7 @@ namespace Horse.Gameplay
 #endif
             ApplyTheme(theme);
             Reset();
+            SetScreen(GameScreen.MainMenu);
         }
 
         static void BuildGearIcon(RectTransform parent, Color gearColor, Color holeColor, Image[] parts, out Image innerHole)
@@ -380,6 +398,8 @@ namespace Horse.Gameplay
             exportBg.color = theme.mint;
             exportLabel.color = theme.background;
             exportStatus.color = theme.ivory;
+            if (endlessMenuBg) endlessMenuBg.color = btnCol;
+            if (endlessMenuLabel) endlessMenuLabel.color = theme.ivory;
 
             settingsCardBg.color = new Color(panelCol.r, panelCol.g, panelCol.b, .95f);
             settingsTitle.color = theme.mint;
@@ -389,11 +409,86 @@ namespace Horse.Gameplay
             for (int i = 0; i < settingsRowLabels.Length; i++)
                 if (settingsRowLabels[i]) settingsRowLabels[i].color = theme.ivory;
 
+            menus?.ApplyTheme(theme);
+
 #if DEVELOPMENT_BUILD
             if (fpsBg) fpsBg.color = new Color(tutCol.r, tutCol.g, tutCol.b, .88f);
 #endif
             RefreshSettingsVisuals();
         }
+
+        public void SetScreen(GameScreen screen)
+        {
+            currentScreen = screen;
+            bool showPlayHud = screen == GameScreen.Playing || screen == GameScreen.Paused
+                || screen == GameScreen.LevelComplete || screen == GameScreen.LevelFailed
+                || screen == GameScreen.EndlessSummary;
+            if (topBackdrop) topBackdrop.gameObject.SetActive(showPlayHud);
+            if (gameplayHudGroup) gameplayHudGroup.SetActive(showPlayHud);
+            if (card) card.SetActive(screen == GameScreen.EndlessSummary);
+            if (!showPlayHud)
+            {
+                ShowTutorial(false);
+                if (result) result.enabled = false;
+                if (flash) flash.enabled = false;
+            }
+            menus?.SetScreen(screen);
+        }
+
+        public void SyncMainMenu(PlayerProgress progress, int totalLevels) => menus?.SyncMainMenu(progress, totalLevels);
+        public void SyncLevelMap(IReadOnlyList<LevelDefinition> chapter, PlayerProgress progress, int selectedIdx, int frontierIdx) =>
+            menus?.SyncLevelMap(chapter, progress, selectedIdx, frontierIdx);
+        public void SyncPause(LevelDefinition activeLevel) => menus?.SyncPause(activeLevel);
+        public void ShowLevelComplete(LevelDefinition level, int levelIndex, LevelResult res, bool isNewRecord, bool hasNextLevel)
+        {
+            OpenSettings(false);
+            feedbackTime = 0;
+            result.enabled = flash.enabled = false;
+            currentScreen = GameScreen.LevelComplete;
+            menus?.ShowLevelComplete(level, levelIndex, res, isNewRecord, hasNextLevel);
+        }
+
+        public void ShowLevelCompletePreview(LevelDefinition level, int levelIndex, int stars, int score, int bluffs,
+            int guessedPercent, bool isNewRecord, bool hasNextLevel)
+        {
+            OpenSettings(false);
+            feedbackTime = 0;
+            result.enabled = flash.enabled = false;
+            SetScreen(GameScreen.LevelComplete);
+            menus?.ShowLevelCompleteValues(level, levelIndex, stars, score, bluffs, guessedPercent, isNewRecord, hasNextLevel);
+        }
+
+        public void ShowLevelFailed(LevelDefinition level, int levelIndex, LevelResult res, RunSummary run)
+        {
+            OpenSettings(false);
+            feedbackTime = 0;
+            result.enabled = flash.enabled = false;
+            currentScreen = GameScreen.LevelFailed;
+            menus?.ShowLevelFailed(level, levelIndex, res, run);
+        }
+
+        public void ShowLevelFailedPreview(LevelDefinition level, int levelIndex, GameOverReason reason,
+            int distance, int goalRow, int score, int guessedPercent, int bluffs, string styleTitle)
+        {
+            OpenSettings(false);
+            feedbackTime = 0;
+            result.enabled = flash.enabled = false;
+            SetScreen(GameScreen.LevelFailed);
+            menus?.ShowLevelFailedValues(level, levelIndex, reason, distance, goalRow, score, guessedPercent, bluffs, styleTitle);
+        }
+
+        public void UpdateLevelMapBadges(LevelMapView mapView, Camera cam) => menus?.UpdateLevelMapBadges(mapView, cam);
+        public MenuAction HandleMenuTap(Vector2 screenPos) => menus != null ? menus.HandleTap(screenPos) : MenuAction.None;
+        public bool IsPointOnMapChrome(Vector2 screenPos) => menus != null && menus.IsPointOnMapChrome(screenPos);
+        public bool TryPickMapBadge(Vector2 screenPos, out int levelIndex)
+        {
+            if (menus != null) return menus.TryPickMapBadge(screenPos, out levelIndex);
+            levelIndex = -1;
+            return false;
+        }
+        public bool IsEndlessMenuTap(Vector2 position) =>
+            endlessMenuButton && endlessMenuButton.gameObject.activeInHierarchy &&
+            RectTransformUtility.RectangleContainsScreenPoint(endlessMenuButton, position);
 
         public void OpenSettings(bool open)
         {
@@ -421,7 +516,7 @@ namespace Horse.Gameplay
             StyleToggle(imgPresetJelly, lblPresetJelly, active: stIsDream && stPresetIdx == 0, enabled: stIsDream);
             StyleToggle(imgPresetHoney, lblPresetHoney, active: stIsDream && stPresetIdx != 0, enabled: stIsDream);
 
-            if (lblBackground) lblBackground.text = stIsDream ? stBgName : "Подземелье";
+            if (lblBackground) lblBackground.text = stIsDream ? stBgName : GameStrings.OptBgDungeon;
             StyleToggle(imgBackground, lblBackground, active: stIsDream, enabled: stIsDream);
 
             StyleToggle(imgFxHigh, lblFxHigh, active: !stFastMode, enabled: true);
@@ -620,18 +715,35 @@ namespace Horse.Gameplay
         public void PlaceTutorial(float viewportY) =>
             tutorial.anchorMin = tutorial.anchorMax = new Vector2(.5f, viewportY);
 
-        public void Status(int score, float energy, int fooledStreak, bool courage)
+        public void Status(int score, float energy, int fooledStreak, bool courage, int goalRow = 0, int currentRow = 0)
         {
             if (score != displayedScore)
             {
                 displayedScore = score;
                 counter.text = score.ToString();
             }
-            if (fooledStreak != displayedStreak || courage != displayedCourage)
+            if (goalRow > 0)
             {
+                int clamped = Mathf.Clamp(currentRow, 0, goalRow);
+                if (goalRow != displayedGoalRow || clamped != displayedGoalDist || courage != displayedCourage)
+                {
+                    displayedGoalRow = goalRow;
+                    displayedGoalDist = clamped;
+                    displayedCourage = courage;
+                    streak.text = courage
+                        ? string.Format(GameStrings.HudCourageFormat, fooledStreak)
+                        : string.Format(GameStrings.HudGoalFormat, clamped, goalRow);
+                    streak.color = courage ? theme.amber : theme.ivory;
+                }
+            }
+            else if (fooledStreak != displayedStreak || courage != displayedCourage || displayedGoalRow > 0)
+            {
+                displayedGoalRow = 0;
                 displayedStreak = fooledStreak;
                 displayedCourage = courage;
-                streak.text = courage ? $"КУРАЖ  •  СЕРИЯ {fooledStreak}" : $"СЕРИЯ {fooledStreak}/{courageThreshold}";
+                streak.text = courage
+                    ? string.Format(GameStrings.HudCourageFormat, fooledStreak)
+                    : string.Format(GameStrings.HudStreakFormat, fooledStreak, courageThreshold);
                 streak.color = courage ? theme.amber : theme.ivory;
             }
             float level = Mathf.Round(Mathf.Clamp01(energy) * 168f) / 168f;
@@ -658,7 +770,7 @@ namespace Horse.Gameplay
             }
 
             if (!move.Predicted && !move.Fooled) return;
-            result.text = move.IsBluff ? theme.bluff : move.Predicted ? theme.predicted : theme.fooled;
+            result.text = move.IsBluff ? GameStrings.FeedbackBluff : move.Predicted ? GameStrings.FeedbackPredicted : GameStrings.FeedbackFooled;
             result.color = move.IsBluff ? theme.bluffGlow : move.Predicted ? theme.danger : theme.amber;
             result.enabled = true;
             feedbackTime = FeedbackSeconds;
@@ -685,35 +797,36 @@ namespace Horse.Gameplay
             OpenSettings(false);
             feedbackTime = 0;
             result.enabled = flash.enabled = false;
-            total.text = $"{theme.score}  {run.Score}";
-            guessed.text = run.ReadCount + run.FooledCount == 0 ? "—" : $"{run.GuessedPercent}%";
+            total.text = string.Format(GameStrings.TotalScoreFormat, run.Score);
+            guessed.text = run.ReadCount + run.FooledCount == 0 ? GameStrings.MetricDash : $"{run.GuessedPercent}%";
             bluffs.text = run.BluffCount.ToString();
-            style.text = $"СТИЛЬ  •  {run.StyleTitle}";
-            card.SetActive(true);
+            style.text = string.Format(GameStrings.StyleFormat, run.StyleTitle);
+            SetScreen(GameScreen.EndlessSummary);
         }
 
         public bool IsExportTap(Vector2 position) =>
             exportButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(exportButton, position);
 
-        public void ShowStatsSaveError() => exportStatus.text = "Статистику пока не удалось записать";
+        public void ShowStatsSaveError() => exportStatus.text = GameStrings.StatsSaveError;
 
         public void ShowExportResult(bool exported)
         {
             if (!exported)
             {
-                exportStatus.text = "Не удалось экспортировать статистику";
+                exportStatus.text = GameStrings.StatsExportError;
                 return;
             }
 #if UNITY_ANDROID && !UNITY_EDITOR
             exportStatus.text = "";
 #else
-            exportStatus.text = "JSON скопирован";
+            exportStatus.text = GameStrings.StatsJsonCopied;
 #endif
         }
 
         public void Animate(float dt)
         {
             Layout();
+            menus?.Animate(dt);
             float flashAlpha = 0f;
             Color flashColor = result.color;
             if (feedbackTime > 0)
@@ -755,6 +868,11 @@ namespace Horse.Gameplay
                 sparks[i].anchoredPosition = Vector2.Lerp(burstOrigin, end, t) + new Vector2(spread, 56f) * arc;
                 sparks[i].gameObject.SetActive(t < 1);
             }
+        }
+
+        public void Dispose()
+        {
+            menus?.Dispose();
         }
     }
 }

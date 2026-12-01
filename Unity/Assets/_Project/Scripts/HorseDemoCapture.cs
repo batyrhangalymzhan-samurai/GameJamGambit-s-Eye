@@ -21,6 +21,7 @@ namespace Horse.Gameplay
         string framesDir;
         bool shotsOnly062;
         bool shotsOnly063;
+        bool capture070;
         HorseGame game;
         int recordedFrames;
         bool savedFullView, savedJellyClose, savedComparePair, savedHoneyClose;
@@ -38,6 +39,7 @@ namespace Horse.Gameplay
             string argDir = FindArg("--horse-capture=");
             bool is062 = false;
             bool is063 = false;
+            bool is070 = false;
             if (string.IsNullOrEmpty(argDir))
             {
                 argDir = FindArg("--horse-shots-062=");
@@ -48,6 +50,11 @@ namespace Horse.Gameplay
                 argDir = FindArg("--horse-shots-063=");
                 is063 = !string.IsNullOrEmpty(argDir);
             }
+            if (string.IsNullOrEmpty(argDir))
+            {
+                argDir = FindArg("--horse-capture-070=");
+                is070 = !string.IsNullOrEmpty(argDir);
+            }
             if (string.IsNullOrEmpty(argDir)) return;
             var go = new GameObject("HorseDemoCapture");
             DontDestroyOnLoad(go);
@@ -55,6 +62,7 @@ namespace Horse.Gameplay
             runner.outDir = argDir;
             runner.shotsOnly062 = is062;
             runner.shotsOnly063 = is063;
+            runner.capture070 = is070;
         }
 
         static string FindArg(string prefix)
@@ -95,18 +103,27 @@ namespace Horse.Gameplay
                 yield break;
             }
 
+            if (capture070)
+            {
+                yield return Capture070Showcase();
+                Application.Quit(0);
+                yield break;
+            }
             if (shotsOnly062)
             {
+                game.DemoStartEndless(skipIntro: true);
                 yield return Capture062Triplet();
                 Application.Quit(0);
                 yield break;
             }
             if (shotsOnly063)
             {
+                game.DemoStartEndless(skipIntro: true);
                 yield return Capture063EyelidSequence();
                 Application.Quit(0);
                 yield break;
             }
+            game.DemoStartEndless(skipIntro: false);
 
             Debug.Log($"[HorseDemoCapture] Started 0.6.1 screen={Screen.width}x{Screen.height} out={outDir}");
             game.SetTilePreset(0); // Start on default: "Желе (оба цвета)"
@@ -367,6 +384,135 @@ namespace Horse.Gameplay
             }
 
             Debug.Log($"[HorseDemoCapture] 0.6.3 Eyelid done: open={gotOpen} drain={gotDrain} blink={gotBlink}");
+        }
+
+        IEnumerator Capture070Showcase()
+        {
+            Debug.Log($"[HorseDemoCapture] Started 0.7.0 15s menu/map/screens showcase screen={Screen.width}x{Screen.height} out={outDir}");
+            // Seed temporary in-memory preview progress (Levels 1-5 completed with 3/3/2/3/2 stars, Level 6 pulsing!)
+            game.DemoSeedPreviewProgress(5);
+            game.SetTilePreset(0);
+            game.DemoEnterMainMenu();
+
+            // Warmup a few frames so FPS counter settles cleanly
+            for (int w = 0; w < 8; w++) yield return null;
+
+            bool shotMenu = false, shotSettings = false, shotMap = false, shotPause = false, shotWin = false, shotFail = false;
+            bool enteredSettings = false, closedSettings = false, enteredMap = false, startedPlay = false;
+            bool openedPause = false, closedPause = false, showedWin = false, showedFail = false;
+            float nextHopAt = 9.0f;
+
+            // Exact 15.0 seconds (450 frames @ 30fps):
+            //  0.0 - 2.8s : Main Menu (slow flyover over live Dream world) -> 01-Main-Menu.png
+            //  2.8 - 4.1s : Settings modal opened from Main Menu -> 02-Menu-Settings.png
+            //  4.1 - 8.2s : 3D Level Map (20 floating islands, smooth camera scroll past completed golden islands -> current pulsing island -> locked islands) -> 03-Level-Map.png
+            //  8.2 - 10.6s: Live Level 6 gameplay + Gear-Pause modal -> 04-Gameplay-Pause.png
+            // 10.6 - 13.0s: "Уровень пройден" (3 stars pop one-by-one with sparks & chimes!) -> 05-Level-Complete.png
+            // 13.0 - 15.0s: "Не вышло" (with brief "Досье" + Retry / Map) -> 06-Level-Failed.png
+            while (recordedFrames < VideoFrames)
+            {
+                float t = recordedFrames / (float)VideoFps;
+                string bonusShot = null;
+
+                if (!shotMenu && t >= 2.20f)
+                {
+                    bonusShot = Path.Combine(outDir, "01-Main-Menu.tga");
+                    shotMenu = true;
+                }
+                else if (!enteredSettings && t >= 2.80f)
+                {
+                    game.OpenSettings(true);
+                    enteredSettings = true;
+                }
+                else if (!shotSettings && t >= 3.40f)
+                {
+                    bonusShot = Path.Combine(outDir, "02-Menu-Settings.tga");
+                    shotSettings = true;
+                }
+                else if (!closedSettings && t >= 4.10f)
+                {
+                    game.OpenSettings(false);
+                    closedSettings = true;
+                }
+
+                if (!enteredMap && t >= 4.15f)
+                {
+                    // Select pulsing frontier Level 6 in bottom card, start scrolling smoothly from Island 1 -> past 5 & 6 -> up to 9!
+                    game.DemoEnterLevelMap(focusIndex: 5, startScrollZ: 1.0f);
+                    enteredMap = true;
+                }
+                if (enteredMap && !startedPlay)
+                {
+                    float mapPhase = Mathf.Clamp01((t - 4.35f) / 3.40f);
+                    float targetZ = Mathf.Lerp(1.0f, 17.5f, Mathf.SmoothStep(0f, 1f, mapPhase));
+                    game.DemoSetMapScroll(targetZ);
+                    if (!shotMap && t >= 6.45f)
+                    {
+                        bonusShot = Path.Combine(outDir, "03-Level-Map.tga");
+                        shotMap = true;
+                    }
+                }
+
+                if (!startedPlay && t >= 8.20f)
+                {
+                    game.DemoStartLevel(5, skipIntro: true); // Launch Level 6 ("Долгий коридор")
+                    startedPlay = true;
+                    nextHopAt = 8.45f;
+                }
+
+                if (startedPlay && !openedPause && !game.IsJumping && t >= nextHopAt && t < 9.55f)
+                {
+                    var moves = game.GetCurrentLegalMoves();
+                    if (moves.Count > 0)
+                    {
+                        game.ExecuteLegalMove(ChooseBestMove(moves, preferMarks: true));
+                        nextHopAt = t + .46f;
+                    }
+                }
+
+                if (!openedPause && t >= 9.65f)
+                {
+                    game.DemoSetPaused(true);
+                    openedPause = true;
+                }
+                if (openedPause && !shotPause && t >= 10.10f)
+                {
+                    bonusShot = Path.Combine(outDir, "04-Gameplay-Pause.tga");
+                    shotPause = true;
+                }
+                if (openedPause && !closedPause && t >= 10.55f)
+                {
+                    game.DemoSetPaused(false);
+                    closedPause = true;
+                }
+
+                if (!showedWin && t >= 10.60f)
+                {
+                    game.DemoShowLevelComplete(levelIndex: 5, stars: 3, score: 1510, bluffs: 2, guessedPct: 25, isRecord: true);
+                    showedWin = true;
+                }
+                if (showedWin && !shotWin && t >= 11.95f)
+                {
+                    // All 3 stars have popped in with elastic animation!
+                    bonusShot = Path.Combine(outDir, "05-Level-Complete.tga");
+                    shotWin = true;
+                }
+
+                if (!showedFail && t >= 13.00f)
+                {
+                    game.DemoShowLevelFailed(levelIndex: 6, distance: 64, score: 890, bluffs: 1, guessedPct: 58, styleTitle: "Осторожный");
+                    showedFail = true;
+                }
+                if (showedFail && !shotFail && t >= 14.20f)
+                {
+                    bonusShot = Path.Combine(outDir, "06-Level-Failed.tga");
+                    shotFail = true;
+                }
+
+                yield return CaptureVideoFrameAndShot(bonusShot);
+            }
+
+            Debug.Log($"[HorseDemoCapture] Done 0.7.0! Recorded {recordedFrames} video frames ({recordedFrames / (float)VideoFps:F1}s), screen={Screen.width}x{Screen.height}");
         }
 
         IEnumerator AdvanceMovesCleanly(int moveCount)

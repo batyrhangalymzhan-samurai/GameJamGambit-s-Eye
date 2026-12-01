@@ -1538,6 +1538,15 @@ namespace Horse.Gameplay
 
         public float MimicTintBlend => mimicBlend;
         public bool IsFloatingBoard => floatingBoard;
+        public void SetVisible(bool visible)
+        {
+            if (belt) belt.gameObject.SetActive(visible);
+        }
+
+        public void SetKnightVisible(bool visible)
+        {
+            if (actor) actor.gameObject.SetActive(visible);
+        }
         public int TilePresetCount => tilePresets != null ? tilePresets.Length : 0;
         public int CurrentTilePresetIndex => activePresetIndex;
         public TileMaterialPreset CurrentTilePreset =>
