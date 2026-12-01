@@ -10,7 +10,7 @@ namespace Horse.Core.Tests
     /// <summary>
     /// Самодостаточный раннер тестов (без NuGet): Horse.Core.Tests [--report] [--filter substring]
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static int _passed, _failed;
         private static string _filter;
@@ -59,6 +59,12 @@ namespace Horse.Core.Tests
             Test("Профиль: JSON туда-обратно, перенос предсказателя", ProfileRoundTrip);
             Test("Сводка «Досье»: проценты и стиль", SummaryAndStyle);
             Test("Фазз: 300 забегов случайным ботом, инварианты", FuzzInvariants);
+            Test("Уровень: JSON туда-обратно, умолчания, ошибки", LevelJson);
+            Test("Уровень: механики → параметры (энергия, Мимик, Око и Блеф, кураж)", LevelMechanicsMapping);
+            Test("Уровень: цель → OnLevelComplete, звёзды, неудача, бесконечный режим", LevelCompletion);
+            Test("Уровень: лента не зависит от ввода, повтор воспроизводит", LevelTrackAndReplay);
+            Test("Прогресс: уровни, звёзды, рекорды, JSON отдельно от профиля", ProgressRecords);
+            Test("Глава 1: 20 уровней по плану, проходимы, 30–90 с", Chapter1Plan);
 
             if (_filter == null || "report".Contains(_filter)) BalanceReport();
 

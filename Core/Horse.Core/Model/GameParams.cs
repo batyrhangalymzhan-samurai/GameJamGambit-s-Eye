@@ -189,6 +189,18 @@ namespace Horse.Core
         /// <summary>Промах/таймаут обнуляет серию «ОБМАНУЛ».</summary>
         public bool CourageStreakResetOnMiss = true;
 
+        // ---------------- Механики (выключатели для уровней) ----------------
+
+        /// <summary>Кураж включён. false — серия «ОБМАНУЛ» считается (очки), но кураж не включается.</summary>
+        public bool CourageEnabled = true;
+        /// <summary>
+        /// «Око»: уверенность Мимика видна до хода (WindowInfo.MimicConfidencePercent, session.MimicConfidencePercent).
+        /// false — там 0; сам прогноз и уверенность всё равно пишутся в журнал и раскрываются после окна.
+        /// </summary>
+        public bool ShowMimicConfidence = true;
+        /// <summary>Все прогнозы Мимика открыты до хода (уровни «открытый Мимик»), как обучающие; без бонуса блефа.</summary>
+        public bool MimicOpenPredictions = false;
+
         // ---------------- Предсказатель ----------------
 
         /// <summary>Стартовая доля правых ходов (правша), %.</summary>

@@ -283,6 +283,23 @@ namespace Horse.Core
             return v > int.MaxValue ? int.MaxValue : (v < int.MinValue ? int.MinValue : (int)v);
         }
 
+        /// <summary>Целое, если ключ есть и это число; иначе null (отличает «нет поля» от 0).</summary>
+        public static int? OptInt(Dictionary<string, object> o, string key)
+        {
+            if (o == null || !o.TryGetValue(key, out object v) || !(v is long || v is double)) return null;
+            return Int(o, key);
+        }
+
+        public static bool Bool(Dictionary<string, object> o, string key, bool fallback = false)
+        {
+            return o != null && o.TryGetValue(key, out object v) && v is bool b ? b : fallback;
+        }
+
+        public static List<object> Arr(Dictionary<string, object> o, string key)
+        {
+            return o != null && o.TryGetValue(key, out object v) ? v as List<object> : null;
+        }
+
         public static string Str(Dictionary<string, object> o, string key, string fallback = "")
         {
             return o != null && o.TryGetValue(key, out object v) && v is string str ? str : fallback;

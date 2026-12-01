@@ -53,7 +53,7 @@ public class HorseRunner : MonoBehaviour
 
 `Core/Horse.Core` — локальный пакет Unity Package Manager:
 
-* `package.json`: `"name": "com.horse.core"`, версия `0.5.0`, `"unity": "6000.0"`.
+* `package.json`: `"name": "com.horse.core"`, версия `0.6.0`, `"unity": "6000.0"`.
 * `Horse.Core.asmdef`: сборка `Horse.Core`, `noEngineReferences: true`, так что случайно использовать
   UnityEngine в ядре не получится. `autoReferenced: true`: скрипты из `Assets/` видят ядро без
   ручных ссылок.
@@ -284,13 +284,161 @@ P  = (100·Pg + 50·Pp) / 150                             — PairWeightPercent 
 
 ---
 
+## Уровни (v0.6.0)
+
+Кроме бесконечного режима есть уровни: лента с целью «дойти до ряда N». Уровень — чистые данные
+(`LevelDefinition`). Сессия переводит их в `GameParams` и следит за целью.
+
+```csharp
+List<LevelDefinition> chapter = LevelCatalog.Chapter1();       // 20 уровней, ширина 5
+PlayerProgress progress = PlayerProgress.FromJson(saved);       // или new PlayerProgress()
+if (!progress.IsUnlocked(chapter, i)) return;
+
+GameSession s = chapter[i].CreateSession(profile);              // = new GameSession(level.Seed, profile, null, null, level)
+s.OnLevelComplete += r => ShowStars(r.Stars, r.Score, r.BluffCount, r.GuessedPercent);
+s.OnGameOver += _ =>
+{
+    profile.RecordRun(s);                                       // Мимик запоминает привычки, как и в бесконечном режиме
+    progress.Record(s);                                         // попытка, звёзды, рекорды
+    Save(profile.ToJson(), progress.ToJson());                  // два отдельных JSON
+};
+s.Start();
+```
+
+### `LevelDefinition`
+
+| поле | смысл |
+|---|---|
+| `Id`, `Title` | id — ключ прогресса (`"1-07"`) |
+| `Seed` | лента уровня. Используйте её (`CreateSession`), тогда у всех игроков и во всех попытках лента одна |
+| `Columns` | ширина 3..8 |
+| `GoalRow` | цель: конь приземлился на ряд ≥ `GoalRow` — пройден |
+| `StartEnergy` | `null` — из `GameParams` |
+| `Mechanics` | `Energy`, `Mimic` (`Off` / `Open` / `Sealed`), `EyeAndBluff`, `Courage` |
+| `Tempo` | `BaseWindowMs`, `MinWindowMs`, `WindowStepMsPerCycle`; `null` — из `GameParams` |
+| `Director` | сила директора волн, длины фаз в блоках: `IntroCalmBlocks`, `CalmBlocksMin/Max`, `MimicBlocks`, `MimicBlocksMax`, `MimicGrowEveryCycles`, `BreatherBlocks`; `null` — из `GameParams` |
+| `StarScores[3]`, `StarBluffs[3]` | звезда k — пройден, очки ≥ `StarScores[k−1]` и блефов ≥ `StarBluffs[k−1]`; звёзды идут по порядку |
+
+Как механики переходят в параметры (`level.ApplyTo(baseParams)`, база не меняется):
+* **энергия выключена** — все приходы и расходы энергии 0: энергия стоит на старте и не кончается.
+  Проиграть можно, только если ленту накроет (`Swept`);
+* **Мимик `Off`** — фазы Мимика нет (`MimicBlocksStart = MimicBlocksMax = 0`); **`Open`** — все прогнозы
+  открыты до хода (`GameParams.MimicOpenPredictions`, без бонуса блефа); **`Sealed`** — как в
+  бесконечном режиме;
+* **Око и Блеф выключены** — уверенность Мимика до хода не видна (`WindowInfo.MimicConfidencePercent = 0`,
+  `GameParams.ShowMimicConfidence = false`), блефа нет (`BluffConfidencePercent = 101`). В журнале
+  после окна уверенность есть;
+* **кураж выключен** — серия «ОБМАНУЛ» считается для очков, но кураж не включается
+  (`GameParams.CourageEnabled = false`).
+
+Мягкий старт, забеги новичка и обучающий Мимик действуют и на уровнях: они зависят от ряда и профиля,
+а не от режима.
+
+**Лента не зависит от ввода.** Это функция `(Seed, ApplyTo(params))`, тест сравнивает её с
+`TrackGenerator` напрямую. Повтор: `GameSession.Replay(level.Seed, inputs, endClock, profile, params, runsPlayed, level)`.
+
+### Конец уровня и `LevelResult`
+* Конь приземлился на ряд ≥ `GoalRow` — `OnMoved`, затем `OnLevelComplete(LevelResult)`, затем `OnGameOver`
+  с `Reason = LevelComplete`. Цель важнее нуля энергии: дошёл последним прыжком — пройден.
+* `session.LevelResult` есть после любого конца уровня, и при неудаче тоже (`Completed = false`, `Stars = 0`,
+  `Reason` — `Exhausted` / `Swept` / `Quit`). В бесконечном режиме — `null`.
+* Поля: `LevelId, Completed, Stars, Score, BluffCount, GuessedPercent, DurationMs, Distance, GoalRow, Reason`, `ToJson()`.
+* `session.IsLevel`, `session.Level` (копия), `session.GoalRow` (0 — бесконечный режим); в `RunSummary`
+  есть `LevelId` (в JSON — только у уровней).
+
+### `PlayerProgress` — прогресс в JSON
+Прогресс хранится отдельно от `PlayerProfile`: в профиле — знание Мимика о привычках, в прогрессе —
+пройденные уровни. `progress.Record(session)` после конца забега пишет попытку уровня или результат
+бесконечного режима. Повторно для той же сессии нельзя. Возвращает `true` при новом рекорде.
+
+* По уровню (`Get(id)` → `LevelProgress`): `Completed, Stars` (лучшие), `BestScore, BestBluffs,
+  BestDurationMs, Attempts, CompletedOnAttempt`. Есть также `IsCompleted(id)`, `StarsOf(id)`, `TotalStars`.
+* Открытость: `IsUnlocked(chapter, index)` — первый уровень открыт всегда, следующий — после
+  прохождения предыдущего.
+* Бесконечный режим: `EndlessRuns, EndlessBestDistance, EndlessBestScore, EndlessBestDurationMs`.
+
+```json
+{ "version": 1, "playerId": "local",
+  "endless": { "runs": 12, "bestDistance": 311, "bestScore": 5120, "bestDurationMs": 98000 },
+  "levels": [ { "id": "1-01", "completed": true, "stars": 3, "bestScore": 925, "bestBluffs": 0,
+                "bestDurationMs": 30500, "attempts": 2, "completedOnAttempt": 1 } ] }
+```
+
+### JSON без зависимостей
+`System.Text.Json` в `netstandard2.1` у Unity нет, а `JsonUtility` — это UnityEngine. Поэтому уровни и
+прогресс, как и профиль, пишутся и читаются внутренним мини-парсером `Util/MiniJson.cs`: около 300 строк,
+только `System`, без отражения. Сериализация остаётся в ядре, чтобы сервер читал те же файлы, что и
+клиент. Отсутствующее поле — значение по умолчанию; поля темпа и директора, которых нет в JSON,
+остаются `null`, то есть «как в `GameParams`», а не 0. Неизвестные поля игнорируются. Ошибочный уровень
+даёт `FormatException` (битый JSON, неизвестный режим Мимика) или `ArgumentException` (`Validate`:
+ширина вне 3..8, пустой id, порогов не 3). Глава целиком: `LevelDefinition.ListToJson / ListFromJson`.
+Клиент может подменить встроенную главу своим JSON.
+
+```json
+{ "id": "1-16", "title": "Кураж", "seed": 1016, "columns": 5, "goalRow": 135,
+  "mechanics": { "energy": true, "mimic": "Sealed", "eyeAndBluff": true, "courage": true },
+  "tempo": { "baseWindowMs": 780, "minWindowMs": 580 }, "director": {},
+  "stars": { "score": [0, 2070, 2320], "bluffs": [0, 0, 3] } }
+```
+
+### Глава 1 (`LevelCatalog.Chapter1()`)
+
+| уровни | что нового | цели (ряды) |
+|---|---|---|
+| 1–3 | ход и метки: без энергии и Мимика | 70, 75, 85 |
+| 4–6 | энергия | 80, 95, 110 |
+| 7–9 | Мимик с открытым прогнозом, разминка 1 блок | 100, 110, 115 |
+| 10–12 | закрытый Мимик | 110, 115, 125 |
+| 13–15 | Око и Блеф (третья звезда требует 2–3 блефа) | 120, 125, 135 |
+| 16–18 | кураж и скорость: окно 780 → 740 мс, минимум 580 → 560; на 18-м стартовая энергия 55 | 135, 140, 150 |
+| 19 | всё вместе, фаза Мимика растёт каждый цикл, энергия 55 | 160 |
+| 20 | финал: фаза Мимика 2 блока, разминка 1 блок, энергия 75 | 180 |
+
+Звёзды: 1 — пройти; 2 — очки не ниже ~40-го перцентиля новичка; 3 — не ниже ~85-го и, с 13-го уровня,
+блефы.
+
+**Замер.** Копия `Horse.Sim` в scratchpad, бот «Новичок» есть только в копии: реакция 450 ± 150 мс
+(равномерно), 15% прыжков мимо меток, на развилках 70% вправо. 500 «игроков» проходят главу по порядку:
+у каждого один `PlayerProfile` на все попытки (Мимик учится), до 25 попыток на уровень, длина —
+у успешных попыток:
+
+| уровень | цель | 1-я попытка | ≤ 2 попыток | медиана попыток (P75) | не прошли за 25 | длина, с: медиана (P10–P90) |
+|---|---:|---:|---:|---:|---:|---:|
+| 1-01 Первые шаги | 70 | 100% | 100% | 1 (1) | 0% | 31,5 (29–34) |
+| 1-02 Буква Г | 75 | 100% | 100% | 1 (1) | 0% | 34,7 (33–37) |
+| 1-03 Тропа | 85 | 99% | 100% | 1 (1) | 0% | 39,8 (37–43) |
+| 1-04 Свет в фонаре | 80 | 98% | 100% | 1 (1) | 0% | 38,7 (36–42) |
+| 1-05 Не мимо | 95 | 92% | 99% | 1 (1) | 0% | 46,7 (44–50) |
+| 1-06 Долгий коридор | 110 | 87% | 98% | 1 (1) | 0% | 53,6 (50–57) |
+| 1-07 Он смотрит | 100 | 95% | 100% | 1 (1) | 0% | 45,5 (43–48) |
+| 1-08 Подсказка | 110 | 87% | 98% | 1 (1) | 0% | 49,5 (47–53) |
+| 1-09 Обойди его | 115 | 89% | 98% | 1 (1) | 0% | 52,3 (50–55) |
+| 1-10 Запечатан | 110 | 89% | 99% | 1 (1) | 0% | 50,9 (48–53) |
+| 1-11 Привычка | 115 | 76% | 92% | 1 (1) | 0% | 53,9 (51–57) |
+| 1-12 Чтение | 125 | 73% | 93% | 1 (2) | 0% | 56,7 (54–59) |
+| 1-13 Око | 120 | 78% | 95% | 1 (1) | 0% | 55,1 (52–58) |
+| 1-14 Блеф | 125 | 85% | 98% | 1 (1) | 0% | 58,3 (55–61) |
+| 1-15 Взгляд в упор | 135 | 80% | 94% | 1 (1) | 0% | 61,4 (59–65) |
+| 1-16 Кураж | 135 | 78% | 95% | 1 (1) | 0% | 61,6 (58–65) |
+| 1-17 Галоп | 140 | 54% | 77% | 1 (2) | 0% | 64,5 (61–68) |
+| 1-18 Карьер | 150 | 24% | 41% | 3 (5) | 0% | 68,4 (65–72) |
+| 1-19 Всё сразу | 160 | 13% | 25% | 5 (10) | 3% | 72,2 (69–75) |
+| 1-20 Логово | 180 | 18% | 30% | 5 (10) | 2% | 83,0 (80–87) |
+
+Уровни 1–10 проходят с первой-второй попытки 98–100% новичков; 18–20 требуют в среднем 3–5 попыток.
+Все уровни — 31–83 с. Бот не пользуется открытым прогнозом (уровни 7–9), поэтому для человека они
+легче, чем в таблице. Бесконечный режим от уровней не изменился: отчёт `Horse.Sim` на 0.5.0 и 0.6.0
+совпадает побайтно.
+
 ## API
 
 ### `GameSession`
 
 ```csharp
-new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null)
+new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null,
+                LevelDefinition level = null)
 ```
+`level` — уровень (см. «Уровни»); `null` — бесконечный режим.
 Профиль сессия только **читает**: статистику предсказателя, `MimicForks` для обучения и `RunsPlayed`
 для забегов новичка. `runsPlayed` — сколько забегов профиль уже сыграл; если передан, он важнее
 `profile.RunsPlayed`. Параметры копируются и проверяются (`ArgumentException`, если они несовместимы).
@@ -305,7 +453,7 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 | `void Quit()` | Завершить досрочно (`GameOverReason.Quit`). |
 | `RowData GetRow(int)` / `bool TryGetRow(int, out RowData)` | Ряд ленты (ряды далеко позади отбрасываются). |
 | `WavePhase GetPhase(int row)` | Фаза волны ряда. |
-| `static RunSummary Replay(seed, inputs, endClockMicros, profile?, params?, runsPlayed?)` | Детерминированный повтор по `InputLog` (сервер / античит) с теми же профилем, параметрами и `runsPlayed`. При рассинхронизации — `InvalidOperationException`. |
+| `static RunSummary Replay(seed, inputs, endClockMicros, profile?, params?, runsPlayed?, level?)` | Детерминированный повтор по `InputLog` (сервер / античит) с теми же профилем, параметрами, `runsPlayed` и уровнем. При рассинхронизации — `InvalidOperationException`. |
 
 | свойство | описание |
 |---|---|
@@ -332,6 +480,7 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 | `OnMoved(MoveResult)` | ход разрешён; также **таймаут окна** (`Outcome = Timeout`, `Landed = false`) |
 | `OnCourageChanged(bool)` | кураж включился/закончился (на границе окна) |
 | `OnMercy(int untilRow)` | сработало правило пощады; Мимик вернётся, когда конь дойдёт до ряда `untilRow` (конец фазы Мимика). Приходит сразу после `OnMoved` того хода |
+| `OnLevelComplete(LevelResult)` | уровень пройден; после `OnMoved` последнего хода, перед `OnGameOver` |
 | `OnGameOver(RunSummary)` | забег окончен |
 
 Порядок при открытии окна: `OnCourageChanged` (если изменилось) → `OnWindowStarted`.
@@ -363,7 +512,7 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 Для «Досье» можно показать ленту прогнозов вида «Мимик был уверен на 86% — и ошибся».
 
 ### `RunSummary` — экран «Досье»
-`Seed, Reason, DurationMs, Windows, Distance, Score, Hits, Misses, Timeouts, Forks, MimicForks,
+`Seed, LevelId, Reason` (`Exhausted / Swept / Quit / LevelComplete`), `DurationMs, Windows, Distance, Score, Hits, Misses, Timeouts, Forks, MimicForks,
 ReadCount, FooledCount, MimicMissed, GuessedPercent, AvgConfidencePercent, MoveCounts[4],
 MovePercents[4], RightPercent, LongPercent, BestFooledStreak, CourageCount, BluffCount, MercyCount, FinalEnergy,
 PeakEnergy, Style, StyleTitle, StyleDescription`, `ToJson()`.
@@ -424,6 +573,8 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
   максимума на решение. `WindowCost`, `MissPenalty`, `ReadPenalty` — сколько стоит это окно с учётом
   мягкого старта, обучения и забега новичка; `SoftStart` — значения ещё не вернулись к обычным.
 * `InputRecord` — `WindowIndex, ClockMicros, Dir`.
+* `LevelDefinition`, `LevelMechanics`, `MimicMode`, `LevelTempo`, `LevelDirector`, `LevelResult`, `LevelCatalog`,
+  `PlayerProgress`, `LevelProgress` — см. «Уровни».
 * `GameParams` — все числа игры (см. ниже). `WaveDirector`, `TrackGenerator`, `MimicPredictor`, `Pcg32`
   — публичные, их можно использовать отдельно (инструменты, редактор уровней, ботов).
 
@@ -442,7 +593,7 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
   `InputLog` пишется время хода (`InputRecord.ClockMicros`), и `Replay` воспроизводит забег точно, в том
   числе с разной реакцией на каждом ходу.
 * Схема для мультиплеера: клиент шлёт `InputLog` (или поток `InputRecord`), сервер вызывает
-  `GameSession.Replay(seed, inputs, endClock, profile, params, runsPlayed)` и сравнивает `RunSummary`.
+  `GameSession.Replay(seed, inputs, endClock, profile, params, runsPlayed, level)` и сравнивает `RunSummary`.
   Число сыгранных забегов меняет экономику (забег новичка), поэтому сервер должен знать его так же,
   как профиль.
   Прогноз Мимика и пощаду сервер считает сам, клиенту их заранее знать не нужно.
@@ -466,6 +617,7 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 | Новичок | `NewbieRuns=3` (0 — выключено), `NewbieReadPenalty=4` |
 | Обучение | `TutorialOpenForks=2`, `TutorialSoftReadForks=6`, `TutorialReadPenaltyPercent=50` |
 | Кураж | `CourageStreak=4`, `CourageMinMs=4000`, `CourageMaxMs=5000`, `CourageStreakResetOnMiss=true` |
+| Механики (для уровней) | `CourageEnabled=true`, `ShowMimicConfidence=true` (Око), `MimicOpenPredictions=false` |
 | Предсказатель | `PriorRightPercent=60`, `PriorLongPercent=62`, `GlobalSmoothing={6,6,8,10}`, `PairSmoothing={3,6,10,14}`, `PredictorDecayPermille=900` (×0.90 на развилку; 1000 — без забывания), `PredictorMoveDecayPermille=900` (на остальных ходах), `PairWeightPercent=50` (вес пары к глобальной), `PredictorLearnForcedMoves=false`, `ProfileCarryOverPercent=30` |
 | Очки | `ScorePerRow=10`, `ScorePerHit=5` (кроме «ПРОЧИТАН»), `ScorePerFooled=25` × длина серии (× `BluffScoreMultiplier` за блеф) |
 | Стиль | `StyleMinMoves=12`, `StyleMinMimicForks=4`, `StyleDominancePercent=62`, `StyleTricksterPercent=65`, `StyleOpenBookPercent=65`, `StyleChaosMaxSharePercent=31` |
@@ -482,10 +634,12 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 встроенные в Unity Editor, и компилирует ядро против `netstandard.dll` 2.1 из Unity с
 `-warnaserror`; это заодно проверяет совместимость с Unity. Фильтр: `./Tests~/run-tests.sh --filter Мимик`.
 
-Тесты (34) проверяют:
+Тесты (48) проверяют:
 * темп: ход закрывает окно, следующее открывается после прыжка, таймаут — сразу; лента плавная;
   дистанция не зависит от скорости реакции; повтор с разной реакцией на каждом ходу;
 * обучающий Мимик: 2 открытых прогноза, 6 мягких «ПРОЧИТАН», счёт по жизни профиля, без профиля — нет;
+* главы шириной 3, 5 и 7: детерминизм, геометрию, маски, достижимость, развилку Мимика; контрольную
+  ленту ширины 5;
 * генератор на 450 000 рядах: гарантию, свободные развилки спокойной фазы, метки у края,
   долю развилок «влево/вправо»;
 * правила ходов и энергии, рост расхода с 6-го цикла;
@@ -503,7 +657,13 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 * детерминизм всех событий, повтор по `InputLog`;
 * профиль JSON туда-обратно;
 * стили;
-* фазз на 300 забегах.
+* фазз на 300 забегах;
+* уровни: JSON туда-обратно, умолчания и ошибки; механики → параметры (энергия, Мимик выкл./открытый,
+  Око и Блеф, кураж); цель → `OnLevelComplete` → `OnGameOver`, звёзды, неудача, выход, цель при нуле
+  энергии; бесконечный режим без изменений; лента уровня не зависит от ввода и равна генератору;
+  повтор уровня;
+* прогресс: попытки, лучшие звёзды, открытие уровней, рекорды бесконечного режима, JSON, отдельно от профиля;
+* главу 1: 20 уровней по плану, каждый проходим, медиана длины 30–90 с у «небрежного» бота (450 мс).
 
 ### Баланс
 
@@ -576,7 +736,8 @@ Horse.Core/
   Generation/   WaveDirector (волны + пощада), TrackGenerator (лента, гарантия, типы развилок)
   Prediction/   MimicPredictor (n-граммы), MimicJournal (журнал прогнозов)
   Session/      GameSession (API), RunSummary + PlayStyles («Досье»)
-  Profile/      PlayerProfile (JSON)
+  Level/        LevelDefinition (+ JSON), LevelResult, LevelCatalog (глава 1)
+  Profile/      PlayerProfile (JSON, знание Мимика), PlayerProgress (JSON, уровни и рекорды)
   Util/         Pcg32 + SeedMix, MiniJson
   Tests~/       консольный раннер тестов (Unity игнорирует папки с ~)
 ```

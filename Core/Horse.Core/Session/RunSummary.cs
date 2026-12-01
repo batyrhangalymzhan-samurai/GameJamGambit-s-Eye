@@ -11,6 +11,8 @@ namespace Horse.Core
         Swept = 2,
         /// <summary>Забег завершён вызовом Quit().</summary>
         Quit = 3,
+        /// <summary>Уровень пройден: конь дошёл до ряда цели (LevelDefinition.GoalRow).</summary>
+        LevelComplete = 4,
     }
 
     public enum PlayStyle : byte
@@ -36,6 +38,8 @@ namespace Horse.Core
     public sealed class RunSummary
     {
         public int Seed { get; internal set; }
+        /// <summary>Id уровня; null — бесконечный режим.</summary>
+        public string LevelId { get; internal set; }
         public GameOverReason Reason { get; internal set; }
         public long DurationMs { get; internal set; }
         /// <summary>Сколько окон решения было открыто.</summary>
@@ -98,8 +102,9 @@ namespace Horse.Core
         {
             var w = new JsonWriter(pretty);
             w.BeginObject()
-                .Field("seed", Seed)
-                .Field("reason", Reason.ToString())
+                .Field("seed", Seed);
+            if (LevelId != null) w.Field("levelId", LevelId);
+            w.Field("reason", Reason.ToString())
                 .Field("durationMs", DurationMs)
                 .Field("windows", Windows)
                 .Field("distance", Distance)

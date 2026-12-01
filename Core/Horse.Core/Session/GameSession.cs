@@ -39,6 +39,11 @@ namespace Horse.Core
         /// (конец текущей фазы Мимика). Вызывается после OnMoved того хода, который её включил.
         /// </summary>
         public event Action<int> OnMercy;
+        /// <summary>
+        /// Уровень пройден (конь приземлился на ряд ≥ GoalRow). Приходит после OnMoved этого хода и перед
+        /// OnGameOver (Reason = LevelComplete). Итог неудачной попытки — в <see cref="LevelResult"/>.
+        /// </summary>
+        public event Action<LevelResult> OnLevelComplete;
 
         private static readonly LegalMove[] NoMoves = new LegalMove[0];
 
@@ -101,8 +106,11 @@ namespace Horse.Core
         private long _confidenceSum;
 
         private RunSummary _summary;
+        private readonly LevelDefinition _level;
+        private LevelResult _levelResult;
 
         internal bool ProfileRecorded;
+        internal bool ProgressRecorded;
 
         /// <param name="seed">Seed забега: определяет ленту, волны и длительность куража.</param>
         /// <param name="profile">Профиль игрока: из него берётся накопленная статистика предсказателя. Не изменяется сессией.</param>
@@ -111,9 +119,16 @@ namespace Horse.Core
         /// Сколько забегов профиль уже сыграл (для поблажек новичка, GameParams.NewbieRuns). null — взять
         /// profile.RunsPlayed; без профиля — неизвестно (не новичок). Хранит счётчик вызывающая сторона.
         /// </param>
-        public GameSession(int seed, PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null)
+        /// <param name="level">
+        /// Уровень: его ширина, темп, директор, энергия и механики накладываются на <paramref name="parameters"/>,
+        /// забег кончается на ряду GoalRow (LevelComplete). null — бесконечный режим. Ленту уровня задаёт
+        /// <paramref name="seed"/>: для одинаковой ленты у всех передавайте level.Seed (см. LevelDefinition.CreateSession).
+        /// </param>
+        public GameSession(int seed, PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null,
+            LevelDefinition level = null)
         {
-            _p = (parameters ?? GameParams.CreateDefault()).Clone();
+            _level = level?.Clone();
+            _p = _level != null ? _level.ApplyTo(parameters) : (parameters ?? GameParams.CreateDefault()).Clone();
             _p.Validate();
             _seed = seed;
             _director = new WaveDirector(seed, _p);
@@ -235,6 +250,14 @@ namespace Horse.Core
 
         /// <summary>Итоги (null до конца забега).</summary>
         public RunSummary Summary => _summary;
+
+        /// <summary>Уровень (копия; null — бесконечный режим).</summary>
+        public LevelDefinition Level => _level?.Clone();
+        public bool IsLevel => _level != null;
+        /// <summary>Ряд цели уровня (0 — бесконечный режим).</summary>
+        public int GoalRow => _level != null ? _level.GoalRow : 0;
+        /// <summary>Итог попытки уровня: null до конца забега и в бесконечном режиме.</summary>
+        public LevelResult LevelResult => _levelResult;
 
         /// <summary>Ряд ленты (сгенерированный и ещё не отброшенный).</summary>
         public RowData GetRow(int index) => _track.GetRow(index);
@@ -370,6 +393,8 @@ namespace Horse.Core
             SpawnRows();
             OnMoved?.Invoke(result);
             if (mercyTriggered && _state == SessionState.Running) OnMercy?.Invoke(_director.MercyUntilRow);
+            // цель уровня важнее нуля энергии: дошёл последним прыжком — пройден
+            if (_state == SessionState.Running && _level != null && _horse.Row >= _level.GoalRow) EndGame(GameOverReason.LevelComplete);
             if (_state == SessionState.Running && _energy <= 0) EndGame(GameOverReason.Exhausted);
             return result;
         }
@@ -419,7 +444,7 @@ namespace Horse.Core
                 mimicConfidence = confidence;
                 // обучающий Мимик: номер развилки за всю жизнь профиля (без профиля — обучения нет)
                 long lifetimeFork = _tutorialBase < 0 ? long.MaxValue : _tutorialBase + _mimicForks;
-                bool open = lifetimeFork < _p.TutorialOpenForks;
+                bool open = _p.MimicOpenPredictions || lifetimeFork < _p.TutorialOpenForks;
                 _softRead = lifetimeFork < _p.TutorialSoftReadForks;
                 if (open) openPrediction = prediction;
                 _pendingMimic = _journal.Commit(_windowIndex, at, _horse, _forkA, _forkB, prediction, confidence, open);
@@ -430,7 +455,7 @@ namespace Horse.Core
             _readPenalty = ComputeReadPenalty();
 
             _window = new WindowInfo(_windowIndex, at, _windowDeadline, plan.Phase, plan.Cycle, _horse, _markTargets,
-                _isFork, _pendingMimic != null, _forkA, _forkB, courage, mercy, mimicConfidence, _costWaived ? 0 : _windowCost,
+                _isFork, _pendingMimic != null, _forkA, _forkB, courage, mercy, _p.ShowMimicConfidence ? mimicConfidence : 0, _costWaived ? 0 : _windowCost,
                 openPrediction, _missPenalty, _readPenalty, softStart);
 
             if (courageChanged) OnCourageChanged?.Invoke(courage);
@@ -515,7 +540,7 @@ namespace Horse.Core
                     _fooledRun++;
                     if (_fooledRun > _bestFooledStreak) _bestFooledStreak = _fooledRun;
                     _courageCharge++;
-                    if (_courageCharge >= _p.CourageStreak)
+                    if (_p.CourageEnabled && _courageCharge >= _p.CourageStreak)
                     {
                         _courageCharge = 0;
                         TriggerCourage();
@@ -570,6 +595,24 @@ namespace Horse.Core
             if (_pendingMimic != null && !_pendingMimic.IsResolved) _pendingMimic.Resolve(null, MimicVerdict.Abandoned);
             _courageShown = false;
             _summary = BuildSummary(reason);
+            if (_level != null)
+            {
+                bool done = reason == GameOverReason.LevelComplete;
+                _levelResult = new LevelResult
+                {
+                    LevelId = _level.Id,
+                    Completed = done,
+                    Stars = _level.CountStars(done, _summary.Score, _summary.BluffCount),
+                    Score = _summary.Score,
+                    BluffCount = _summary.BluffCount,
+                    GuessedPercent = _summary.GuessedPercent,
+                    DurationMs = _summary.DurationMs,
+                    Distance = _summary.Distance,
+                    GoalRow = _level.GoalRow,
+                    Reason = reason,
+                };
+                if (done) OnLevelComplete?.Invoke(_levelResult);
+            }
             OnGameOver?.Invoke(_summary);
         }
 
@@ -585,6 +628,7 @@ namespace Horse.Core
             var s = new RunSummary
             {
                 Seed = _seed,
+                LevelId = _level?.Id,
                 Reason = reason,
                 DurationMs = _clock / 1000,
                 Windows = _windowIndex + 1,
@@ -622,13 +666,13 @@ namespace Horse.Core
         /// <summary>
         /// Детерминированный повтор забега по журналу ввода (для сервера/античита и тестов).
         /// endClockMicros — момент конца забега (Summary.DurationMs * 1000 или Clock при Quit).
-        /// profile, parameters и runsPlayed — те же, что у исходной сессии.
+        /// profile, parameters, runsPlayed и level — те же, что у исходной сессии.
         /// Бросает InvalidOperationException при рассинхронизации.
         /// </summary>
         public static RunSummary Replay(int seed, IReadOnlyList<InputRecord> inputs, long endClockMicros,
-            PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null)
+            PlayerProfile profile = null, GameParams parameters = null, int? runsPlayed = null, LevelDefinition level = null)
         {
-            var s = new GameSession(seed, profile, parameters, runsPlayed);
+            var s = new GameSession(seed, profile, parameters, runsPlayed, level);
             s.Start();
             foreach (InputRecord rec in inputs)
             {
