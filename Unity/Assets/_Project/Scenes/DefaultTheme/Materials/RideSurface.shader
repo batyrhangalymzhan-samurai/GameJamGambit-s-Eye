@@ -44,6 +44,8 @@ Shader "Horse/Ride Surface"
             float4 _HorseEnvZenith;  // rgb + w (1 = BackgroundTheme env override)
             float4 _HorseEnvHorizon;
             float4 _HorseEnvNadir;
+            float4 _HorseHorizonFade;
+            float4 _HorseHorizonFogColor;
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
@@ -176,8 +178,17 @@ Shader "Horse/Ride Surface"
                 // True HDR emission feeds selective URP Bloom (runes, flames, eyes, mouth glow)
                 lit += _EmissionColor.rgb;
 
-                // Atmospheric distance fog into the dungeon corridor
-                lit = MixFog(lit, input.fogFactor);
+                // Atmospheric distance fog (horizon glow blend in Dream, dungeon mist in Dungeon)
+                if (_HorseHorizonFade.w > 0.5)
+                {
+                    float rowAhead = input.positionWS.z - _HorseHeroPos.z;
+                    half hFog = half(smoothstep(_HorseHorizonFade.x, _HorseHorizonFade.y, rowAhead));
+                    lit = lerp(lit, half3(_HorseHorizonFogColor.rgb), hFog * 0.85h);
+                }
+                else
+                {
+                    lit = MixFog(lit, input.fogFactor);
+                }
                 return half4(lit, 1.0h);
             }
             ENDHLSL

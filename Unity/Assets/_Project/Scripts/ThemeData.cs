@@ -38,80 +38,80 @@ namespace Horse.Gameplay
 
         public static TileSurfaceStyle CreateBlackJelly() => new TileSurfaceStyle
         {
-            baseColor = new Color32(8, 12, 24, 255),           // Deep glossy jet-obsidian jelly
-            sssColor = new Color32(42, 98, 218, 255),          // Luminous Parrish sapphire edge transmission
-            rimColor = new Color32(252, 210, 128, 255),        // Warm gilded Parrish horizon bevel gleam
-            specColor = new Color32(255, 246, 224, 255),       // Crisp wet gelatin specular highlight
-            centerAlpha = 0.96f,
-            edgeAlpha = 0.72f,
-            sssStrength = 0.66f,
-            sssWrap = 0.36f,
-            sssPower = 2.8f,
-            sssDistortion = 0.44f,
-            smoothness = 0.92f,
-            specStrength = 1.25f,
-            broadSpecStrength = 0.22f,
-            rimPower = 2.6f,
-            rimStrength = 0.64f,
-            envReflectStrength = 0.72f,
-            viscosity = 0.10f,
-            wobbleDurationScale = 1.12f,
-            wobbleCyclesScale = 1.18f,
-            wobbleDampingScale = 0.84f,
-            wobbleAmplitudeScale = 1.18f,
-            jellyJiggleStrength = 1.0f
+            baseColor = new Color32(4, 6, 18, 255),            // Deep dark optical core ("тёмное ядро у чёрного")
+            sssColor = new Color32(48, 118, 255, 255),         // Luminous light-through sapphire edge transmission
+            rimColor = new Color32(255, 230, 168, 255),        // Bright sunlit translucent liquid edge ("яркая кромка")
+            specColor = new Color32(255, 252, 240, 255),       // Wet glassy gelatin highlight
+            centerAlpha = 0.88f,                               // Deep dark translucent core
+            edgeAlpha = 0.40f,                                 // Clearly translucent glowing edges!
+            sssStrength = 1.18f,
+            sssWrap = 0.42f,
+            sssPower = 2.4f,
+            sssDistortion = 0.52f,
+            smoothness = 0.95f,
+            specStrength = 1.60f,
+            broadSpecStrength = 0.28f,
+            rimPower = 2.1f,
+            rimStrength = 1.10f,
+            envReflectStrength = 0.92f,
+            viscosity = 0.08f,
+            wobbleDurationScale = 1.28f,
+            wobbleCyclesScale = 1.35f,
+            wobbleDampingScale = 0.72f,
+            wobbleAmplitudeScale = 1.48f,
+            jellyJiggleStrength = 1.50f
         };
 
         public static TileSurfaceStyle CreateWhiteJelly() => new TileSurfaceStyle
         {
-            baseColor = new Color32(246, 245, 240, 255),       // Crisp translucent milky-opal white jelly
-            sssColor = new Color32(255, 232, 186, 255),        // Soft warm sunlit pearl subsurface edge glow
-            rimColor = new Color32(255, 252, 244, 255),        // Bright translucent opalescent rim
-            specColor = new Color32(255, 255, 255, 255),       // Soft glossy gelatin highlight
-            centerAlpha = 0.93f,
-            edgeAlpha = 0.64f,
-            sssStrength = 0.62f,
-            sssWrap = 0.52f,
-            sssPower = 2.5f,
-            sssDistortion = 0.44f,
-            smoothness = 0.90f,
-            specStrength = 1.10f,
-            broadSpecStrength = 0.24f,
-            rimPower = 2.4f,
-            rimStrength = 0.46f,
-            envReflectStrength = 0.52f,
-            viscosity = 0.10f,
-            wobbleDurationScale = 1.12f,
-            wobbleCyclesScale = 1.18f,
-            wobbleDampingScale = 0.84f,
-            wobbleAmplitudeScale = 1.18f,
-            jellyJiggleStrength = 1.0f
+            baseColor = new Color32(242, 246, 254, 255),       // Translucent milky-crystal white jelly
+            sssColor = new Color32(255, 242, 210, 255),        // Bright sunlit light-passing-through opal glow
+            rimColor = new Color32(255, 255, 255, 255),        // Crisp bright wet liquid edge ("яркая кромка")
+            specColor = new Color32(255, 255, 255, 255),       // Wet gelatin catchlight
+            centerAlpha = 0.64f,                               // More transparent — sky & light pass right through!
+            edgeAlpha = 0.32f,
+            sssStrength = 1.18f,
+            sssWrap = 0.54f,
+            sssPower = 2.2f,
+            sssDistortion = 0.50f,
+            smoothness = 0.95f,
+            specStrength = 1.50f,
+            broadSpecStrength = 0.28f,
+            rimPower = 2.1f,
+            rimStrength = 1.05f,
+            envReflectStrength = 0.84f,
+            viscosity = 0.08f,
+            wobbleDurationScale = 1.28f,
+            wobbleCyclesScale = 1.35f,
+            wobbleDampingScale = 0.72f,
+            wobbleAmplitudeScale = 1.48f,
+            jellyJiggleStrength = 1.50f
         };
 
         public static TileSurfaceStyle CreateAmberHoney() => new TileSurfaceStyle
         {
-            baseColor = new Color32(214, 126, 20, 255),        // Rich glowing warm liquid-amber honey
-            sssColor = new Color32(255, 118, 12, 255),         // Deep molten golden-amber internal glow
-            rimColor = new Color32(255, 224, 122, 255),        // Luminous warm honey syrup edge
-            specColor = new Color32(255, 234, 158, 255),       // Thick warm golden viscous highlight ("тягучий блик")
-            centerAlpha = 0.97f,                               // Thicker / denser than jelly
-            edgeAlpha = 0.82f,
-            sssStrength = 1.08f,
-            sssWrap = 0.76f,
-            sssPower = 1.9f,
-            sssDistortion = 0.58f,
-            smoothness = 0.68f,                                // Softer, broader syrupy sheen
-            specStrength = 0.86f,
-            broadSpecStrength = 1.05f,                         // Lush syrupy highlight rolloff
-            rimPower = 2.1f,
-            rimStrength = 0.58f,
-            envReflectStrength = 0.48f,
-            viscosity = 0.86f,
-            wobbleDurationScale = 1.68f,                       // Slower, heavier honey undulation
-            wobbleCyclesScale = 0.56f,                         // Slower lazy frequency
-            wobbleDampingScale = 1.40f,                        // Thicker damping
-            wobbleAmplitudeScale = 0.82f,                      // Slightly heavier sag
-            jellyJiggleStrength = 0.32f                        // Thick viscous slump rather than brisk jiggle
+            baseColor = new Color32(94, 30, 2, 255),           // Deep dark chestnut-amber core ("густой тёмно-янтарный в глубине")
+            sssColor = new Color32(255, 142, 14, 255),         // Glowing saturated light-amber edges ("светлый янтарь по краям")
+            rimColor = new Color32(255, 212, 82, 255),         // Luminous golden syrup edge rim
+            specColor = new Color32(255, 232, 152, 255),       // Wide wet viscous golden highlight ("широкий влажный блик")
+            centerAlpha = 0.94f,                               // Thick dense dark-amber core
+            edgeAlpha = 0.56f,                                 // Translucent bright light-amber edges
+            sssStrength = 0.96f,                               // Calibrated so ACES stays rich jewel amber (never washed to cream!)
+            sssWrap = 0.68f,
+            sssPower = 2.0f,
+            sssDistortion = 0.56f,
+            smoothness = 0.82f,
+            specStrength = 1.18f,
+            broadSpecStrength = 0.88f,                         // Wide glossy wet syrupy sheen
+            rimPower = 1.9f,
+            rimStrength = 0.92f,
+            envReflectStrength = 0.68f,
+            viscosity = 0.88f,
+            wobbleDurationScale = 1.92f,                       // Visibly slower, thicker heavy honey undulation
+            wobbleCyclesScale = 0.62f,                         // Lazy thick frequency
+            wobbleDampingScale = 1.20f,                        // Viscous damping
+            wobbleAmplitudeScale = 1.24f,                      // Clearly visible thick slump
+            jellyJiggleStrength = 0.45f
         };
     }
 
@@ -172,6 +172,7 @@ namespace Horse.Gameplay
         public GameObject tileModel, horseModel, forkModel;
 
         [Header("3D Models (Art/ FBX)")]
+        public GameObject softTileModel;        // SM_Tile_Soft (Dream 8x8 rounded jelly/honey tile)
         public GameObject intactFloorTileModel; // SM_Tile_Floor_00 (~70% of ordinary floor tiles)
         public GameObject[] floorTileModels;    // SM_Tile_Floor_01..03 (~30% cracked variants)
         public GameObject runeTileModel;

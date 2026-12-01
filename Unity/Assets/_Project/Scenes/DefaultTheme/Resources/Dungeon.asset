@@ -25,6 +25,7 @@ MonoBehaviour:
   tileModel: {fileID: 0}
   horseModel: {fileID: 919132149155446097, guid: 28d460b1a1e934109aa479db8a8087a3, type: 3}
   forkModel: {fileID: 0}
+  softTileModel: {fileID: 0}
   intactFloorTileModel: {fileID: 919132149155446097, guid: 457138fde51884e949f25f8a2638182c, type: 3}
   floorTileModels:
   - {fileID: 919132149155446097, guid: 97f234cc9b3864421b58c339ac83e14f, type: 3}

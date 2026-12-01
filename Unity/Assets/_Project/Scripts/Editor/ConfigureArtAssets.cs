@@ -28,6 +28,7 @@ internal static class ConfigureArtAssets
     const string JellyShaderPath = MaterialsDir + "/RideJelly.shader";
     const string ParrishSkyShaderPath = MaterialsDir + "/ParrishSky.shader";
     const string PainterlyCloudShaderPath = MaterialsDir + "/PainterlyCloud.shader";
+    const string DreamIslandShaderPath = MaterialsDir + "/DreamIsland.shader";
     const string SurfaceShaderPath = MaterialsDir + "/RideSurface.shader";
 
     static readonly string[] StaticModels =
@@ -36,12 +37,20 @@ internal static class ConfigureArtAssets
         "SM_Tile_Floor_01.fbx",
         "SM_Tile_Floor_02.fbx",
         "SM_Tile_Floor_03.fbx",
+        "SM_Tile_Soft.fbx",
         "SM_Tile_Rune.fbx",
         "SM_Wall.fbx",
         "SM_Torch.fbx",
         "SM_Column.fbx",
         "SM_Bridge_Edge.fbx",
-        "SM_Sarcophagus.fbx"
+        "SM_Sarcophagus.fbx",
+        "SM_Cloud_01.fbx",
+        "SM_Cloud_02.fbx",
+        "SM_Cloud_03.fbx",
+        "SM_Cloud_04.fbx",
+        "SM_Island_01.fbx",
+        "SM_Island_02.fbx",
+        "SM_Island_03.fbx"
     };
 
     public static void ConfigureAndWire()
@@ -71,12 +80,13 @@ internal static class ConfigureArtAssets
         Shader jellyShader = RequireShader(JellyShaderPath);
         Shader parrishSkyShader = RequireShader(ParrishSkyShaderPath);
         Shader cloudShader = RequireShader(PainterlyCloudShaderPath);
+        Shader islandShader = RequireShader(DreamIslandShaderPath);
         Shader surfaceShader = RequireShader(SurfaceShaderPath);
 
-        EnsureAlwaysIncludedShaders(surfaceShader, lightPoolShader, jellyShader, parrishSkyShader, cloudShader);
+        EnsureAlwaysIncludedShaders(surfaceShader, lightPoolShader, jellyShader, parrishSkyShader, cloudShader, islandShader);
 
-        // 1. Ensure Backgrounds/Parrish.asset (switchable BackgroundTheme)
-        BackgroundTheme parrishBg = EnsureParrishBackground(parrishSkyShader, cloudShader);
+        // 1. Ensure Backgrounds/Parrish.asset (switchable BackgroundTheme with Blender clouds & floating islands)
+        BackgroundTheme parrishBg = EnsureParrishBackground(parrishSkyShader, cloudShader, islandShader);
 
         // 2. Preserve legacy Dungeon theme cleanly as Dungeon.asset (migrating Dusk.asset if needed)
         ThemeData dungeon = EnsureDungeonTheme(dungeonPostProfile, lightPoolShader, jellyShader, mimicPath, knightPath, hasKnight);
@@ -94,7 +104,7 @@ internal static class ConfigureArtAssets
                   $"DreamPresets={dream.tilePresets?.Length ?? 0}, Mimic='{dream.mimicBiteClip?.name}', Knight='{dream.knightLandClip?.name}'");
     }
 
-    static BackgroundTheme EnsureParrishBackground(Shader skyShader, Shader cloudShader)
+    static BackgroundTheme EnsureParrishBackground(Shader skyShader, Shader cloudShader, Shader islandShader)
     {
         if (!AssetDatabase.IsValidFolder(BackgroundsDir))
         {
@@ -113,6 +123,22 @@ internal static class ConfigureArtAssets
         bg.displayName = "Пэрриш";
         bg.skyShader = skyShader;
         bg.cloudShader = cloudShader;
+        bg.islandShader = islandShader;
+
+        // Wire Blender SM_Cloud_01..04 and SM_Island_01..03 sky props
+        bg.cloudModels = new[]
+        {
+            RequireModel($"{ModelsRoot}/SM_Cloud_01.fbx"),
+            RequireModel($"{ModelsRoot}/SM_Cloud_02.fbx"),
+            RequireModel($"{ModelsRoot}/SM_Cloud_03.fbx"),
+            RequireModel($"{ModelsRoot}/SM_Cloud_04.fbx")
+        };
+        bg.islandModels = new[]
+        {
+            RequireModel($"{ModelsRoot}/SM_Island_01.fbx"),
+            RequireModel($"{ModelsRoot}/SM_Island_02.fbx"),
+            RequireModel($"{ModelsRoot}/SM_Island_03.fbx")
+        };
 
         // Deep Maxfield Parrish cobalt-ultramarine zenith + warm sunlit gold horizon
         bg.zenithColor = new Color32(6, 28, 126, 255);
@@ -121,37 +147,48 @@ internal static class ConfigureArtAssets
         bg.sunCoreColor = new Color32(255, 242, 184, 255);
         bg.abyssSkyColor = new Color32(8, 24, 82, 255);
         bg.mimicTintColor = new Color32(44, 16, 60, 255);
-        bg.horizonFogColor = new Color32(96, 128, 194, 255); // Crisp Parrish azure-cobalt horizon haze
+        bg.horizonFogColor = new Color32(226, 184, 126, 255); // Warm horizon haze matching sky so far rows melt seamlessly!
 
-        bg.horizonHeight = 0.52f;
-        bg.horizonBandWidth = 0.18f;
-        bg.sunPosition = new Vector2(0.58f, 0.55f);
-        bg.sunRadius = 0.32f;
+        bg.horizonHeight = 0.60f;
+        bg.horizonBandWidth = 0.20f;
+        bg.sunPosition = new Vector2(0.56f, 0.63f);
+        bg.sunRadius = 0.34f;
         bg.painterlyGrain = 0.012f;
+        bg.horizonFadeStartRow = 6.2f;
+        bg.horizonAlphaStartRow = 9.0f;
+        bg.horizonFadeEndRow = 13.4f;
 
         // Painterly cumulus cloud palette: gilded cream-gold tops, soft rose-peach midtones, Parrish cobalt bellies
-        bg.cloudLitColor = new Color32(255, 226, 166, 255);
-        bg.cloudMidColor = new Color32(182, 134, 148, 255);
-        bg.cloudShadowColor = new Color32(24, 54, 142, 255);
-        bg.cloudRimColor = new Color32(255, 218, 132, 255);
-        bg.cloudOpacity = 0.86f;
-        bg.cloudDriftSpeed = 0.22f;
-        bg.cloudClusterCount = 10;
+        bg.cloudLitColor = new Color32(255, 232, 174, 255);
+        bg.cloudMidColor = new Color32(204, 146, 140, 255);
+        bg.cloudShadowColor = new Color32(26, 54, 140, 255);
+        bg.cloudRimColor = new Color32(255, 224, 140, 255);
+        bg.cloudOpacity = 0.90f;
+        bg.cloudDriftSpeed = 0.18f;
+        bg.cloudParallax = 0.14f;
+        bg.cloudClusterCount = 12;
         bg.cloudSeed = 1922;
 
+        // Floating rock islands (SM_Island_01..03) for distant Parrish depth & gentle parallax
+        bg.islandTopColor = new Color32(236, 186, 102, 255);
+        bg.islandRockColor = new Color32(42, 64, 132, 255);
+        bg.islandShadowColor = new Color32(14, 26, 76, 255);
+        bg.islandRimColor = new Color32(255, 214, 130, 255);
+        bg.islandParallax = 0.08f;
+        bg.islandCount = 6;
+
         // Warm golden Parrish sunlight angled from upper-right horizon ahead of the board
-        // (catches crisp glossy highlights on curved tile shoulders while keeping jet-black jelly cores deep & lustrous!)
-        bg.keyLightColor = new Color32(255, 236, 198, 255);
-        bg.keyLightIntensity = 1.24f;
-        bg.keyLightAngles = new Vector3(38f, 136f, 0f);
+        bg.keyLightColor = new Color32(255, 238, 202, 255);
+        bg.keyLightIntensity = 1.28f;
+        bg.keyLightAngles = new Vector3(40f, 142f, 0f);
         bg.ambientSkyColor = new Color32(48, 98, 198, 255);
-        bg.ambientEquatorColor = new Color32(224, 166, 98, 255);
+        bg.ambientEquatorColor = new Color32(226, 168, 98, 255);
         bg.ambientGroundColor = new Color32(20, 38, 96, 255);
-        bg.envZenithColor = new Color32(22, 86, 206, 255);
-        bg.envHorizonColor = new Color32(255, 194, 98, 255);
-        bg.envNadirColor = new Color32(12, 26, 74, 255);
-        bg.fogStartDistance = 30.0f;
-        bg.fogEndDistance = 50.0f;
+        bg.envZenithColor = new Color32(22, 88, 210, 255);
+        bg.envHorizonColor = new Color32(255, 198, 100, 255);
+        bg.envNadirColor = new Color32(12, 26, 76, 255);
+        bg.fogStartDistance = 24.0f;
+        bg.fogEndDistance = 42.0f;
 
         EditorUtility.SetDirty(bg);
         return bg;
@@ -296,7 +333,8 @@ internal static class ConfigureArtAssets
         };
         dream.defaultTilePresetIndex = 0;
 
-        // Shared 3D Hero Knight (bone + gold) & existing one-amber-eye Mimic
+        // Shared 3D Hero Knight (bone + gold), existing one-amber-eye Mimic, and Blender SM_Tile_Soft (8x8 rounded jelly tile)
+        dream.softTileModel = RequireModel($"{ModelsRoot}/SM_Tile_Soft.fbx");
         dream.horseModel = sharedSource.horseModel;
         dream.knightLandClip = sharedSource.knightLandClip;
         dream.mimicTileModel = sharedSource.mimicTileModel;

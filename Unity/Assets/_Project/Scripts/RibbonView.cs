@@ -458,7 +458,12 @@ namespace Horse.Gameplay
 
             cube = BuildUnitCubeMesh();
             quad = BuildUnitQuadMesh();
-            if (useJellyTiles) jellyTileMesh = BuildJellyTileMesh();
+            if (useJellyTiles)
+            {
+                GameObject softPrefab = theme.softTileModel ? theme.softTileModel : (defaults ? defaults.softTileModel : null);
+                var smf = softPrefab ? softPrefab.GetComponentInChildren<MeshFilter>(true) : null;
+                jellyTileMesh = (smf && smf.sharedMesh) ? smf.sharedMesh : BuildJellyTileMesh();
+            }
             if (useGoldenDiamondMarks) BuildGoldenDiamondMeshes(out diamondBaseMesh, out diamondGoldMesh);
 
             belt = Group(root, "Ribbon");
@@ -661,6 +666,8 @@ namespace Horse.Gameplay
                         {
                             mf.sharedMesh = jellyTileMesh;
                             mr.sharedMaterial = ((i + c) & 1) != 0 ? jellyLightMat : jellyDarkMat;
+                            // Crisp 4.5cm luminous gap between floating SM_Tile_Soft jelly/honey cubes
+                            cell.localScale = new Vector3(.955f, 1f, .955f);
                         }
                         else
                         {
@@ -2010,15 +2017,16 @@ namespace Horse.Gameplay
                     float yOffset = -sp.amplitude * wave * env * 1.85f;
                     if (useJellyTiles && floorRenderers[slot, col])
                     {
-                        // Split motion between smooth whole-tile buoyancy (55%) and GPU gelatinous pillow dimple/bulge/quiver (45%)
-                        ApplyCellElevation(slot, col, yOffset * .58f);
-                        float dimple = yOffset * .72f;
-                        float squash = Mathf.Clamp(-yOffset * 4.4f, -.55f, .90f);
-                        float jiggleWave = Mathf.Sin(t * sp.cycles * 3.4f * Mathf.PI) * env * sp.amplitude * sp.jiggleStrength * .42f;
+                        // Expressive jelly/honey deformation on SM_Tile_Soft's 8x8 top grid:
+                        // whole-tile float + deep central cushion sag + volume bulge + gelatinous lateral quiver!
+                        ApplyCellElevation(slot, col, yOffset * .46f);
+                        float dimple = yOffset * 1.15f;
+                        float squash = Mathf.Clamp(-yOffset * 6.2f, -.65f, 1.15f);
+                        float jiggleWave = Mathf.Sin(t * sp.cycles * 3.6f * Mathf.PI) * env * sp.amplitude * sp.jiggleStrength * .58f;
                         float jx = sp.dirX * jiggleWave;
                         float jz = sp.dirZ * jiggleWave;
                         tileWobbleBlock.SetVector(WobbleDataProp, new Vector4(dimple, squash, jx, jz));
-                        float glowA = sp.impactTime > .001f ? Mathf.Clamp01(1f - sp.elapsed / sp.impactTime) * .42f : 0f;
+                        float glowA = sp.impactTime > .001f ? Mathf.Clamp01(1f - sp.elapsed / sp.impactTime) * .52f : 0f;
                         tileWobbleBlock.SetColor(ImpactColorProp, new Color(sp.impactColor.r, sp.impactColor.g, sp.impactColor.b, glowA));
                         floorRenderers[slot, col].SetPropertyBlock(tileWobbleBlock);
                     }

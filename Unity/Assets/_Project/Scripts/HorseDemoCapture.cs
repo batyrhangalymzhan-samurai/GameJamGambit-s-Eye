@@ -9,8 +9,8 @@ namespace Horse.Gameplay
 {
     /// <summary>
     /// Optional CLI-driven demo/capture driver (active ONLY when launched with --horse-capture=PATH).
-    /// Produces exact 15s 30fps video frames + side-by-side tile preset comparison screenshots
-    /// + Mimic and secondary Dungeon theme verification shots. Completely dormant during normal play.
+    /// Records an exact 15s 30fps video featuring full Dream vistas + large close-up jelly & honey wobble,
+    /// plus standalone screenshots for Jelly vs Honey comparison, Settings menu, and debug 3/5/7 board widths.
     /// </summary>
     internal sealed class HorseDemoCapture : MonoBehaviour
     {
@@ -21,10 +21,9 @@ namespace Horse.Gameplay
         string framesDir;
         HorseGame game;
         int recordedFrames;
-        bool savedOverview, savedJellyAction, savedComparePair, savedHoneyAction, savedMimic;
+        bool savedFullView, savedJellyClose, savedComparePair, savedHoneyClose;
         bool wasJumping;
         int framesSinceTouchdown = 999;
-        int openMimicFrames;
         float nextMoveAt;
 
         Texture2D readbackTex;
@@ -55,7 +54,6 @@ namespace Horse.Gameplay
 
         IEnumerator Start()
         {
-            // Portrait 9:20 mobile capture resolution (720x1600 target; gracefully uses highest portrait size if display is smaller)
             int maxH = Display.main != null ? Display.main.systemHeight : 1600;
             int targetH = Mathf.Min(1600, Mathf.Max(800, ((maxH - 80) / 20) * 20));
             int targetW = (targetH * 9) / 20;
@@ -81,11 +79,17 @@ namespace Horse.Gameplay
                 yield break;
             }
 
-            Debug.Log($"[HorseDemoCapture] Started requested={targetW}x{targetH} actual={Screen.width}x{Screen.height} display={maxH} out={outDir}");
-            game.SetTilePreset(0); // Default preset: "Желе (оба цвета)"
-            nextMoveAt = 1.55f;
+            Debug.Log($"[HorseDemoCapture] Started 0.6.1 screen={Screen.width}x{Screen.height} out={outDir}");
+            game.SetTilePreset(0); // Start on default: "Желе (оба цвета)"
+            game.SetDemoCloseUp(0f);
+            nextMoveAt = 1.45f;
 
-            // Record exact 15.0 seconds (450 frames @ 30fps)
+            // Record exact 15.0 seconds (450 frames @ 30fps):
+            //  0.0 - 2.9s: Full Dream vista (clouds, islands, seamless horizon fade, clean Gear HUD)
+            //  2.9 - 7.5s: Close-up JELLY wobble showcase (4-5 juicy hops up close!)
+            //  7.5 - 8.1s: Live switch to HONEY (1:1 comparison pair + Settings overlay glimpse)
+            //  8.1 - 13.0s: Close-up HONEY wobble showcase (slower thick syrupy amber honey vs brisk black jelly!)
+            // 13.0 - 15.0s: Pull back smoothly to full Dream vista
             while (recordedFrames < VideoFrames)
             {
                 float t = recordedFrames / (float)VideoFps;
@@ -96,100 +100,104 @@ namespace Horse.Gameplay
                     framesSinceTouchdown++;
                 wasJumping = game.IsJumping;
 
-                if (game.HasOpenMimic && !game.IsJumping)
-                    openMimicFrames++;
-                else
-                    openMimicFrames = 0;
+                // Camera framing choreography: full vista (0..3.6s, clears 3-move tutorial!) -> close-up wobble (3.6..12.8s) -> full vista
+                bool wantCloseUp = t >= 3.60f && t < 12.80f;
+                game.SetDemoCloseUp(wantCloseUp ? 1f : 0f);
 
-                // 1. Exact 1:1 side-by-side preset comparison mid-run on a clean sunlit board (live switch WITHOUT restart!)
-                if (!savedComparePair && savedOverview && t >= 5.55f && !game.IsJumping && !game.IsInIntro && !game.IsSummary && framesSinceTouchdown >= 8)
+                // Live switch from Jelly -> Honey mid-run at ~7.6s (calm sunlit close-up, no red text overlay!)
+                if (!savedComparePair && t >= 7.20f && !game.IsJumping && !game.IsInIntro && !game.IsSummary && framesSinceTouchdown >= 8)
                 {
-                    yield return CaptureEndOfFrameTga(Path.Combine(outDir, "03a-Compare-Preset1-Jelly.tga"));
+                    yield return CaptureEndOfFrameTga(Path.Combine(outDir, "03a-Compare-Jelly-Closeup.tga"));
                     game.SetTilePreset(1); // Live switch to "Чёрное желе + белый мёд" without restart!
-                    yield return CaptureVideoFrameAndShot(Path.Combine(outDir, "03b-Compare-Preset2-Honey.tga"));
+                    yield return CaptureVideoFrameAndShot(Path.Combine(outDir, "03b-Compare-Honey-Closeup.tga"));
                     savedComparePair = true;
                     nextMoveAt = t + 0.55f;
                     continue;
                 }
 
-                // 2. Drive smooth rhythmic chess-knight jumps throughout the 15s video
+                // Drive rhythmic chess-knight jumps throughout the 15s video
                 if (!game.IsInIntro && !game.IsJumping && !game.IsSummary && t >= nextMoveAt)
                 {
                     var moves = game.GetCurrentLegalMoves();
                     if (moves.Count > 0)
                     {
-                        JumpDir pick = ChooseBestMove(moves, preferMarks: true, allowMimicBite: false);
+                        JumpDir pick = ChooseBestMove(moves, preferMarks: true);
                         game.ExecuteLegalMove(pick);
-                        nextMoveAt = t + 0.72f;
+                        nextMoveAt = t + (wantCloseUp ? 0.92f : 0.58f);
                     }
                 }
 
-                // 3. Curated screenshots at peak visual moments
+                // Curated standalone screenshots at peak visual moments
                 string bonusShot = null;
-                if (!savedOverview && t >= 3.85f && !game.IsJumping && framesSinceTouchdown >= 10)
+                if (!savedFullView && t >= 3.45f && !game.IsJumping)
                 {
-                    // Clean unobstructed hero overview (after 3-move tutorial banner dismisses!)
-                    bonusShot = Path.Combine(outDir, "01-Dream-Jelly-Overview.tga");
-                    savedOverview = true;
+                    // Clean unobstructed full Dream vista after 3-move tutorial dismisses!
+                    bonusShot = Path.Combine(outDir, "01-Dream-Jelly-Full.tga");
+                    savedFullView = true;
                 }
-                else if (!savedJellyAction && savedOverview && !savedComparePair && framesSinceTouchdown == 2)
+                else if (!savedJellyClose && t >= 4.60f && t < 7.10f && framesSinceTouchdown == 2)
                 {
-                    // Peak jelly tile depression + neighbor ripple + golden sparks right after touchdown!
-                    bonusShot = Path.Combine(outDir, "02-Dream-Jelly-Wobble.tga");
-                    savedJellyAction = true;
+                    bonusShot = Path.Combine(outDir, "02-Dream-Jelly-Closeup-Wobble.tga");
+                    savedJellyClose = true;
                 }
-                else if (!savedHoneyAction && savedComparePair && t >= 9.20f && framesSinceTouchdown == 2)
+                else if (!savedHoneyClose && savedComparePair && t >= 9.00f && t < 12.60f && framesSinceTouchdown == 2)
                 {
-                    // Peak honey tile undulation + golden sparks in Honey preset!
-                    bonusShot = Path.Combine(outDir, "04-Dream-Honey-Gameplay.tga");
-                    savedHoneyAction = true;
-                }
-                else if (!savedMimic && openMimicFrames == 7)
-                {
-                    // Open Mimic jaws at peak hold showing the single glowing amber eye!
-                    bonusShot = Path.Combine(outDir, "05-Dream-Mimic.tga");
-                    savedMimic = true;
+                    bonusShot = Path.Combine(outDir, "04-Dream-Honey-Closeup-Wobble.tga");
+                    savedHoneyClose = true;
                 }
 
                 yield return CaptureVideoFrameAndShot(bonusShot);
             }
 
-            // Extra post-video verification shots (not appended to the 15s video):
-            // Ensure we have a wide-open Mimic shot if it hadn't triggered yet, + Dungeon secondary theme check!
-            int safetySteps = 0;
-            while (!savedMimic && safetySteps < 360 && !game.IsSummary)
-            {
-                if (game.HasOpenMimic && !game.IsJumping)
-                {
-                    for (int f = 0; f < 7; f++) yield return null;
-                    yield return CaptureEndOfFrameTga(Path.Combine(outDir, "05-Dream-Mimic.tga"));
-                    savedMimic = true;
-                    break;
-                }
-                if (!game.IsJumping)
-                {
-                    var moves = game.GetCurrentLegalMoves();
-                    if (moves.Count > 0)
-                        game.ExecuteLegalMove(ChooseBestMove(moves, preferMarks: true, allowMimicBite: true));
-                }
-                safetySteps++;
-                yield return null;
-            }
+            // Post-video verification screenshots (not added to 15s video):
+            game.SetDemoCloseUp(0f);
+            for (int f = 0; f < 24; f++) yield return null;
 
-            // Switch live to secondary Dungeon theme to verify it remains intact!
-            if (game.SecondaryTheme)
-            {
-                game.ToggleTheme();
-                yield return null;
-                yield return null;
-                yield return CaptureEndOfFrameTga(Path.Combine(outDir, "06-Dungeon-Secondary-Theme.tga"));
-            }
+            // 1. Settings modal (Gear menu) showing Theme, Tile Preset, Background, FX, and Debug Width 3/5/7
+            game.OpenSettings(true);
+            yield return null;
+            yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "05-Settings-Menu.tga"));
 
-            Debug.Log($"[HorseDemoCapture] Done! Recorded {recordedFrames} video frames ({recordedFrames / (float)VideoFps:F1}s), screen={Screen.width}x{Screen.height}");
+            // 2. Core 0.5.0 Debug Width = 3 columns (make 3 quick moves so tutorial banner dismisses!)
+            game.SetBoardWidth(3);
+            game.OpenSettings(false);
+            game.SetTilePreset(0);
+            yield return AdvanceMovesCleanly(3);
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "06-Width-3-Columns.tga"));
+
+            // 3. Core 0.5.0 Debug Width = 7 columns (Honey preset to showcase both widths & presets!)
+            game.SetBoardWidth(7);
+            game.SetTilePreset(1);
+            yield return AdvanceMovesCleanly(3);
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "07-Width-7-Columns.tga"));
+
+            Debug.Log($"[HorseDemoCapture] Done 0.6.1! Recorded {recordedFrames} video frames ({recordedFrames / (float)VideoFps:F1}s), screen={Screen.width}x{Screen.height}");
             Application.Quit(0);
         }
 
-        static JumpDir ChooseBestMove(System.Collections.Generic.IReadOnlyList<LegalMove> moves, bool preferMarks, bool allowMimicBite)
+        IEnumerator AdvanceMovesCleanly(int moveCount)
+        {
+            int done = 0;
+            int guard = 0;
+            while (done < moveCount && guard < 180 && !game.IsSummary)
+            {
+                if (!game.IsJumping && !game.IsInIntro)
+                {
+                    var moves = game.GetCurrentLegalMoves();
+                    if (moves.Count > 0)
+                    {
+                        game.ExecuteLegalMove(ChooseBestMove(moves, preferMarks: true));
+                        done++;
+                    }
+                }
+                guard++;
+                yield return null;
+            }
+            for (int f = 0; f < 14; f++) yield return null;
+        }
+
+        static JumpDir ChooseBestMove(System.Collections.Generic.IReadOnlyList<LegalMove> moves, bool preferMarks)
         {
             LegalMove best = moves[0];
             float bestScore = float.NegativeInfinity;
@@ -198,8 +206,9 @@ namespace Horse.Gameplay
                 var m = moves[i];
                 float score = 0f;
                 if (preferMarks && m.HasMark) score += 10f;
-                score -= Mathf.Abs(m.Target.Col - 2f) * 1.2f;
-                if (!allowMimicBite) score += (i % 2) * 0.1f;
+                score -= Mathf.Abs(m.Target.Col - 2f) * 1.1f;
+                // Slightly vary choice so Mimic doesn't trivially read every single fork during demo
+                score += ((m.Target.Row + i) % 2) * 0.4f;
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -239,13 +248,13 @@ namespace Horse.Gameplay
                 cachedW = w;
                 cachedH = h;
                 tgaBuffer = new byte[18 + w * h * 4];
-                tgaBuffer[2] = 2; // Uncompressed true-color
+                tgaBuffer[2] = 2;
                 tgaBuffer[12] = (byte)(w & 0xFF);
                 tgaBuffer[13] = (byte)((w >> 8) & 0xFF);
                 tgaBuffer[14] = (byte)(h & 0xFF);
                 tgaBuffer[15] = (byte)((h >> 8) & 0xFF);
-                tgaBuffer[16] = 32; // 32-bit BGRA
-                tgaBuffer[17] = 8;  // 8-bit alpha, bottom-left origin
+                tgaBuffer[16] = 32;
+                tgaBuffer[17] = 8;
             }
 
             readbackTex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);

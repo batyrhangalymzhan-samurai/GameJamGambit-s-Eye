@@ -35,7 +35,8 @@ namespace Horse.Gameplay
 
         readonly GameParams rules = GameParams.CreateDefault();
         readonly Dictionary<int, RowData> liveRows = new Dictionary<int, RowData>(32);
-        ThemeData defaultTheme;
+        BackgroundTheme[] availableBackgrounds = Array.Empty<BackgroundTheme>();
+        ThemeData defaultTheme, dreamThemeAsset, dungeonThemeAsset;
         PlayerProfile profile;
         string profilePath;
         GameSession session;
@@ -73,6 +74,7 @@ namespace Horse.Gameplay
         float introTime, deathOrbitTime;
         float dramaticSlowRemaining, dramaticSlowScale = .35f, dramaticPushBlend, courageZoomBlend;
         float courageBoostRemaining;
+        float demoCloseUpTarget, demoCloseUpBlend;
 
         // Adaptive / manual quality mode (High URP Bloom + 3 point lights vs Fast emission + light pools)
         bool fastMode, qualityUserManual, qualityAutoChecked;
@@ -90,17 +92,47 @@ namespace Horse.Gameplay
         public ThemeData SecondaryTheme => secondaryTheme;
         public BackgroundTheme ActiveBackground => backgroundOverride ? backgroundOverride : (theme ? theme.backgroundTheme : null);
         public int ActiveTilePresetIndex => ribbon != null ? ribbon.CurrentTilePresetIndex : tilePresetIndex;
+        public int BoardColumns => rules.Columns;
         public bool IsInIntro => inIntro;
         public bool IsJumping => jumping;
         public bool IsSummary => summary;
         public bool IsInMimicPhase => inMimicPhase;
         public bool HasOpenMimic => hasLastWindow && lastWindow.IsOpenPrediction && !pendingEnd;
+        public bool IsSettingsOpen => hud != null && hud.IsSettingsOpen;
+
+        public void SetDemoCloseUp(float targetBlend) => demoCloseUpTarget = Mathf.Clamp01(targetBlend);
+
+        public void OpenSettings(bool open)
+        {
+            if (hud == null) return;
+            hud.OpenSettings(open);
+            if (open) SyncSettingsHud();
+        }
+
+        public void SetBoardWidth(int columns)
+        {
+            int next = columns <= 3 ? 3 : columns >= 7 ? 7 : 5;
+            if (rules.Columns == next && ribbon != null) return;
+            rules.Columns = next;
+
+            ribbon?.Dispose();
+            ribbon = new RibbonView(transform, theme, defaultTheme, rules.Columns);
+            ribbon.SetFastMode(fastMode);
+            SyncTilePresetVisuals(tilePresetIndex);
+            skyBackdrop?.SetBoardWidth(rules.Columns);
+            FitCamera();
+            Restart(skipIntro: true);
+            SyncSettingsHud();
+#if DEVELOPMENT_BUILD
+            Debug.Log($"RideBoardWidth columns={rules.Columns}");
+#endif
+        }
 
         public IReadOnlyList<LegalMove> GetCurrentLegalMoves() => session != null ? session.GetLegalMoves() : Array.Empty<LegalMove>();
 
         public bool ExecuteLegalMove(JumpDir dir)
         {
-            if (session == null || inIntro || pendingEnd || summary || jumping) return false;
+            if (session == null || inIntro || pendingEnd || summary || jumping || IsSettingsOpen) return false;
             return session.TryMove(dir).Landed;
         }
 
@@ -108,13 +140,14 @@ namespace Horse.Gameplay
         {
             Application.targetFrameRate = 60;
             Screen.orientation = ScreenOrientation.Portrait;
-            var dreamRes = Resources.Load<ThemeData>("Dream");
-            var dungeonRes = Resources.Load<ThemeData>("Dungeon");
-            if (!dungeonRes) dungeonRes = Resources.Load<ThemeData>("Dusk");
-            defaultTheme = dreamRes ? dreamRes : dungeonRes;
+            dreamThemeAsset = Resources.Load<ThemeData>("Dream");
+            dungeonThemeAsset = Resources.Load<ThemeData>("Dungeon");
+            if (!dungeonThemeAsset) dungeonThemeAsset = Resources.Load<ThemeData>("Dusk");
+            availableBackgrounds = Resources.LoadAll<BackgroundTheme>("Backgrounds");
+            defaultTheme = dreamThemeAsset ? dreamThemeAsset : dungeonThemeAsset;
             if (!theme) theme = defaultTheme;
             if (!secondaryTheme)
-                secondaryTheme = theme == dreamRes ? dungeonRes : dreamRes;
+                secondaryTheme = theme == dreamThemeAsset ? dungeonThemeAsset : dreamThemeAsset;
             if (theme && theme.juice != null && theme.juice.jumpArcHeight > .01f) juice = theme.juice;
             if (juice == null || juice.jumpArcHeight <= .01f) juice = JuiceSettings.CreateDefault();
             tilePresetIndex = theme ? theme.defaultTilePresetIndex : 0;
@@ -122,6 +155,7 @@ namespace Horse.Gameplay
             audioSynth = new RideAudioSynth(juice.baseChimeHz);
             BuildCamera(defaultTheme);
             skyBackdrop = new SkyBackdropView(transform, view);
+            skyBackdrop.SetBoardWidth(rules.Columns);
             sfxPool = new AudioSource[SfxPoolSize];
             for (int i = 0; i < SfxPoolSize; i++)
             {
@@ -139,6 +173,7 @@ namespace Horse.Gameplay
             profilePath = Path.Combine(Application.persistentDataPath, "player-profile.json");
             profile = LoadProfile();
             InitQualityMode();
+            SyncSettingsHud();
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
             Restart();
@@ -167,8 +202,31 @@ namespace Horse.Gameplay
             ribbon.ApplyTilePreset(index);
             appliedPresetIndex = ribbon.CurrentTilePresetIndex;
             tilePresetIndex = appliedPresetIndex;
-            bool showPill = theme && theme.useJellyTiles && ribbon.TilePresetCount >= 2;
-            hud?.SetTilePresetLabel(ribbon.CurrentTilePreset.shortLabel, appliedPresetIndex != 0, showPill);
+            SyncSettingsHud();
+        }
+
+        void SyncSettingsHud()
+        {
+            if (hud == null) return;
+            bool isDream = theme != null && theme.floatingBoard;
+            string bgName = ActiveBackground ? ActiveBackground.displayName : "Пэрриш";
+            hud.SyncSettingsState(isDream, appliedPresetIndex < 0 ? 0 : appliedPresetIndex, bgName, fastMode, rules.Columns);
+        }
+
+        public void CycleBackgroundTheme()
+        {
+            if (availableBackgrounds == null || availableBackgrounds.Length == 0) return;
+            BackgroundTheme cur = ActiveBackground;
+            int idx = 0;
+            for (int i = 0; i < availableBackgrounds.Length; i++)
+            {
+                if (availableBackgrounds[i] == cur)
+                {
+                    idx = (i + 1) % availableBackgrounds.Length;
+                    break;
+                }
+            }
+            SetBackgroundTheme(availableBackgrounds[idx]);
         }
 
         public void SetBackgroundTheme(BackgroundTheme bg)
@@ -176,6 +234,7 @@ namespace Horse.Gameplay
             backgroundOverride = bg;
             ApplyThemeEnvironment();
             SyncPhaseBackdrop();
+            SyncSettingsHud();
 #if DEVELOPMENT_BUILD
             Debug.Log($"RideBackground name={(ActiveBackground ? ActiveBackground.displayName : "None")}");
 #endif
@@ -298,7 +357,7 @@ namespace Horse.Gameplay
                 keyLight.intensity = fast ? baseIntensity * 1.14f : baseIntensity;
             }
             ribbon?.SetFastMode(fast);
-            hud?.SetQualityMode(fast);
+            SyncSettingsHud();
 #if DEVELOPMENT_BUILD
             var culture = System.Globalization.CultureInfo.InvariantCulture;
             Debug.Log($"RideQuality mode={(fast ? "Fast" : "High")} reason={reason} avgFps={measuredFps.ToString("0.0", culture)}");
@@ -452,7 +511,9 @@ namespace Horse.Gameplay
             float sinPitch = Mathf.Sin(pitchDeg * Mathf.Deg2Rad);
             float cosPitch = Mathf.Cos(pitchDeg * Mathf.Deg2Rad);
 
-            float halfWidthAtKnight = rules.Columns * .5f + sideMargin;
+            // Frame 3, 5, and 7 column chapters cleanly (width 3 stays sleek in sky; width 7 fits edge-to-edge)
+            float adjustedMargin = rules.Columns >= 7 ? sideMargin * .68f : sideMargin;
+            float halfWidthAtKnight = Mathf.Max(2.90f, rules.Columns * .5f + adjustedMargin);
             float depthAtKnight = halfWidthAtKnight / (tanHalfFov * aspect);
             float rowViewportHeight = sinPitch / (2f * depthAtKnight * tanHalfFov);
             float knightViewportY = Mathf.Clamp(.055f + 1.55f * rowViewportHeight, .14f, .21f);
@@ -470,7 +531,7 @@ namespace Horse.Gameplay
             buffered = false;
         }
 
-        void Restart()
+        void Restart(bool skipIntro = false)
         {
             DetachSession();
             jumping = buffered = pendingEnd = summary = courageArmed = false;
@@ -487,8 +548,8 @@ namespace Horse.Gameplay
             runMinFps = float.PositiveInfinity;
 
             // Start cinematic fly-in (1.25s, gameplay taps locked until complete!)
-            inIntro = true;
-            introTime = 0f;
+            inIntro = !skipIntro;
+            introTime = skipIntro ? IntroDuration : 0f;
             inDeathOrbit = false;
             deathOrbitTime = 0f;
             dramaticSlowRemaining = 0f;
@@ -497,7 +558,7 @@ namespace Horse.Gameplay
             courageBoostRemaining = 0f;
 
             hud.Reset();
-            hud.ShowTutorial(false); // Shown right after intro fly-in finishes
+            hud.ShowTutorial(skipIntro); // Shown right after intro fly-in finishes
             liveRows.Clear();
             hasLastWindow = false;
             int runSeed = Random.Range(0, int.MaxValue);
@@ -509,7 +570,7 @@ namespace Horse.Gameplay
             view.fieldOfView = CameraFovDeg;
             ribbon.Pose(rules.Columns / 2, 0, 0, 0, 0);
 
-            // Core 0.4.1: explicitly pass profile.RunsPlayed for soft-start / newbie forgiveness
+            // Core 0.5.0: supports chapter widths 3 / 5 / 7 + soft-start / newbie forgiveness
             session = new GameSession(runSeed, profile, rules, runsPlayed: profile.RunsPlayed);
             session.OnRowSpawned += HandleRowSpawned;
             session.OnWindowStarted += ShowMoves;
@@ -519,12 +580,13 @@ namespace Horse.Gameplay
             scroll = Mathf.Max(session.Horse.Row, session.TapePosition + rules.StartLead);
             ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, 0, scroll);
             ribbon.UpdateMarkVisibility(session.Horse, snapReveal: true);
-            ribbon.SetStartPulse(false);
+            ribbon.SetStartPulse(skipIntro);
             ApplyCameraPose(0f); // Position immediately at intro start frame
             skyBackdrop?.Tick(view, 0f, scroll, ribbon.MimicTintBlend);
             UpdateStatus();
+            if (skipIntro) PlaceTutorial();
 #if DEVELOPMENT_BUILD
-            Debug.Log($"RideSession seed={runSeed} runsPlayed={profile.RunsPlayed} newbie={session.IsNewbieRun}");
+            Debug.Log($"RideSession seed={runSeed} cols={rules.Columns} runsPlayed={profile.RunsPlayed} newbie={session.IsNewbieRun}");
 #endif
         }
 
@@ -606,20 +668,14 @@ namespace Horse.Gameplay
         {
             if (context.control.device is not Pointer pointer) return;
             Vector2 position = pointer.position.ReadValue();
-            if (hud.IsPresetTap(position))
+            if (hud.IsSettingsOpen)
             {
-                CycleTilePreset();
+                HandleSettingsAction(hud.HandleSettingsTap(position));
                 return;
             }
-            if (hud.IsQualityTap(position))
+            if (hud.IsSettingsButtonTap(position))
             {
-                qualityUserManual = true;
-                qualityAutoChecked = true;
-                bool nextFast = !fastMode;
-                PlayerPrefs.SetInt(PrefQualityManual, 1);
-                PlayerPrefs.SetInt(PrefFastMode, nextFast ? 1 : 0);
-                PlayerPrefs.Save();
-                ApplyQualityMode(nextFast, "manual", 0f);
+                OpenSettings(true);
                 return;
             }
             if (summary)
@@ -642,6 +698,56 @@ namespace Horse.Gameplay
                 return;
             }
             TryMoveAt(position);
+        }
+
+        void HandleSettingsAction(SettingsAction action)
+        {
+            switch (action)
+            {
+                case SettingsAction.Close:
+                    OpenSettings(false);
+                    break;
+                case SettingsAction.ThemeDream:
+                    if (dreamThemeAsset) SetTheme(dreamThemeAsset);
+                    break;
+                case SettingsAction.ThemeDungeon:
+                    if (dungeonThemeAsset) SetTheme(dungeonThemeAsset);
+                    break;
+                case SettingsAction.PresetJelly:
+                    SetTilePreset(0);
+                    break;
+                case SettingsAction.PresetHoney:
+                    SetTilePreset(1);
+                    break;
+                case SettingsAction.BackgroundNext:
+                    CycleBackgroundTheme();
+                    break;
+                case SettingsAction.QualityHigh:
+                    SetManualQualityMode(false);
+                    break;
+                case SettingsAction.QualityFast:
+                    SetManualQualityMode(true);
+                    break;
+                case SettingsAction.Width3:
+                    SetBoardWidth(3);
+                    break;
+                case SettingsAction.Width5:
+                    SetBoardWidth(5);
+                    break;
+                case SettingsAction.Width7:
+                    SetBoardWidth(7);
+                    break;
+            }
+        }
+
+        void SetManualQualityMode(bool nextFast)
+        {
+            qualityUserManual = true;
+            qualityAutoChecked = true;
+            PlayerPrefs.SetInt(PrefQualityManual, 1);
+            PlayerPrefs.SetInt(PrefFastMode, nextFast ? 1 : 0);
+            PlayerPrefs.Save();
+            ApplyQualityMode(nextFast, "manual", 0f);
         }
 
         void TryMoveAt(Vector2 position)
@@ -809,7 +915,18 @@ namespace Horse.Gameplay
             }
             float simDt = rawDt * simScale;
 
-            // 1. Start cinematic fly-in (1.25s)
+            // 1. Start cinematic fly-in (1.25s) — paused cleanly while Settings overlay is open
+            bool paused = IsSettingsOpen;
+            if (paused)
+            {
+                ApplyCameraPose(unscaledDt);
+                ribbon.AnimateVisuals(0f);
+                skyBackdrop?.Tick(view, unscaledDt, scroll, ribbon.MimicTintBlend);
+                SyncPhaseBackdrop();
+                hud.Animate(unscaledDt);
+                return;
+            }
+
             if (inIntro)
             {
                 introTime += unscaledDt;
@@ -821,8 +938,8 @@ namespace Horse.Gameplay
                     ribbon.SetStartPulse(true);
                     PlaceTutorial();
 #if DEVELOPMENT_BUILD
-                    Vector2 qPos = hud.QualityButtonScreenCenter();
-                    Debug.Log($"RideIntroDone qualityBtn={Mathf.RoundToInt(qPos.x)},{Mathf.RoundToInt(qPos.y)}");
+                    Vector2 sPos = hud.SettingsButtonScreenCenter();
+                    Debug.Log($"RideIntroDone settingsBtn={Mathf.RoundToInt(sPos.x)},{Mathf.RoundToInt(sPos.y)}");
 #endif
                 }
             }
@@ -950,6 +1067,19 @@ namespace Horse.Gameplay
                 float courageEase = courageZoomBlend * courageZoomBlend * (3f - 2f * courageZoomBlend);
                 pos += homeForward * (1.85f * pushEase - 1.45f * courageEase);
                 fov += -3.5f * pushEase + 2.5f * courageEase;
+
+                // Optional demo showcase close-up (active ONLY when HorseDemoCapture requests close-up jelly/honey wobble view!)
+                demoCloseUpBlend = Mathf.MoveTowards(demoCloseUpBlend, demoCloseUpTarget, unscaledDt / .55f);
+                if (demoCloseUpBlend > .001f)
+                {
+                    float ce = demoCloseUpBlend * demoCloseUpBlend * (3f - 2f * demoCloseUpBlend);
+                    Vector3 heroFocus = ribbon.ActorWorldPosition + new Vector3(0f, .18f, 1.15f);
+                    Vector3 closePos = heroFocus + new Vector3(0.55f, 7.6f, -8.0f);
+                    Quaternion closeRot = Quaternion.LookRotation((heroFocus - closePos).normalized, Vector3.up);
+                    pos = Vector3.Lerp(pos, closePos, ce);
+                    rot = Quaternion.Slerp(rot, closeRot, ce);
+                    fov = Mathf.Lerp(fov, CameraFovDeg - 3.0f, ce);
+                }
             }
 
             if (shakeRemaining > 0f && shakeDuration > 0f)

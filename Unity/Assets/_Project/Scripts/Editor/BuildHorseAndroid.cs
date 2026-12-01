@@ -6,26 +6,26 @@ using UnityEngine;
 
 internal static class BuildHorseAndroid
 {
-    const string VersionName = "0.6.0";
-    const int VersionCode = 13;
+    const string VersionName = "0.6.1";
+    const int VersionCode = 14;
 
     public static void BuildDebugApk()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.6.0-debug.apk", BuildOptions.Development);
+        BuildOne("Horse-Ride-0.6.1-debug.apk", BuildOptions.Development);
     }
 
     public static void BuildReleaseApk()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.6.0-release.apk", BuildOptions.None);
+        BuildOne("Horse-Ride-0.6.1-release.apk", BuildOptions.None);
     }
 
     public static void BuildDebugAndRelease()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.6.0-debug.apk", BuildOptions.Development);
-        BuildOne("Horse-Ride-0.6.0-release.apk", BuildOptions.None);
+        BuildOne("Horse-Ride-0.6.1-debug.apk", BuildOptions.Development);
+        BuildOne("Horse-Ride-0.6.1-release.apk", BuildOptions.None);
     }
 
     public static void BuildMacPreview()
@@ -47,7 +47,7 @@ internal static class BuildHorseAndroid
             scenes = new[] { "Assets/_Project/Scenes/Ride.unity" },
             locationPathName = outputPath,
             target = BuildTarget.StandaloneOSX,
-            options = BuildOptions.None
+            options = BuildOptions.Development
         };
 
         BuildReport report = BuildPipeline.BuildPlayer(options);

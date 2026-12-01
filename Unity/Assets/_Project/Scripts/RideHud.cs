@@ -4,21 +4,63 @@ using UnityEngine.UI;
 
 namespace Horse.Gameplay
 {
+    internal enum SettingsAction
+    {
+        None = 0,
+        Close,
+        ThemeDream,
+        ThemeDungeon,
+        PresetJelly,
+        PresetHoney,
+        BackgroundNext,
+        QualityHigh,
+        QualityFast,
+        Width3,
+        Width5,
+        Width7
+    }
+
     internal sealed class RideHud
     {
         const float ReferenceWidth = 390, HeaderBottom = 92, EyeDeckHeight = 52;
         const float TopZoneHeight = HeaderBottom + EyeDeckHeight + 8;
         const float FeedbackSeconds = .66f;
 
-        readonly RectTransform canvasRect, safe, topBackdrop, track, fill, exportButton, qualityButton, presetButton, tutorial;
+        readonly RectTransform canvasRect, safe, topBackdrop, track, fill, exportButton, settingsButton, tutorial;
         readonly RectTransform[] sparks = new RectTransform[8];
         readonly Image[] eyeSegments = new Image[5];
+        readonly Image[] gearIconParts = new Image[6];
         readonly Image topBackdropImg, headerImg, trackImg, fillImg, eyeFrameImg, eyeRecess, eyeDivider;
-        readonly Image qualityBg, presetBg, tutorialBg, cardBg, cardDivider, exportBg, flash;
-        readonly Text energyLabel, scoreLabel, counter, streak, qualityLabel, presetLabel;
+        readonly Image settingsBtnBg, gearInnerHole, tutorialBg, cardBg, cardDivider, exportBg, flash;
+        readonly Text energyLabel, scoreLabel, counter, streak;
         readonly Text titleLabel, guessedHeading, bluffsHeading, exportLabel;
         readonly Text result, total, guessed, bluffs, style, exportStatus;
         readonly GameObject card;
+
+        // Settings modal overlay (Gear icon -> Theme, Tile Preset, Background, FX, + Debug 3/5/7 Width)
+        readonly GameObject settingsOverlay;
+        readonly RectTransform settingsCardRect, settingsCloseBtn;
+        readonly Image settingsCardBg, settingsDivider, settingsCloseBg;
+        readonly Text settingsTitle, settingsCloseLabel;
+        readonly Text[] settingsRowLabels = new Text[5];
+        readonly RectTransform btnThemeDream, btnThemeDungeon;
+        readonly Image imgThemeDream, imgThemeDungeon;
+        readonly Text lblThemeDream, lblThemeDungeon;
+        readonly RectTransform btnPresetJelly, btnPresetHoney;
+        readonly Image imgPresetJelly, imgPresetHoney;
+        readonly Text lblPresetJelly, lblPresetHoney;
+        readonly RectTransform btnBackground;
+        readonly Image imgBackground;
+        readonly Text lblBackground;
+        readonly RectTransform btnFxHigh, btnFxFast;
+        readonly Image imgFxHigh, imgFxFast;
+        readonly Text lblFxHigh, lblFxFast;
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+        readonly RectTransform btnWidth3, btnWidth5, btnWidth7;
+        readonly Image imgWidth3, imgWidth5, imgWidth7;
+        readonly Text lblWidth3, lblWidth5, lblWidth7;
+#endif
+
         readonly Font font;
         ThemeData theme;
         Color eyeIdleColor, eyeBrightColor, eyeMimicAccent;
@@ -36,9 +78,16 @@ namespace Horse.Gameplay
         float burstTime = 1, feedbackTime, flashStrength;
         float courageFlashRemaining, courageFlashDuration, courageFlashAlpha;
         int activeSparkCount = 8;
-        bool doubleFlash, displayedCourage, currentFastMode, presetAlternate;
+        bool doubleFlash, displayedCourage;
         int displayedScore = -1, displayedStreak = -1;
         float displayedEnergy = -1;
+
+        // Cached Settings state for live theme re-tinting
+        bool stIsDream = true, stFastMode;
+        int stPresetIdx, stBoardWidth = 5;
+        string stBgName = "Пэрриш";
+
+        public bool IsSettingsOpen => settingsOverlay && settingsOverlay.activeSelf;
 
         public RideHud(Transform parent, ThemeData theme, int courageThreshold)
         {
@@ -58,7 +107,7 @@ namespace Horse.Gameplay
             Stretch(flash.rectTransform);
             flash.enabled = false;
 
-            // Top zone covering status bar + HUD + Mimic eye deck (translucent cobalt glass in Dream, opaque dark teal in Dungeon)
+            // Top zone covering status bar + HUD + Mimic eye deck
             topBackdropImg = Panel(canvasRect, "Top backdrop", theme.hudTopBackdrop);
             topBackdrop = topBackdropImg.rectTransform;
             topBackdrop.anchorMin = new Vector2(0, .8f);
@@ -96,7 +145,7 @@ namespace Horse.Gameplay
             streak = Label(header, "", 12, theme.ivory, TextAnchor.MiddleLeft);
             Place(streak.rectTransform, Vector2.zero, new Vector2(14, 15), new Vector2(210, 19), new Vector2(0, .5f));
 
-            // Dedicated Mimic Eye docked cleanly above the board (inside TopBackdrop, below Status HUD)
+            // Dedicated Mimic Eye docked cleanly above the board
             eyeFrameImg = Panel(safe, "Mimic eye frame", theme.hudPanelColor);
             var eyeFrame = eyeFrameImg.rectTransform;
             Place(eyeFrame, new Vector2(.5f, 1), new Vector2(0, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
@@ -120,24 +169,12 @@ namespace Horse.Gameplay
             pupil.rectTransform.localRotation = Quaternion.Euler(0, 0, 45f);
             eyeSegments[seg] = pupil;
 
-            // Symmetrical left pill: live Tile Material Preset switcher ("ЖЕЛЕ" / "МЁД") without restart
-            presetBg = Panel(safe, "Tile preset toggle", theme.hudButtonBg);
-            presetButton = presetBg.rectTransform;
-            Place(presetButton, new Vector2(0, 1), new Vector2(12, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
-                new Vector2(94, 28), new Vector2(0, .5f));
-            presetLabel = Label(presetButton, "ЖЕЛЕ", 11, theme.mint, TextAnchor.MiddleCenter);
-            presetLabel.fontStyle = FontStyle.Bold;
-            Stretch(presetLabel.rectTransform);
-            presetButton.gameObject.SetActive(false);
-
-            // Compact Quality toggle pill (High / Fast mode) neatly docked right of the Mimic Eye, above the ribbon
-            qualityBg = Panel(safe, "Quality toggle", theme.hudButtonBg);
-            qualityButton = qualityBg.rectTransform;
-            Place(qualityButton, new Vector2(1, 1), new Vector2(-12, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
-                new Vector2(94, 28), new Vector2(1, .5f));
-            qualityLabel = Label(qualityButton, "FX: МАКС", 11, theme.mint, TextAnchor.MiddleCenter);
-            qualityLabel.fontStyle = FontStyle.Bold;
-            Stretch(qualityLabel.rectTransform);
+            // Clean Settings Gear Icon button (replaces JELLY/HONEY & FX buttons on the gameplay bar)
+            settingsBtnBg = Panel(safe, "Settings gear button", theme.hudButtonBg);
+            settingsButton = settingsBtnBg.rectTransform;
+            Place(settingsButton, new Vector2(1, 1), new Vector2(-12, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
+                new Vector2(38, 38), new Vector2(1, .5f));
+            BuildGearIcon(settingsButton, theme.mint, theme.hudButtonBg, gearIconParts, out gearInnerHole);
 
             tutorialBg = Panel(canvasRect, "First moves", theme.hudTutorialBg);
             tutorial = tutorialBg.rectTransform;
@@ -146,6 +183,7 @@ namespace Horse.Gameplay
             tutorialLabel.fontStyle = FontStyle.Bold;
             Stretch(tutorialLabel.rectTransform);
 
+            // End-of-run Dossier card
             cardBg = Panel(safe, "Dossier", theme.hudPanelColor);
             card = cardBg.gameObject;
             Place((RectTransform)card.transform, Vector2.one * .5f, Vector2.zero, new Vector2(312, 264), Vector2.one * .5f);
@@ -178,6 +216,72 @@ namespace Horse.Gameplay
                 Place(spark, Vector2.one * .5f, Vector2.zero, new Vector2(6, 10), Vector2.one * .5f);
                 spark.localRotation = Quaternion.Euler(0, 0, 35 + 12 * i);
             }
+
+            // Settings Modal Overlay (Theme, Tile Preset, Background, FX, + Debug 3/5/7 Width)
+            var dimBg = Panel(canvasRect, "Settings overlay", new Color(0.02f, 0.04f, 0.12f, 0.62f));
+            Stretch(dimBg.rectTransform);
+            settingsOverlay = dimBg.gameObject;
+
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+            const float modalH = 382f;
+#else
+            const float modalH = 328f;
+#endif
+            settingsCardBg = Panel(settingsOverlay.transform, "Settings card", theme.hudPanelColor);
+            settingsCardRect = settingsCardBg.rectTransform;
+            Place(settingsCardRect, Vector2.one * .5f, new Vector2(0f, -12f), new Vector2(332f, modalH), Vector2.one * .5f);
+
+            float topY = modalH * .5f - 28f;
+            settingsTitle = Label(settingsCardRect, "НАСТРОЙКИ", 17, theme.mint, TextAnchor.MiddleCenter);
+            settingsTitle.fontStyle = FontStyle.Bold;
+            Place(settingsTitle.rectTransform, Vector2.one * .5f, new Vector2(0f, topY), new Vector2(240f, 28f), Vector2.one * .5f);
+
+            settingsDivider = Panel(settingsCardRect, "Settings divider", theme.hudDividerColor);
+            Place(settingsDivider.rectTransform, Vector2.one * .5f, new Vector2(0f, topY - 22f), new Vector2(296f, 1.5f), Vector2.one * .5f);
+
+            float rowY = topY - 54f;
+            const float rowStep = 50f;
+
+            // Row 0: Theme (Dream / Dungeon)
+            settingsRowLabels[0] = MakeSettingsRowLabel(settingsCardRect, "ТЕМА", rowY);
+            btnThemeDream = MakeSettingsOption(settingsCardRect, "Dream", 24f, rowY, 84f, out imgThemeDream, out lblThemeDream);
+            btnThemeDungeon = MakeSettingsOption(settingsCardRect, "Dungeon", 114f, rowY, 84f, out imgThemeDungeon, out lblThemeDungeon);
+            rowY -= rowStep;
+
+            // Row 1: Tile Preset (Желе / Мёд)
+            settingsRowLabels[1] = MakeSettingsRowLabel(settingsCardRect, "ПЛИТКИ", rowY);
+            btnPresetJelly = MakeSettingsOption(settingsCardRect, "Желе", 24f, rowY, 84f, out imgPresetJelly, out lblPresetJelly);
+            btnPresetHoney = MakeSettingsOption(settingsCardRect, "Мёд", 114f, rowY, 84f, out imgPresetHoney, out lblPresetHoney);
+            rowY -= rowStep;
+
+            // Row 2: Background (BackgroundTheme selector)
+            settingsRowLabels[2] = MakeSettingsRowLabel(settingsCardRect, "ФОН", rowY);
+            btnBackground = MakeSettingsOption(settingsCardRect, "Пэрриш", 69f, rowY, 174f, out imgBackground, out lblBackground);
+            rowY -= rowStep;
+
+            // Row 3: Graphics / FX (Макс / Быстр)
+            settingsRowLabels[3] = MakeSettingsRowLabel(settingsCardRect, "ГРАФИКА", rowY);
+            btnFxHigh = MakeSettingsOption(settingsCardRect, "Макс", 24f, rowY, 84f, out imgFxHigh, out lblFxHigh);
+            btnFxFast = MakeSettingsOption(settingsCardRect, "Быстр", 114f, rowY, 84f, out imgFxFast, out lblFxFast);
+            rowY -= rowStep;
+
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+            // Row 4 (Debug only): Core 0.5.0 Board Width 3 / 5 / 7
+            settingsRowLabels[4] = MakeSettingsRowLabel(settingsCardRect, "ШИРИНА", rowY);
+            btnWidth3 = MakeSettingsOption(settingsCardRect, "3", 8f, rowY, 52f, out imgWidth3, out lblWidth3);
+            btnWidth5 = MakeSettingsOption(settingsCardRect, "5", 69f, rowY, 52f, out imgWidth5, out lblWidth5);
+            btnWidth7 = MakeSettingsOption(settingsCardRect, "7", 130f, rowY, 52f, out imgWidth7, out lblWidth7);
+            rowY -= rowStep;
+#endif
+
+            settingsCloseBg = Panel(settingsCardRect, "Close settings", theme.mint);
+            settingsCloseBtn = settingsCloseBg.rectTransform;
+            Place(settingsCloseBtn, Vector2.one * .5f, new Vector2(0f, -modalH * .5f + 32f), new Vector2(156f, 36f), Vector2.one * .5f);
+            settingsCloseLabel = Label(settingsCloseBtn, "Закрыть", 14, theme.background, TextAnchor.MiddleCenter);
+            settingsCloseLabel.fontStyle = FontStyle.Bold;
+            Stretch(settingsCloseLabel.rectTransform);
+            settingsOverlay.SetActive(false);
+
 #if DEVELOPMENT_BUILD
             fpsBg = Panel(safe, "FPS counter", theme.hudTutorialBg);
             var meter = fpsBg.rectTransform;
@@ -189,6 +293,49 @@ namespace Horse.Gameplay
             Reset();
         }
 
+        static void BuildGearIcon(RectTransform parent, Color gearColor, Color holeColor, Image[] parts, out Image innerHole)
+        {
+            // 4 rotated spokes (8 crisp gear teeth) + solid outer ring + dark center cutout
+            for (int i = 0; i < 4; i++)
+            {
+                var spoke = Panel(parent, $"GearSpoke_{i}", gearColor);
+                Place(spoke.rectTransform, Vector2.one * .5f, Vector2.zero, new Vector2(22f, 4.4f), Vector2.one * .5f);
+                spoke.rectTransform.localRotation = Quaternion.Euler(0f, 0f, i * 45f);
+                parts[i] = spoke;
+            }
+            var body = Panel(parent, "GearBody", gearColor);
+            Place(body.rectTransform, Vector2.one * .5f, Vector2.zero, new Vector2(14.5f, 14.5f), Vector2.one * .5f);
+            parts[4] = body;
+            var bodyDiag = Panel(parent, "GearBodyDiag", gearColor);
+            Place(bodyDiag.rectTransform, Vector2.one * .5f, Vector2.zero, new Vector2(14.5f, 14.5f), Vector2.one * .5f);
+            bodyDiag.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            parts[5] = bodyDiag;
+
+            innerHole = Panel(parent, "GearHole", holeColor);
+            Place(innerHole.rectTransform, Vector2.one * .5f, Vector2.zero, new Vector2(7.5f, 7.5f), Vector2.one * .5f);
+            innerHole.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+        }
+
+        Text MakeSettingsRowLabel(RectTransform cardRoot, string text, float y)
+        {
+            var lbl = Label(cardRoot, text, 12, theme.ivory, TextAnchor.MiddleLeft);
+            lbl.fontStyle = FontStyle.Bold;
+            Place(lbl.rectTransform, Vector2.one * .5f, new Vector2(-100f, y), new Vector2(102f, 30f), Vector2.one * .5f);
+            return lbl;
+        }
+
+        RectTransform MakeSettingsOption(RectTransform cardRoot, string caption, float x, float y, float width,
+            out Image bgImg, out Text label)
+        {
+            bgImg = Panel(cardRoot, $"Opt_{caption}", theme.hudButtonBg);
+            var rt = bgImg.rectTransform;
+            Place(rt, Vector2.one * .5f, new Vector2(x, y), new Vector2(width, 32f), Vector2.one * .5f);
+            label = Label(rt, caption, 13, Color.white, TextAnchor.MiddleCenter);
+            label.fontStyle = FontStyle.Bold;
+            Stretch(label.rectTransform);
+            return rt;
+        }
+
         public void ApplyTheme(ThemeData newTheme)
         {
             if (!newTheme) return;
@@ -197,6 +344,7 @@ namespace Horse.Gameplay
             Color topCol = theme.hudTopBackdrop.a > .01f ? theme.hudTopBackdrop : theme.background;
             Color panelCol = theme.hudPanelColor.a > .01f ? theme.hudPanelColor : new Color(.054f, .11f, .14f, 1f);
             Color trackCol = theme.hudTrackColor.a > .01f ? theme.hudTrackColor : new Color(.17f, .28f, .31f, 1f);
+            Color btnCol = theme.hudButtonBg.a > .01f ? theme.hudButtonBg : new Color(.065f, .14f, .175f, 1f);
             Color divCol = theme.hudDividerColor.a > .01f ? theme.hudDividerColor : Color.Lerp(theme.dark, theme.lightTile, .4f);
             Color tutCol = theme.hudTutorialBg.a > .01f ? theme.hudTutorialBg : new Color(.035f, .09f, .13f, 1f);
 
@@ -216,6 +364,11 @@ namespace Horse.Gameplay
             streak.color = displayedCourage ? theme.amber : theme.ivory;
             eyeFrameImg.color = Color.Lerp(panelCol, topCol, .35f);
             eyeRecess.color = Color.Lerp(theme.background, Color.black, .38f);
+            settingsBtnBg.color = btnCol;
+            for (int i = 0; i < gearIconParts.Length; i++)
+                if (gearIconParts[i]) gearIconParts[i].color = theme.mint;
+            if (gearInnerHole) gearInnerHole.color = btnCol;
+
             tutorialBg.color = tutCol;
             cardBg.color = new Color(panelCol.r, panelCol.g, panelCol.b, .96f);
             titleLabel.color = theme.mint;
@@ -227,12 +380,109 @@ namespace Horse.Gameplay
             exportBg.color = theme.mint;
             exportLabel.color = theme.background;
             exportStatus.color = theme.ivory;
+
+            settingsCardBg.color = new Color(panelCol.r, panelCol.g, panelCol.b, .95f);
+            settingsTitle.color = theme.mint;
+            settingsDivider.color = divCol;
+            settingsCloseBg.color = theme.mint;
+            settingsCloseLabel.color = theme.background;
+            for (int i = 0; i < settingsRowLabels.Length; i++)
+                if (settingsRowLabels[i]) settingsRowLabels[i].color = theme.ivory;
+
 #if DEVELOPMENT_BUILD
             if (fpsBg) fpsBg.color = new Color(tutCol.r, tutCol.g, tutCol.b, .88f);
 #endif
-            SetQualityMode(currentFastMode);
-            RefreshPresetPillColors();
+            RefreshSettingsVisuals();
         }
+
+        public void OpenSettings(bool open)
+        {
+            if (!settingsOverlay) return;
+            settingsOverlay.SetActive(open);
+            if (open) RefreshSettingsVisuals();
+        }
+
+        public void SyncSettingsState(bool isDream, int presetIdx, string bgName, bool fastMode, int boardWidth)
+        {
+            stIsDream = isDream;
+            stPresetIdx = presetIdx;
+            stBgName = string.IsNullOrEmpty(bgName) ? "—" : bgName;
+            stFastMode = fastMode;
+            stBoardWidth = boardWidth;
+            RefreshSettingsVisuals();
+        }
+
+        void RefreshSettingsVisuals()
+        {
+            if (!settingsOverlay) return;
+            StyleToggle(imgThemeDream, lblThemeDream, active: stIsDream, enabled: true);
+            StyleToggle(imgThemeDungeon, lblThemeDungeon, active: !stIsDream, enabled: true);
+
+            StyleToggle(imgPresetJelly, lblPresetJelly, active: stIsDream && stPresetIdx == 0, enabled: stIsDream);
+            StyleToggle(imgPresetHoney, lblPresetHoney, active: stIsDream && stPresetIdx != 0, enabled: stIsDream);
+
+            if (lblBackground) lblBackground.text = stIsDream ? stBgName : "Подземелье";
+            StyleToggle(imgBackground, lblBackground, active: stIsDream, enabled: stIsDream);
+
+            StyleToggle(imgFxHigh, lblFxHigh, active: !stFastMode, enabled: true);
+            StyleToggle(imgFxFast, lblFxFast, active: stFastMode, enabled: true);
+
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+            StyleToggle(imgWidth3, lblWidth3, active: stBoardWidth == 3, enabled: true);
+            StyleToggle(imgWidth5, lblWidth5, active: stBoardWidth == 5, enabled: true);
+            StyleToggle(imgWidth7, lblWidth7, active: stBoardWidth == 7, enabled: true);
+#endif
+        }
+
+        void StyleToggle(Image bg, Text lbl, bool active, bool enabled)
+        {
+            if (!bg || !lbl) return;
+            Color inactiveBg = theme.hudButtonBg.a > .01f ? theme.hudButtonBg : new Color(.08f, .16f, .36f, .92f);
+            Color activeBg = theme.mint;
+            if (!enabled)
+            {
+                bg.color = new Color(inactiveBg.r, inactiveBg.g, inactiveBg.b, .38f);
+                lbl.color = new Color(theme.ivory.r, theme.ivory.g, theme.ivory.b, .42f);
+            }
+            else if (active)
+            {
+                bg.color = activeBg;
+                lbl.color = theme.background;
+            }
+            else
+            {
+                bg.color = inactiveBg;
+                lbl.color = theme.ivory;
+            }
+        }
+
+        public bool IsSettingsButtonTap(Vector2 position) =>
+            settingsButton.gameObject.activeInHierarchy &&
+            RectTransformUtility.RectangleContainsScreenPoint(settingsButton, position);
+
+        public SettingsAction HandleSettingsTap(Vector2 position)
+        {
+            if (!IsSettingsOpen) return SettingsAction.None;
+            if (Hit(settingsCloseBtn, position)) return SettingsAction.Close;
+            if (Hit(btnThemeDream, position)) return SettingsAction.ThemeDream;
+            if (Hit(btnThemeDungeon, position)) return SettingsAction.ThemeDungeon;
+            if (Hit(btnPresetJelly, position)) return SettingsAction.PresetJelly;
+            if (Hit(btnPresetHoney, position)) return SettingsAction.PresetHoney;
+            if (Hit(btnBackground, position)) return SettingsAction.BackgroundNext;
+            if (Hit(btnFxHigh, position)) return SettingsAction.QualityHigh;
+            if (Hit(btnFxFast, position)) return SettingsAction.QualityFast;
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+            if (Hit(btnWidth3, position)) return SettingsAction.Width3;
+            if (Hit(btnWidth5, position)) return SettingsAction.Width5;
+            if (Hit(btnWidth7, position)) return SettingsAction.Width7;
+#endif
+            // Tapping outside the Settings card closes Settings cleanly
+            if (!Hit(settingsCardRect, position)) return SettingsAction.Close;
+            return SettingsAction.None;
+        }
+
+        static bool Hit(RectTransform rt, Vector2 screenPos) =>
+            rt && rt.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(rt, screenPos);
 
 #if DEVELOPMENT_BUILD
         public void SampleFps(float dt, string phase)
@@ -253,6 +503,12 @@ namespace Horse.Gameplay
             Debug.Log($"RideFPS phase={phase} frames={fpsFrames} seconds={fpsSeconds.ToString("0.000", culture)} fps={fps}");
             fpsSeconds = 0;
             fpsFrames = 0;
+        }
+
+        public Vector2 SettingsButtonScreenCenter()
+        {
+            Vector3 world = settingsButton.TransformPoint(settingsButton.rect.center);
+            return new Vector2(world.x, Screen.height - world.y);
         }
 #endif
 
@@ -327,7 +583,6 @@ namespace Horse.Gameplay
             topBackdrop.offsetMin = topBackdrop.offsetMax = Vector2.zero;
         }
 
-        /// <summary>Normalized viewport Y (0..1) where the playable ribbon begins cleanly below HUD + Mimic Eye.</summary>
         public float BoardTopViewportY => Mathf.Clamp(
             (Screen.safeArea.yMax - TopZoneHeight * Screen.width / ReferenceWidth) / Mathf.Max(1, Screen.height),
             .68f, .86f);
@@ -394,7 +649,6 @@ namespace Horse.Gameplay
 
         public void Feedback(MoveResult move, Vector2 screen)
         {
-            // Sparks fly into the energy bar for EVERY captured mark (normal Hit, Fooled, Bluff)
             if (move.Hit && !move.Predicted)
             {
                 Color sparkPrimary = move.IsBluff ? theme.bluffGlow : move.Fooled ? theme.amber : theme.mint;
@@ -428,6 +682,7 @@ namespace Horse.Gameplay
 
         public void End(RunSummary run)
         {
+            OpenSettings(false);
             feedbackTime = 0;
             result.enabled = flash.enabled = false;
             total.text = $"{theme.score}  {run.Score}";
@@ -439,62 +694,6 @@ namespace Horse.Gameplay
 
         public bool IsExportTap(Vector2 position) =>
             exportButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(exportButton, position);
-
-        public bool IsQualityTap(Vector2 position) =>
-            qualityButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(qualityButton, position);
-
-        public bool IsPresetTap(Vector2 position) =>
-            presetButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(presetButton, position);
-
-        public void SetTilePresetLabel(string shortLabel, bool isAlternate, bool visible)
-        {
-            presetAlternate = isAlternate;
-            presetButton.gameObject.SetActive(visible);
-            if (!visible) return;
-            presetLabel.text = string.IsNullOrEmpty(shortLabel) ? "ЖЕЛЕ" : shortLabel;
-            RefreshPresetPillColors();
-        }
-
-        void RefreshPresetPillColors()
-        {
-            if (!presetBg || !presetLabel) return;
-            Color bg = presetAlternate
-                ? (theme.hudButtonAltBg.a > .01f ? theme.hudButtonAltBg : new Color(.22f, .16f, .07f, .92f))
-                : (theme.hudButtonBg.a > .01f ? theme.hudButtonBg : new Color(.07f, .13f, .28f, .90f));
-            presetBg.color = bg;
-            presetLabel.color = presetAlternate ? theme.amber : theme.mint;
-        }
-
-        public void SetQualityMode(bool fastMode)
-        {
-            currentFastMode = fastMode;
-            if (fastMode)
-            {
-                qualityBg.color = theme.hudButtonAltBg.a > .01f ? theme.hudButtonAltBg : new Color(.14f, .13f, .09f, 1f);
-                qualityLabel.color = theme.amber;
-                qualityLabel.text = "FX: БЫСТР";
-            }
-            else
-            {
-                qualityBg.color = theme.hudButtonBg.a > .01f ? theme.hudButtonBg : new Color(.065f, .14f, .175f, 1f);
-                qualityLabel.color = theme.mint;
-                qualityLabel.text = "FX: МАКС";
-            }
-        }
-
-#if DEVELOPMENT_BUILD
-        public Vector2 QualityButtonScreenCenter()
-        {
-            Vector3 world = qualityButton.TransformPoint(qualityButton.rect.center);
-            return new Vector2(world.x, Screen.height - world.y);
-        }
-
-        public Vector2 PresetButtonScreenCenter()
-        {
-            Vector3 world = presetButton.TransformPoint(presetButton.rect.center);
-            return new Vector2(world.x, Screen.height - world.y);
-        }
-#endif
 
         public void ShowStatsSaveError() => exportStatus.text = "Статистику пока не удалось записать";
 
