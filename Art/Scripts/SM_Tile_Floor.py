@@ -1,11 +1,12 @@
 """
-SM_Tile_Floor: stone floor tile, three variants with cracks and chips.
+SM_Tile_Floor: stone floor tile. _00 is whole (the main tile, ~70% of the floor);
+_01.._03 are the rarer cracked variants.
 
   blender -b -P Art/Scripts/SM_Tile_Floor.py [-- --theme crypt --no-render]
   (or open in Blender's Text Editor and press Run Script)
 
 Output:
-  Unity/Assets/_Project/Art/Models/SM_Tile_Floor_01.fbx .. _03.fbx
+  Unity/Assets/_Project/Art/Models/SM_Tile_Floor_00.fbx .. _03.fbx
   Art/Source/SM_Tile_Floor.blend, Art/Source/SM_Tile_Floor_preview.png
 
 Construction: the 1x1 m plate is split along jagged crack lines into stone pieces.
@@ -50,6 +51,7 @@ BEVEL_OUT = 0.030   # bevel width on the tile's outer edges (gives the grout lin
 BEVEL_CRACK = 0.012 # bevel width along cracks
 DROP = 0.022        # bevel height
 SEG = 0.125         # outline segment length (more points = more chip/wobble detail)
+FLOOR_MIX_WHOLE = 0.7   # share of SM_Tile_Floor_00 in the preview patch (the intended in-game mix)
 CHIP_SCALE = (1.3, 1.4)  # global multiplier for chip (inward pull, drop): one knob for all variants
 
 SQUARE = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
@@ -57,6 +59,13 @@ SQUARE = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
 # Variant recipes. Cracks: (start, end, jag points, amplitude[, start_on_crack_index]).
 # Chips: (centre, radius, inward pull, drop). sink / tilt (radians) per piece by index.
 VARIANTS = {
+    0: dict(  # "whole": the main floor tile (~70% of the floor), no cracks, a few soft chips
+        seed=5, seg=0.085,  # denser edge: finer chips and bevel wobble on the most-seen tile
+        cracks=[],
+        chips=[((-0.5, 0.18), 0.10, 0.022, 0.022),
+               ((0.5, -0.5), 0.11, 0.026, 0.026),
+               ((0.12, 0.5), 0.09, 0.018, 0.020)],
+        sink={}, tilt=0.004),
     1: dict(  # "worn": a corner cracked off, a couple of chips
         seed=11,
         cracks=[((0.5, 0.17), (0.15, 0.5), 3, 0.028)],
@@ -85,7 +94,7 @@ VARIANTS = {
 
 
 def split_pieces(recipe, rng):
-    pts, tags = H.subdivide_outline(SQUARE, ["outer"] * 4, SEG, rng)
+    pts, tags = H.subdivide_outline(SQUARE, ["outer"] * 4, recipe.get("seg", SEG), rng)
     pieces = [(pts, tags)]
     crack_lines = []
     for spec in recipe["cracks"]:
@@ -136,8 +145,10 @@ def build_variant(index, coll=None, location=(0, 0, 0)):
             H.chip(mb, ring, c, r, inward * CHIP_SCALE[0], down * CHIP_SCALE[1])
 
     # Dark crack floor (inside the stone, only visible through the cracks) + bottom face.
-    floor = [mb.vert((x, y, BASE_TOP)) for x, y in SQUARE]
-    mb.face(floor, "StoneDark")
+    # A whole tile has no cracks: it skips it and keeps a single material (one submesh).
+    if len(pieces) > 1:
+        floor = [mb.vert((x, y, BASE_TOP)) for x, y in SQUARE]
+        mb.face(floor, "StoneDark")
     bottom = [mb.vert((x, y, 0.0)) for x, y in reversed(SQUARE)]
     mb.face(bottom, "Stone")
 
@@ -148,8 +159,8 @@ def main():
     opt = H.options()
     H.reset_scene(NAME, opt.theme)
     coll = H.collection("Export")
-    # Laid out so the in-game camera (looking toward -Y) reads them 01, 02, 03 left to right.
-    tiles = [build_variant(i, coll, location=((2 - i) * 1.25, 0, 0)) for i in (1, 2, 3)]
+    # Laid out so the in-game camera (looking toward -Y) reads them 00..03 left to right.
+    tiles = [build_variant(i, coll, location=((1.5 - i) * 1.25, 0, 0)) for i in sorted(VARIANTS)]
     for t in tiles:
         H.report(t.name, [t], BUDGET)
         if H.flipped_faces(t):
@@ -161,20 +172,21 @@ def main():
 
     if opt.render:
         rig = H.preview_rig(opt.theme)
-        # Panel 2: a 4x4 patch of random variants/rotations, to check how the floor tiles.
+        # Panel 2: a 5x5 patch with the intended mix (70% whole tiles, cracks rare) and random
+        # 90-degree rotations, to check how the floor tiles.
         patch_coll = H.collection("PreviewPatch", rig.coll)
         rng = random.Random(5)
         patch = []
-        for gx in range(4):
-            for gy in range(4):
-                src = rng.choice(tiles)
+        for gx in range(5):
+            for gy in range(5):
+                src = tiles[0] if rng.random() < FLOOR_MIX_WHOLE else rng.choice(tiles[1:])
                 o = bpy.data.objects.new("patch_%d_%d" % (gx, gy), src.data)
-                o.location = (6.0 + gx - 1.5, gy - 1.5, 0)
+                o.location = (7.0 + gx - 2.0, gy - 2.0, 0)
                 o.rotation_euler.z = rng.choice((0, 1, 2, 3)) * 1.5707963
                 patch_coll.objects.link(o)
                 patch.append(o)
         H.render_panels(rig, [
-            dict(objs=tiles, show=tiles + [rig.ground], res=(1200, 700), margin=1.05),
+            dict(objs=tiles, show=tiles + [rig.ground], res=(1400, 700), margin=1.05),
             dict(objs=patch, show=patch + [rig.ground], res=(800, 700), margin=1.02),
         ], H.preview_path(NAME))
         for o in patch:

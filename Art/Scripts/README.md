@@ -33,7 +33,7 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 
 | Script | Objects in the FBX | Tris | Budget |
 |---|---|---|---|
-| `SM_Tile_Floor.py` | `SM_Tile_Floor_01` worn corner, `_02` split, `_03` shattered (one FBX each) | 210 / 240 / 316 | 200–500 |
+| `SM_Tile_Floor.py` | `SM_Tile_Floor_00` whole, soft chips only, single material: the main tile (~70% of the floor); rarer cracked `_01` worn corner, `_02` split, `_03` shattered (one FBX each) | 240 / 210 / 240 / 316 | 200–500 |
 | `SM_Tile_Rune.py` | `SM_Tile_Rune` (plate) → `SM_Tile_Rune_Glyph` (raised rune, own mesh + `M_Rune`) | 188 + 112 | 200–500 |
 | `SM_Tile_Mimic.py` | `SM_Tile_Mimic` (frame + throat) → `_JawFar`, `_JawNear`, `_Tongue`; take `A_Mimic_Bite` | 1210 | 1–2k |
 | `SM_Wall.py` | `SM_Wall`: 1 m modular segment, 1.6 m tall, tiles seamlessly in X | 782 | ≤ 1k |

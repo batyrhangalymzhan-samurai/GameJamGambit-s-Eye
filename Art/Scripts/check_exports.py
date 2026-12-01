@@ -24,6 +24,7 @@ import horse_art as H  # noqa: E402
 
 # file -> (budget, expected object names, pivot rule)
 EXPECT = {
+    "SM_Tile_Floor_00.fbx": ((200, 500), ["SM_Tile_Floor_00"], "centre"),
     "SM_Tile_Floor_01.fbx": ((200, 500), ["SM_Tile_Floor_01"], "centre"),
     "SM_Tile_Floor_02.fbx": ((200, 500), ["SM_Tile_Floor_02"], "centre"),
     "SM_Tile_Floor_03.fbx": ((200, 500), ["SM_Tile_Floor_03"], "centre"),
