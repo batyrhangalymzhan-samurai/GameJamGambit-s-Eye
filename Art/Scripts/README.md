@@ -35,9 +35,10 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 |---|---|---|---|
 | `SM_Tile_Floor.py` | `SM_Tile_Floor_01` worn corner, `_02` split, `_03` shattered (one FBX each) | 210 / 240 / 316 | 200–500 |
 | `SM_Tile_Rune.py` | `SM_Tile_Rune` (plate) → `SM_Tile_Rune_Glyph` (raised rune, own mesh + `M_Rune`) | 188 + 112 | 200–500 |
-| `SM_Tile_Mimic.py` | `SM_Tile_Mimic` (frame + throat) → `_JawFar`, `_JawNear`, `_Tongue`; take `A_Mimic_Bite` | 1180 | 1–2k |
+| `SM_Tile_Mimic.py` | `SM_Tile_Mimic` (frame + throat) → `_JawFar`, `_JawNear`, `_Tongue`; take `A_Mimic_Bite` | 1210 | 1–2k |
 | `SM_Wall.py` | `SM_Wall`: 1 m modular segment, 1.6 m tall, tiles seamlessly in X | 782 | ≤ 1k |
 | `SM_Torch.py` | `SM_Torch` → `SM_Torch_Flame` (separate, pivot at the flame base) | 318 + 72 | ≤ 1k |
+| `SM_Knight.py` | `SM_Knight` (empty root) → `SM_Knight_Body` (whole piece); take `A_Knight_Land` | 3344 | 3–5k |
 | `Themes_Preview.py` | preview only: the whole set in every theme → `Art/Source/Themes_preview.png` | | |
 
 `horse_art.py` is the shared toolkit (themes/materials, mesh primitives, export, preview).
@@ -59,7 +60,7 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 
 Materials are named by **role**, never by colour: `M_Stone`, `M_StoneDark` (crack floor,
 mortar), `M_Rune`, `M_Flesh`, `M_Throat`, `M_Teeth`, `M_Eye`, `M_Wood`, `M_Metal`, `M_Cloth`,
-`M_Flame`. Each is a Principled BSDF with base colour + roughness only. Rune, eye and flame
+`M_Flame`, `M_Knight_Body`, `M_Knight_Accent`. Each is a Principled BSDF with base colour + roughness only. Rune, eye and flame
 also have emission; metal is metallic. Colours live in `horse_art.THEMES`:
 
 * `dungeon` (default): teal stone and amber runes, matching the in-game "Dusk" palette
@@ -78,6 +79,23 @@ bite snap (f10–13) → rebound (f13–15) → settle closed (f15–24). The to
 drops back before the teeth meet. Rigid transform animation on the three children only;
 the root is never keyed, so the clip doesn't move the tile. In Unity: Rig → Generic (or
 Legacy), Loop Time off.
+
+Closed (first and last frame) the mimic is exactly the rune tile's plate: top 0.300 m,
+same outer bevel, inside 1 × 1 × 0.3 m. The jaws rise above it only in frames 1–21.
+`check_exports.py` verifies that, and that teeth, tongue and jaws never pass through each
+other or the throat over the whole bite.
+
+## Knight
+
+`SM_Knight`: a chess knight 1.24 m tall to the ear tips, head toward -Y (Unity +Z). It's a
+spline side profile, extruded with bevels; the flanks are bulged into facets; the muzzle
+is narrower than the neck. On top: two ears, an accent mane along the crest (what the
+camera behind the hero sees) and accent eyes, all on a turned pedestal with an accent
+collar. Pivot is the centre of the pedestal base; the muzzle overhangs it toward -Y.
+
+`A_Knight_Land`: 60 fps, frames 0–9 = 0.15 s: squash (1.14, 1.14, 0.78) at f2 → rebound
+(0.95, 0.95, 1.07) at f5 → settle. Keys are on `SM_Knight_Body` only, scaling round the
+base. The root `SM_Knight` is never keyed, so game code can move and jump it freely.
 
 ## Unity integration notes
 

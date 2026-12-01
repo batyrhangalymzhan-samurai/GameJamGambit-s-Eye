@@ -48,7 +48,8 @@ def main():
     import SM_Tile_Mimic as M
     import SM_Wall as W
     import SM_Torch as T
-    for m in (F, R, M, W, T):
+    import SM_Knight as K
+    for m in (F, R, M, W, T, K):
         importlib.reload(m)
     coll = H.collection("Showcase")
     # The camera looks toward -Y, so screen-right is -X; the wall is turned to face the camera.
@@ -60,7 +61,8 @@ def main():
     wall.rotation_euler.z = math.pi
     torch, flame = T.build_torch(coll, location=(-1.5, -0.1 + 0.246, 0.66))
     torch.rotation_euler.z = math.pi
-    objs = [floor, plate, glyph, base, far, near, tongue, wall, torch, flame]
+    k_root, knight = K.build_knight(coll, location=(3.9, 0, 0))
+    objs = [knight, floor, plate, glyph, base, far, near, tongue, wall, torch, flame]
 
     rig = H.preview_rig(opt.theme)
     bpy.context.view_layer.update()
@@ -77,7 +79,7 @@ def main():
             ld.color = col[:3]
         return apply
 
-    panels = [dict(objs=objs, frame=9, res=(1400, 560), margin=1.02, before=use(t)) for t in H.THEMES]
+    panels = [dict(objs=objs, frame=9, res=(1700, 560), margin=1.02, before=use(t)) for t in H.THEMES]
     H.render_panels(rig, panels, H.preview_path(NAME), vertical=True)
     H.apply_theme(opt.theme)
 

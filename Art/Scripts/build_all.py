@@ -11,7 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 
-ASSETS = ["SM_Tile_Floor", "SM_Tile_Rune", "SM_Tile_Mimic", "SM_Wall", "SM_Torch", "Themes_Preview"]
+ASSETS = ["SM_Tile_Floor", "SM_Tile_Rune", "SM_Tile_Mimic", "SM_Wall", "SM_Torch", "SM_Knight",
+          "Themes_Preview"]
 
 for name in ASSETS:
     print("\n========== %s ==========" % name)

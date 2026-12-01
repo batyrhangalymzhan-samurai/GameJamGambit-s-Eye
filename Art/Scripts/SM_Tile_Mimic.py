@@ -125,7 +125,7 @@ def tooth(mb, base, length, radius, bend, rng):
              base + Vector((0, 0, -0.72 * length)) + lean * 0.5,
              base + Vector((0, 0, -length)) + lean]
     H.add_tube(mb, spine, [radius, radius * 0.78, radius * 0.45], 4, "Teeth",
-               tip=True, phase=math.pi / 4)
+               tip=True, phase=math.pi / 4, cap_start="Teeth")  # cap hidden in the gum
 
 
 def build_jaw(coll, parent, side, seed):
@@ -155,7 +155,7 @@ def build_jaw(coll, parent, side, seed):
     if side > 0:  # local y is mirrored by the flip; keep the outline CCW
         gum = [(-0.42, -gy1), (0.42, -gy1), (0.42, -gy0), (-0.42, -gy0)]
     H.bevel_slab(mb, gum, -(RIM_TOP + 0.002), -GUM_Z, 0.010, 0.010,
-                 roles=("Flesh", "Flesh", "Flesh"), matrix=flip)
+                 roles=("Flesh", "Flesh", "Flesh"), bottom="Flesh", matrix=flip)
 
     # Teeth hang from the gum and lean toward the seam; the two rows interleave.
     # Closed, they hang inside the throat: outer fangs stay clear of the throat walls,
@@ -177,10 +177,13 @@ def build_jaw(coll, parent, side, seed):
 
 def build_tongue(coll, parent):
     mb = H.MeshBuilder()
-    root = Vector((0, -0.385, 0.06))
-    spine = [root, Vector((0, -0.28, 0.070)), Vector((0.006, -0.17, 0.076)),
-             Vector((0.012, -0.06, 0.078)), Vector((0.020, 0.04, 0.079)),
-             Vector((0.028, 0.12, 0.084)), Vector((0.034, 0.185, 0.098))]
+    # The throat floor is a funnel (z = 0.03 at the centre, 0.085 at r = 0.39), so the tongue
+    # sags from its root in the far wall down the slope and curls up at the tip, resting
+    # ~4 mm above the floor (check_exports.py verifies there is no overlap).
+    root = Vector((0, -0.40, 0.11))
+    spine = [root, Vector((0, -0.28, 0.101)), Vector((0.006, -0.17, 0.084)),
+             Vector((0.012, -0.06, 0.067)), Vector((0.020, 0.04, 0.062)),
+             Vector((0.028, 0.12, 0.068)), Vector((0.034, 0.185, 0.088))]
     radii = [(0.028, 0.088), (0.027, 0.086), (0.026, 0.080), (0.024, 0.072),
              (0.021, 0.060), (0.016, 0.040)]   # (thickness, half-width)
     H.add_tube(mb, spine, radii, 8, "Flesh", tip=True, cap_start="Flesh", ref=(0, 0, 1))

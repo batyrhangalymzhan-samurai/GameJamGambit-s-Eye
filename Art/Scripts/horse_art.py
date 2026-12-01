@@ -53,6 +53,8 @@ THEMES = {
         "Metal":     ("#4C5459", 0.45, {"metal": 0.75}),
         "Cloth":     ("#3A2A20", 1.00),
         "Flame":     ("#FF8A2A", 1.00, {"emit": 1.6}),
+        "Knight_Body":   ("#EEDFC0", 0.55),
+        "Knight_Accent": ("#E3A640", 0.35, {"metal": 0.6}),
         "PreviewGround": ("#111F26", 1.00),
     },
     # Warm sandstone crypt, mint runes, ghost-green fire.
@@ -68,6 +70,8 @@ THEMES = {
         "Metal":     ("#5A524A", 0.45, {"metal": 0.75}),
         "Cloth":     ("#2A221C", 1.00),
         "Flame":     ("#4CF0A8", 1.00, {"emit": 1.6}),
+        "Knight_Body":   ("#2F2A36", 0.50),
+        "Knight_Accent": ("#83EFCA", 0.35, {"metal": 0.3}),
         "PreviewGround": ("#1C1712", 1.00),
     },
     # Frozen vault: pale blue stone, violet runes, cold blue fire.
@@ -83,6 +87,8 @@ THEMES = {
         "Metal":     ("#6F7C88", 0.40, {"metal": 0.75}),
         "Cloth":     ("#2E3440", 1.00),
         "Flame":     ("#5CB8FF", 1.00, {"emit": 1.6}),
+        "Knight_Body":   ("#F2F7FF", 0.45),
+        "Knight_Accent": ("#9C7CFF", 0.35, {"metal": 0.4}),
         "PreviewGround": ("#0E1724", 1.00),
     },
 }
@@ -315,6 +321,56 @@ def centroid(pts):
     for p in pts:
         s += v2(p)
     return s / len(pts)
+
+
+def smoothstep(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+def point_in_polygon(p, pts):
+    x, y = p[0], p[1]
+    inside = False
+    n = len(pts)
+    for i in range(n):
+        (x1, y1), (x2, y2) = pts[i][:2], pts[(i + 1) % n][:2]
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            inside = not inside
+    return inside
+
+
+def dist_to_polygon(p, pts):
+    p = v2(p)
+    best = 1e9
+    n = len(pts)
+    for i in range(n):
+        a, b = v2(pts[i]), v2(pts[(i + 1) % n])
+        ab = b - a
+        t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
+        best = min(best, (a + ab * t - p).length)
+    return best
+
+
+def smooth_outline(ctrl, seg_len):
+    """Closed Catmull-Rom outline through ctrl = [(u, v, sharp)]; sharp points become corners.
+    Returns (points, marks) where marks[i] is the index of control point i in points."""
+    P = [Vector((c[0], c[1])) for c in ctrl]
+    S = [c[2] for c in ctrl]
+    n = len(P)
+    out, marks = [], []
+    for i in range(n):
+        p0, p1, p2, p3 = P[i - 1], P[i], P[(i + 1) % n], P[(i + 2) % n]
+        if S[i]:
+            p0 = p1 - (p2 - p1)
+        if S[(i + 1) % n]:
+            p3 = p2 + (p2 - p1)
+        k = max(1, round((p2 - p1).length / seg_len))
+        marks.append(len(out))
+        for step in range(k):
+            t = step / k
+            out.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
+                              + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t))
+    return out, marks
 
 
 def offset_polygon(pts, dists, miter_limit=4.0):
@@ -601,6 +657,87 @@ def add_tube(mb, spine, radii, sides, role, cap_start=None, tip=False, twist=0.0
     if cap_start:
         mb.face(list(reversed(rings[0])), cap_start)
     return rings
+
+
+def add_lathe(mb, profile, seg, roles, phase=0.0):
+    """Surface of revolution round Z. profile = [(r, z)] from bottom to top (r = 0 closes a pole);
+    roles[i] is the material role of band profile[i] -> profile[i + 1]."""
+    rings = []
+    for r, z in profile:
+        if r < 1e-9:
+            rings.append([mb.vert((0, 0, z))])
+        else:
+            rings.append([mb.vert((r * math.cos(2 * math.pi * j / seg + phase),
+                                   r * math.sin(2 * math.pi * j / seg + phase), z)) for j in range(seg)])
+    for i in range(len(profile) - 1):
+        A, B, role = rings[i], rings[i + 1], roles[i]
+        for j in range(seg):
+            k = (j + 1) % seg
+            if len(A) == 1:
+                mb.face((A[0], B[k], B[j]), role)
+            elif len(B) == 1:
+                mb.face((A[j], A[k], B[0]), role)
+            else:
+                mb.face((A[j], A[k], B[k], B[j]), role)
+
+
+def add_profile_solid(mb, outline, half_width, bevel=0.02, rim_in=0.016, role="Stone",
+                      bevel_role=None, spacing=None, bulge=0.0, reach=0.12, rng=None, matrix=None):
+    """Extrude a 2D profile (local XY) symmetrically along local Z with bevelled edges.
+    half_width(x, y) gives the half-thickness. With `spacing`, interior points are scattered
+    over the side faces (constrained Delaunay) and pushed out by up to `bulge` toward the
+    middle, so the sides read as carved, faceted volume instead of flat slabs."""
+    from mathutils.geometry import delaunay_2d_cdt
+    out = [v2(p) for p in outline]
+    if signed_area(out) < 0:
+        out.reverse()
+    n = len(out)
+    cap = offset_polygon(out, [bevel] * n)
+    interior = []
+    if spacing:
+        rng = rng or random.Random(0)
+        xs, ys = [p.x for p in cap], [p.y for p in cap]
+        y = min(ys) + spacing * 0.5
+        row = 0
+        while y < max(ys):
+            x = min(xs) + spacing * (0.25 + 0.5 * (row % 2))
+            while x < max(xs):
+                q = Vector((x + rng.uniform(-0.2, 0.2) * spacing, y + rng.uniform(-0.2, 0.2) * spacing))
+                if point_in_polygon(q, cap) and dist_to_polygon(q, cap) > spacing * 0.55:
+                    interior.append(q)
+                x += spacing
+            y += spacing * 0.866
+            row += 1
+    vco, _, tris, orig, _, _ = delaunay_2d_cdt(cap + interior, [], [list(range(n))], 1, 1e-7, True)
+
+    first = len(mb.verts)
+    Rp = [mb.vert((p.x, p.y, half_width(p.x, p.y) - rim_in)) for p in out]
+    Rn = [mb.vert((p.x, p.y, -(half_width(p.x, p.y) - rim_in))) for p in out]
+    Tp = [mb.vert((p.x, p.y, half_width(p.x, p.y))) for p in cap]
+    Tn = [mb.vert((p.x, p.y, -half_width(p.x, p.y))) for p in cap]
+    top, bot = {}, {}
+    for k, co in enumerate(vco):
+        src = [i for i in orig[k] if i < n]
+        if src:
+            top[k], bot[k] = Tp[src[0]], Tn[src[0]]
+        else:
+            z = half_width(co.x, co.y) + bulge * smoothstep(0.0, reach, dist_to_polygon(co, cap))
+            top[k], bot[k] = mb.vert((co.x, co.y, z)), mb.vert((co.x, co.y, -z))
+    bevel_role = bevel_role or role
+    for i in range(n):
+        j = (i + 1) % n
+        mb.face((Rn[i], Rn[j], Rp[j], Rp[i]), role)
+        mb.face((Rp[i], Rp[j], Tp[j], Tp[i]), bevel_role)
+        mb.face((Tn[i], Tn[j], Rn[j], Rn[i]), bevel_role)
+    for a, b, c in tris:
+        pa, pb, pc = vco[a], vco[b], vco[c]
+        if (pb - pa).cross(pc - pa) < 0:
+            b, c = c, b
+        mb.face((top[a], top[b], top[c]), role)
+        mb.face((bot[a], bot[c], bot[b]), role)
+    if matrix is not None:
+        mb.transform(range(first, len(mb.verts)), matrix)
+    return SimpleNamespace(outline=out, cap=cap)
 
 
 def add_torus(mb, center, axis, R, r, seg, sides, role):
@@ -922,6 +1059,22 @@ def fcurves_of(ob):
         return list(bag.fcurves) if bag else []
     except ImportError:
         return list(act.fcurves)
+
+
+def key_scale(ob, keys, action_name):
+    """keys: [(frame, (sx, sy, sz), interpolation)] on scale."""
+    for frame, sc, _ in keys:
+        ob.scale = sc
+        ob.keyframe_insert("scale", frame=frame)
+    ob.animation_data.action.name = action_name
+    lookup = {f: interp for f, _, interp in keys}
+    for fc in fcurves_of(ob):
+        if fc.data_path == "scale":
+            for kp in fc.keyframe_points:
+                kp.interpolation = lookup.get(int(round(kp.co.x)), 'BEZIER')
+                kp.handle_left_type = kp.handle_right_type = 'AUTO_CLAMPED'
+            fc.update()
+    ob.scale = (1, 1, 1)
 
 
 def key_rotation(ob, axis, keys, action_name):

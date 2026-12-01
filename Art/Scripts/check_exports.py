@@ -1,8 +1,10 @@
 """
 check_exports: re-imports every FBX in Unity/Assets/_Project/Art/Models and checks it
 against the art standard: hierarchy, triangle budget, materials, pivot (bottom centre),
-identity root transforms, and for the mimic that the animation take
-"A_Mimic_Bite" is 0.4 s long and matches the source .blend frame by frame.
+identity root transforms, and for the animated files (mimic, knight) that the take has the
+right name and length, keys only the intended children and matches the source .blend
+frame by frame. It also checks the closed mimic against the rune tile's plate and looks
+for interpenetration (teeth, tongue, jaws) over the whole bite.
 
   blender -b -P Art/Scripts/check_exports.py
 Exit code 1 if any check fails.
@@ -13,6 +15,7 @@ import sys
 
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
@@ -29,8 +32,15 @@ EXPECT = {
                                          "SM_Tile_Mimic_JawNear", "SM_Tile_Mimic_Tongue"], "centre"),
     "SM_Wall.fbx": ((0, 1000), ["SM_Wall"], "centre"),
     "SM_Torch.fbx": ((0, 1000), ["SM_Torch", "SM_Torch_Flame"], "wall"),
+    "SM_Knight.fbx": ((3000, 5000), ["SM_Knight", "SM_Knight_Body"], "base"),
 }
-SAMPLE_FRAMES = (0, 4, 9, 12, 15, 24)
+# Animated files: source .blend, take, objects that must carry keys, clip length, frames to compare.
+ANIMS = {
+    "SM_Tile_Mimic.fbx": ("SM_Tile_Mimic.blend", "A_Mimic_Bite",
+                          ["SM_Tile_Mimic_JawFar", "SM_Tile_Mimic_JawNear", "SM_Tile_Mimic_Tongue"],
+                          0.4, (0, 4, 9, 12, 15, 24)),
+    "SM_Knight.fbx": ("SM_Knight.blend", "A_Knight_Land", ["SM_Knight_Body"], 0.15, (0, 1, 2, 4, 5, 7, 9)),
+}
 failures = []
 
 
@@ -56,24 +66,169 @@ def world_points(objs):
     return pts
 
 
-def sample_mimic(names, offset=0):
-    """World position of each part's vertex 0 at the sample frames (+ offset)."""
+def sample_parts(names, frames, offset=0):
+    """World positions of a few vertices of every mesh in `names` at the frames (+ offset)."""
     sc = bpy.context.scene
     out = {}
-    for f in SAMPLE_FRAMES:
+    for f in frames:
         sc.frame_set(f + offset)
         bpy.context.view_layer.update()
         for n in names:
             o = bpy.data.objects[n]
-            out[(n, f)] = (o.matrix_world @ o.data.vertices[0].co).copy()
+            if o.type != 'MESH':
+                continue
+            nv = len(o.data.vertices)
+            for vi in (0, nv // 3, nv // 2, nv - 1):
+                out[(n, f, vi)] = (o.matrix_world @ o.data.vertices[vi].co).copy()
     return out
 
 
-def main():
-    # Reference poses from the source file.
+def mesh_world(objs, role=None):
+    """World-space (verts, polys) of the given objects, optionally only faces of material M_<role>."""
+    verts, polys = [], []
+    for o in objs:
+        me, mw = o.data, o.matrix_world
+        base = len(verts)
+        verts.extend(mw @ v.co for v in me.vertices)
+        for p in me.polygons:
+            mat = o.material_slots[p.material_index].material if o.material_slots else None
+            if role is None or (mat and mat.name == "M_" + role):
+                polys.append([base + i for i in p.vertices])
+    return verts, polys
+
+
+def closed_shells(verts, polys):
+    """Connected pieces of the mesh whose every edge has exactly two faces."""
+    parent = list(range(len(verts)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for poly in polys:
+        for i in poly[1:]:
+            parent[find(i)] = find(poly[0])
+    groups = {}
+    for poly in polys:
+        groups.setdefault(find(poly[0]), []).append(poly)
+    out = []
+    for g in groups.values():
+        edges = {}
+        for poly in g:
+            for a, b in zip(poly, poly[1:] + poly[:1]):
+                k = (min(a, b), max(a, b))
+                edges[k] = edges.get(k, 0) + 1
+        if all(c == 2 for c in edges.values()):
+            out.append(BVHTree.FromPolygons(verts, g))
+    return out
+
+
+_RAYS = (Vector((0.123, 0.457, 0.88)).normalized(), Vector((-0.61, 0.21, -0.76)).normalized())
+
+
+def _inside(bvh, p):
+    for d in _RAYS:
+        hits, origin = 0, p.copy()
+        for _ in range(64):
+            loc, _, _, _ = bvh.ray_cast(origin, d)
+            if loc is None:
+                break
+            hits += 1
+            origin = loc + d * 1e-5
+        if hits % 2 == 0:
+            return False
+    return True
+
+
+def deepest(points, solid_objs):
+    """Deepest penetration (metres, as a negative number) of points into the closed shells
+    of solid_objs; 0 if no point is inside."""
+    verts, polys = mesh_world(solid_objs)
+    worst = 0.0
+    for bvh in closed_shells(verts, polys):
+        for p in points:
+            if _inside(bvh, p):
+                worst = min(worst, -bvh.find_nearest(p)[3])
+    return worst
+
+
+def tile_profile(objs):
+    pts = world_points(objs)
+    top = max(p.z for p in pts)
+    edge = max((p.z for p in pts if max(abs(p.x), abs(p.y)) > 0.4995), default=0.0)
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), top))
+    return top, edge, lo, hi
+
+
+def mimic_design_checks():
+    """Closed mimic = plain plate (same height/edge as SM_Tile_Rune's plate); no interpenetration."""
+    print("\nSM_Tile_Mimic.blend: disguise and collisions")
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(H.SOURCE_DIR, "SM_Tile_Rune.blend"))
+    plate = bpy.data.objects["SM_Tile_Rune"]
+    glyph = bpy.data.objects["SM_Tile_Rune_Glyph"]
+    r_top, r_edge, _, _ = tile_profile([plate])
+    g_top = max(p.z for p in world_points([glyph]))
+
     bpy.ops.wm.open_mainfile(filepath=os.path.join(H.SOURCE_DIR, "SM_Tile_Mimic.blend"))
-    parts = EXPECT["SM_Tile_Mimic.fbx"][1]
-    reference = sample_mimic(parts)
+    sc = bpy.context.scene
+    O = bpy.data.objects
+    base, far, near, tongue = (O["SM_Tile_Mimic"], O["SM_Tile_Mimic_JawFar"],
+                               O["SM_Tile_Mimic_JawNear"], O["SM_Tile_Mimic_Tongue"])
+    parts = [base, far, near, tongue]
+    for f in (sc.frame_start, sc.frame_end):
+        sc.frame_set(f)
+        bpy.context.view_layer.update()
+        top, edge, lo, hi = tile_profile(parts)
+        check(abs(top - r_top) < 1e-4,
+              "closed (frame %d): top %.4f m = rune plate top %.4f m (glyph rises to %.3f)"
+              % (f, top, r_top, g_top))
+        check(abs(edge - r_edge) < 0.004,
+              "closed (frame %d): outer bevel edge %.4f m vs rune plate %.4f m" % (f, edge, r_edge))
+        check((hi.x - lo.x) <= 1.0 + 1e-4 and (hi.y - lo.y) <= 1.0 + 1e-4 and abs(lo.z) < 1e-4,
+              "closed (frame %d): stays inside the 1 x 1 x 0.3 m tile" % f)
+    raised = []
+    for f in range(sc.frame_start + 1, sc.frame_end):
+        sc.frame_set(f)
+        bpy.context.view_layer.update()
+        if max(p.z for p in world_points(parts)) > r_top + 1e-3:
+            raised.append(f)
+    check(raised and min(raised) == 1, "jaws rise above the plate only while open (frames %d-%d)"
+          % (min(raised), max(raised)) if raised else "jaws never open")
+
+    pairs = [("teeth vs frame/throat", (far, near), "Teeth", [base]),
+             ("tongue vs frame/throat (root attachment excluded)", (tongue,), None, [base]),
+             ("far teeth vs tongue", (far,), "Teeth", [tongue]),
+             ("near teeth vs tongue", (near,), "Teeth", [tongue]),
+             ("far teeth vs near jaw", (far,), "Teeth", [near]),
+             ("near teeth vs far jaw", (near,), "Teeth", [far])]
+    worst = {name: (0.0, None) for name, *_ in pairs}
+    for f in range(sc.frame_start, sc.frame_end + 1):
+        sc.frame_set(f)
+        bpy.context.view_layer.update()
+        for name, movers, role, solid in pairs:
+            if movers == (tongue,):  # skip the root ring: it is sunk into the throat wall on purpose
+                mw = tongue.matrix_world
+                pts = [mw @ v.co for v in tongue.data.vertices if v.co.y > 0.02]
+            else:
+                verts, polys = mesh_world(movers, role)
+                pts = [verts[i] for i in {i for poly in polys for i in poly}]
+            d = deepest(pts, solid)
+            if d < worst[name][0]:
+                worst[name] = (d, f)
+    for name, (d, f) in worst.items():
+        check(d > -0.002, "%s: %s" % (name, "no overlap in frames 0-24" if f is None
+                                      else "deepest overlap %.1f mm (frame %d)" % (-d * 1000, f)))
+
+
+def main():
+    mimic_design_checks()
+    references = {}  # reference poses from the source files
+    for fname, (blend, _, _, _, frames) in ANIMS.items():
+        bpy.ops.wm.open_mainfile(filepath=os.path.join(H.SOURCE_DIR, blend))
+        references[fname] = sample_parts(EXPECT[fname][1], frames)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     for fname, (budget, names, pivot) in EXPECT.items():
@@ -85,7 +240,7 @@ def main():
         clear()
         sc = bpy.context.scene
         sc.render.fps = 60
-        animated = fname == "SM_Tile_Mimic.fbx"
+        animated = fname in ANIMS
         # Exports bake the axis conversion into the data, so importing the same way must give
         # identity root transforms (what Unity will see).
         bpy.ops.import_scene.fbx(filepath=path, axis_forward='-Z', axis_up='Y', use_anim=True,
@@ -112,6 +267,14 @@ def main():
         check(abs(lo.x + hi.x) < 0.02, "centred in X")
         if pivot == "centre":
             check(abs(lo.y + hi.y) < 0.02, "centred in Y")
+        elif pivot == "base":  # centred on the footprint at the bottom (the head may overhang)
+            foot = [p for p in pts if p.z < 0.01]
+            cx = (min(p.x for p in foot) + max(p.x for p in foot)) / 2
+            cy = (min(p.y for p in foot) + max(p.y for p in foot)) / 2
+            check(abs(cx) < 0.005 and abs(cy) < 0.005, "pivot at the centre of the base (%.4f, %.4f)" % (cx, cy))
+            check(abs(hi.z - 1.2) < 0.08, "height %.3f m (target ~1.2)" % hi.z)
+            check(hi.y > 0 > lo.y and abs(lo.y) > abs(hi.y) - 0.1,
+                  "head toward -Y (front y=%.3f, back y=%.3f)" % (lo.y, hi.y))
         else:
             check(abs(hi.y) < 1e-3, "back of the mounting plate on y = 0 (wall plane)")
         if fname.startswith("SM_Tile"):
@@ -124,16 +287,18 @@ def main():
         check(ident, "root has identity rotation/scale (rot %s, scale %s)"
               % (tuple(round(math.degrees(a), 2) for a in root.rotation_euler), tuple(root.scale)))
         if animated:
+            _, take, keyed, length, frames = ANIMS[fname]
             animated_objs = [o for o in objs if o.animation_data and o.animation_data.action]
             acts = [o.animation_data.action for o in animated_objs]
-            check(sorted(o.name for o in animated_objs) == sorted(parts[1:]),
-                  "only jaws + tongue animated, root untouched: %s" % [a.name for a in acts])
-            check(all(a.name.endswith("|A_Mimic_Bite") for a in acts), "take named A_Mimic_Bite")
+            check(sorted(o.name for o in animated_objs) == sorted(keyed),
+                  "keys only on %s, root untouched: %s" % (keyed, [a.name for a in acts]))
+            check(acts and all(a.name.endswith("|" + take) for a in acts), "take named " + take)
             start = min(a.frame_range[0] for a in acts)   # the importer starts takes at frame 1
             end = max(a.frame_range[1] for a in acts)
-            check(abs((end - start) / 60.0 - 0.4) < 1e-3, "clip length %.3f s" % ((end - start) / 60.0))
-            imported = sample_mimic(parts, offset=int(round(start)))
-            err = max((imported[k] - reference[k]).length for k in reference)
+            check(abs((end - start) / 60.0 - length) < 1e-3, "clip length %.3f s" % ((end - start) / 60.0))
+            imported = sample_parts(names, frames, offset=int(round(start)))
+            ref = references[fname]
+            err = max((imported[k] - ref[k]).length for k in ref)
             check(err < 1e-3, "animated poses match the .blend (max error %.5f m)" % err)
 
     print("\n%d failure(s)" % len(failures))
