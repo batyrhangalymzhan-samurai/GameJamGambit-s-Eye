@@ -37,6 +37,15 @@ EXPECT = {
     "SM_Column.fbx": ((0, 1000), ["SM_Column"], "centre"),
     "SM_Bridge_Edge.fbx": ((0, 1000), ["SM_Bridge_Edge"], "deck"),
     "SM_Sarcophagus.fbx": ((0, 1000), ["SM_Sarcophagus", "SM_Sarcophagus_Candles"], "base"),
+    # vision-v1 (dream): jelly board tile, sky clouds, floating islands
+    "SM_Tile_Soft.fbx": ((300, 600), ["SM_Tile_Soft"], "centre"),
+    "SM_Cloud_01.fbx": ((400, 1500), ["SM_Cloud_01"], "centre"),
+    "SM_Cloud_02.fbx": ((400, 1500), ["SM_Cloud_02"], "centre"),
+    "SM_Cloud_03.fbx": ((400, 1500), ["SM_Cloud_03"], "centre"),
+    "SM_Cloud_04.fbx": ((400, 1500), ["SM_Cloud_04"], "centre"),
+    "SM_Island_01.fbx": ((400, 1500), ["SM_Island_01"], "centre"),
+    "SM_Island_02.fbx": ((400, 1500), ["SM_Island_02"], "centre"),
+    "SM_Island_03.fbx": ((400, 1500), ["SM_Island_03"], "centre"),
 }
 # Animated files: source .blend, take, objects that must carry keys, clip length, frames to compare.
 ANIMS = {

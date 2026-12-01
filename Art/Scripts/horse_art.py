@@ -60,6 +60,10 @@ THEMES = {
         "CandleFlame": ("#FFB13B", 1.00, {"emit": 3.0}),
         "Knight_Body":   ("#F3E9D6", 0.12),                # glossy ivory (smoothness 0.88)
         "Knight_Accent": ("#E9B44C", 0.18, {"metal": 1.0}),  # polished gold
+        "Jelly":     ("#F2EEE6", 0.22),                    # soft board tile (shader recolours)
+        "Cloud":     ("#F4E4CC", 0.90),
+        "IslandRock": ("#5C5670", 0.85),
+        "IslandTop": ("#C9A55A", 0.80),
         "PreviewGround": ("#111F26", 1.00),
     },
     # Warm sandstone crypt, mint runes, ghost-green fire.
@@ -82,6 +86,10 @@ THEMES = {
         "CandleFlame": ("#9CFFD0", 1.00, {"emit": 3.0}),
         "Knight_Body":   ("#2F2A36", 0.12),
         "Knight_Accent": ("#83EFCA", 0.18, {"metal": 1.0}),
+        "Jelly":     ("#EDE3C8", 0.22),
+        "Cloud":     ("#E8DCC0", 0.90),
+        "IslandRock": ("#6E5E48", 0.85),
+        "IslandTop": ("#8FB07A", 0.80),
         "PreviewGround": ("#1C1712", 1.00),
     },
     # Frozen vault: pale blue stone, violet runes, cold blue fire.
@@ -104,9 +112,24 @@ THEMES = {
         "CandleFlame": ("#BFE6FF", 1.00, {"emit": 3.0}),
         "Knight_Body":   ("#F2F7FF", 0.12),
         "Knight_Accent": ("#9C7CFF", 0.18, {"metal": 1.0}),
+        "Jelly":     ("#F2F7FF", 0.18),
+        "Cloud":     ("#EEF4FF", 0.90),
+        "IslandRock": ("#6C7A90", 0.85),
+        "IslandTop": ("#DDE8F4", 0.80),
         "PreviewGround": ("#0E1724", 1.00),
     },
 }
+# "dream" (Docs/vision-v1.md): a surreal chess dream after Maxfield Parrish: deep cobalt
+# world, warm gold light, an ivory/black jelly board. Starts from dungeon for older roles.
+THEMES["dream"] = dict(THEMES["dungeon"])
+THEMES["dream"].update({
+    "Jelly":         ("#F3EBDD", 0.20),        # light board square; dark squares are tinted in-engine
+    "Cloud":         ("#F6DDB8", 0.90),        # warm sunlit cumulus
+    "IslandRock":    ("#3E4A86", 0.85),        # cobalt shadowed rock
+    "IslandTop":     ("#D9A85A", 0.80),        # gold-lit plateau
+    "PreviewGround": ("#14205A", 1.00),        # deep cobalt
+    "PreviewJellyDark": ("#1C1A22", 0.20),     # preview only: dark board square
+})
 DEFAULT_THEME = "dungeon"
 # survives importlib.reload() (scripts reload this module when re-run inside Blender)
 _active_theme = globals().get("_active_theme", DEFAULT_THEME)
@@ -127,12 +150,12 @@ def hex_to_srgb01(hexstr):
 
 
 # ----------------------------------------------------------------------------- CLI
-def options(**defaults):
+def options(default_theme=None, **defaults):
     """Read options after '--' on the Blender command line (or HORSE_THEME env var).
 
     blender -b -P Art/Scripts/SM_Tile_Floor.py -- --theme crypt --no-render
     """
-    opts = dict(theme=os.environ.get("HORSE_THEME", DEFAULT_THEME),
+    opts = dict(theme=os.environ.get("HORSE_THEME", default_theme or DEFAULT_THEME),
                 render=True, export=True, save=True)
     opts.update(defaults)
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -285,7 +308,7 @@ class MeshBuilder:
         for i in indices:
             self.verts[i] = matrix @ self.verts[i]
 
-    def build(self, name, coll=None, parent=None, location=(0, 0, 0)):
+    def build(self, name, coll=None, parent=None, location=(0, 0, 0), smooth=False):
         me = bpy.data.meshes.new(name)
         me.from_pydata([v[:] for v in self.verts], [], self.faces)
         if me.validate(verbose=True):
@@ -294,7 +317,7 @@ class MeshBuilder:
             me.materials.append(material(r))
         me.polygons.foreach_set("material_index", self.face_roles)
         for p in me.polygons:
-            p.use_smooth = False  # faceted low-poly look
+            p.use_smooth = smooth  # faceted low-poly look unless smooth normals are asked for
         _box_uv(me)
         me.update()
         ob = bpy.data.objects.new(name, me)
@@ -781,6 +804,111 @@ def wall_matrix(y_front, x=0.0, z=0.0):
                    (0, 0, -1, y_front),
                    (0, 1, 0, z),
                    (0, 0, 0, 1)))
+
+
+# ----------------------------------------------------------------------------- soft organic shapes
+def metaball_mesh(name, elements, resolution=0.12, target_tris=900, threshold=0.6,
+                  shape=None, roles=None, coll=None, location=(0, 0, 0), cut_below=None):
+    """Rounded blob from metaballs, polygonised, decimated to ~target_tris, smooth-shaded.
+    elements: [(type, (x, y, z), radius, (size_x, size_y, size_z))] with type 'BALL' or
+    'ELLIPSOID'. shape(v) may move vertices afterwards (e.g. flatten a cloud's base).
+    roles(face_center, normal) -> role name for each face (default: roles[0] / "Cloud")."""
+    mb_data = bpy.data.metaballs.new(name + "_meta")
+    mb_data.resolution = resolution
+    mb_data.render_resolution = resolution
+    mb_data.threshold = threshold
+    for kind, co, radius, size in elements:
+        el = mb_data.elements.new(type=kind)
+        el.co = co
+        el.radius = radius
+        if kind == 'ELLIPSOID':
+            el.size_x, el.size_y, el.size_z = size
+    meta = bpy.data.objects.new(name + "_meta", mb_data)
+    bpy.context.scene.collection.objects.link(meta)
+    dg = bpy.context.evaluated_depsgraph_get()
+    dense = bpy.data.meshes.new_from_object(meta.evaluated_get(dg))
+    bpy.data.objects.remove(meta)
+    bpy.data.metaballs.remove(mb_data)
+    if cut_below is not None:  # slice off everything under z = cut_below and cap it flat
+        bm = bmesh.new()
+        bm.from_mesh(dense)
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        res = bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=(0, 0, cut_below),
+                                     plane_no=(0, 0, 1), clear_inner=True)
+        cut_edges = [e for e in res["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
+        if cut_edges:
+            bmesh.ops.holes_fill(bm, edges=cut_edges, sides=0)
+            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+        # drop small loose pieces the cut may leave behind (keep the main body)
+        seen, islands = set(), []
+        for f in bm.faces:
+            if f in seen:
+                continue
+            stack, island = [f], []
+            seen.add(f)
+            while stack:
+                g = stack.pop()
+                island.append(g)
+                for e in g.edges:
+                    for h in e.link_faces:
+                        if h not in seen:
+                            seen.add(h)
+                            stack.append(h)
+            islands.append(island)
+        biggest = max(len(i) for i in islands)
+        doomed = [f for i in islands if len(i) < biggest * 0.05 for f in i]
+        if doomed:
+            bmesh.ops.delete(bm, geom=doomed, context='FACES')
+        bm.to_mesh(dense)
+        bm.free()
+
+    tmp = bpy.data.objects.new(name + "_tmp", dense)
+    bpy.context.scene.collection.objects.link(tmp)
+    dense_tris = sum(len(p.vertices) - 2 for p in dense.polygons)
+    dec = tmp.modifiers.new("decimate", 'DECIMATE')
+    dec.decimate_type = 'COLLAPSE'
+    dec.ratio = min(1.0, target_tris / max(dense_tris, 1))
+    dec.use_collapse_triangulate = True
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+    bpy.data.objects.remove(tmp)
+    bpy.data.meshes.remove(dense)
+    me.name = name
+
+    if shape:
+        for v in me.vertices:
+            v.co = shape(v.co.copy())
+    # pivot: bottom centre
+    xs = [v.co.x for v in me.vertices]
+    ys = [v.co.y for v in me.vertices]
+    zmin = min(v.co.z for v in me.vertices)
+    off = Vector(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, zmin))
+    for v in me.vertices:
+        v.co -= off
+    me.update()
+
+    role_fn = roles if callable(roles) else (lambda c, n, r=(roles or ["Cloud"])[0]: r)
+    used = []
+    idx = []
+    for p in me.polygons:
+        r = role_fn(p.center, p.normal)
+        if r not in used:
+            used.append(r)
+        idx.append(used.index(r))
+    me.materials.clear()
+    for r in used:
+        me.materials.append(material(r))
+    me.polygons.foreach_set("material_index", idx)
+    for p in me.polygons:
+        p.use_smooth = True
+    if me.uv_layers:
+        me.uv_layers.remove(me.uv_layers[0])
+    _box_uv(me)
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    (coll or bpy.context.scene.collection).objects.link(ob)
+    ob.location = location
+    return ob
 
 
 # ----------------------------------------------------------------------------- checks / stats
