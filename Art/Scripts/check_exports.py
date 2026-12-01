@@ -34,6 +34,9 @@ EXPECT = {
     "SM_Wall.fbx": ((0, 1000), ["SM_Wall"], "centre"),
     "SM_Torch.fbx": ((0, 1000), ["SM_Torch", "SM_Torch_Flame"], "wall"),
     "SM_Knight.fbx": ((3000, 5000), ["SM_Knight", "SM_Knight_Body"], "base"),
+    "SM_Column.fbx": ((0, 1000), ["SM_Column"], "centre"),
+    "SM_Bridge_Edge.fbx": ((0, 1000), ["SM_Bridge_Edge"], "deck"),
+    "SM_Sarcophagus.fbx": ((0, 1000), ["SM_Sarcophagus", "SM_Sarcophagus_Candles"], "base"),
 }
 # Animated files: source .blend, take, objects that must carry keys, clip length, frames to compare.
 ANIMS = {
@@ -264,20 +267,29 @@ def main():
         hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
         size = hi - lo
         print("       bounds x[%.3f, %.3f] y[%.3f, %.3f] z[%.3f, %.3f]" % (lo.x, hi.x, lo.y, hi.y, lo.z, hi.z))
-        check(abs(lo.z) < 1e-3, "pivot at the bottom (min z = %.4f)" % lo.z)
-        check(abs(lo.x + hi.x) < 0.02, "centred in X")
+        if pivot == "deck":  # bridge edge: z = 0 is the tile base, the rock hangs below it
+            deck = [p for p in pts if abs(p.x) < 0.45 and -0.3 < p.y < -0.2]
+            check(abs(max(p.z for p in deck) - H.TILE_H) < 0.003,
+                  "deck top flush with the tiles (%.3f m)" % max(p.z for p in deck))
+            check(lo.z < -1.0, "drop hangs below the deck (to %.2f m)" % lo.z)
+            check(abs(lo.x + hi.x) < 0.02, "centred in X")
+        else:
+            check(abs(lo.z) < 1e-3, "pivot at the bottom (min z = %.4f)" % lo.z)
         if pivot == "centre":
+            check(abs(lo.x + hi.x) < 0.02, "centred in X")
             check(abs(lo.y + hi.y) < 0.02, "centred in Y")
-        elif pivot == "base":  # centred on the footprint at the bottom (the head may overhang)
+        elif pivot == "base":  # centred on the footprint at the bottom (the top may overhang)
             foot = [p for p in pts if p.z < 0.01]
             cx = (min(p.x for p in foot) + max(p.x for p in foot)) / 2
             cy = (min(p.y for p in foot) + max(p.y for p in foot)) / 2
             check(abs(cx) < 0.005 and abs(cy) < 0.005, "pivot at the centre of the base (%.4f, %.4f)" % (cx, cy))
-            check(abs(hi.z - 1.2) < 0.08, "height %.3f m (target ~1.2)" % hi.z)
+        elif pivot == "wall":
+            check(abs(lo.x + hi.x) < 0.02, "centred in X")
+            check(abs(hi.y) < 1e-3, "back of the mounting plate on y = 0 (wall plane)")
+        if fname == "SM_Knight.fbx":
+            check(abs(hi.z - 1.24) < 0.03, "height %.3f m (1.24 agreed)" % hi.z)
             check(hi.y > 0 > lo.y and abs(lo.y) > abs(hi.y) - 0.1,
                   "head toward -Y (front y=%.3f, back y=%.3f)" % (lo.y, hi.y))
-        else:
-            check(abs(hi.y) < 1e-3, "back of the mounting plate on y = 0 (wall plane)")
         if fname.startswith("SM_Tile"):
             check(abs(size.x - 1) < 1e-3 and abs(size.y - 1) < 1e-3, "1 x 1 m footprint")
             check(abs(hi.z - H.TILE_H) < 0.03, "top at %.3f m (tile height 0.3)" % hi.z)

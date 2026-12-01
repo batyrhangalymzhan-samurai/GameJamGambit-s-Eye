@@ -5,8 +5,9 @@ SM_Torch: wall torch in an iron sconce.
 
 Output:
   Unity/Assets/_Project/Art/Models/SM_Torch.fbx
-      SM_Torch          sconce plate + arm + ring (M_Metal), handle (M_Wood), wrap (M_Cloth)
-      +- SM_Torch_Flame low-poly flame (M_Flame, emissive). Separate object with its pivot
+      SM_Torch          gold sconce: plate + arm + rings (M_Trim), handle (M_Wood), wrap (M_Cloth)
+      +- SM_Torch_Flame cold turquoise flame (M_Flame) round a white core (M_FlameCore), both
+                        emissive. Separate object with its pivot
                         at the flame base, so it can be flickered or swapped for VFX.
   Art/Source/SM_Torch.blend, Art/Source/SM_Torch_preview.png
 
@@ -59,20 +60,20 @@ def build_torch_meshes():
 
     # Mounting plate on the wall (local XY slab -> wall plane, protruding toward -Y).
     plate = [(-0.05, 0.12), (0.05, 0.12), (0.05, 0.32), (-0.05, 0.32)]
-    H.bevel_slab(body, plate, 0.0, 0.022, 0.007, 0.006, roles=("Metal", "Metal", "Metal"),
+    H.bevel_slab(body, plate, 0.0, 0.022, 0.007, 0.006, roles=("Trim", "Trim", "Trim"),
                  matrix=H.wall_matrix(0.0))
     for z in (0.15, 0.29):  # rivets
-        H.add_tube(body, [(0, -0.021, z), (0, -0.033, z)], [0.011], 4, "Metal", tip=True,
+        H.add_tube(body, [(0, -0.021, z), (0, -0.033, z)], [0.011], 4, "Trim", tip=True,
                    phase=math.pi / 4)
 
     # Arm from the plate to the ring, square section.
     arm = [(0, -0.015, 0.22), (0, -0.06, 0.222), (0, -0.088, 0.232), (0, -0.103, 0.24)]
-    H.add_tube(body, arm, [0.011, 0.011, 0.010, 0.010], 4, "Metal", phase=math.pi / 4,
-               end_cap="Metal")
-    H.add_torus(body, RING_C, AXIS, 0.036, 0.009, 10, 4, "Metal")
-    H.add_torus(body, RING_C - AXIS * 0.07, AXIS, 0.030, 0.007, 8, 4, "Metal")  # lower collar
+    H.add_tube(body, arm, [0.011, 0.011, 0.010, 0.010], 4, "Trim", phase=math.pi / 4,
+               end_cap="Trim")
+    H.add_torus(body, RING_C, AXIS, 0.036, 0.009, 10, 4, "Trim")
+    H.add_torus(body, RING_C - AXIS * 0.07, AXIS, 0.030, 0.007, 8, 4, "Trim")  # lower collar
     H.add_tube(body, [RING_C - AXIS * 0.07 + Vector((0, 0.03, 0)), RING_C + Vector((0, 0.035, 0))],
-               [0.006, 0.006], 4, "Metal", phase=math.pi / 4)                    # strut
+               [0.006, 0.006], 4, "Trim", phase=math.pi / 4)                    # strut
 
     # Wooden handle, slightly tapered, flat bottom.
     bottom, top = RING_C - AXIS * 0.24, RING_C + AXIS * 0.16
@@ -85,18 +86,23 @@ def build_torch_meshes():
     H.add_tube(body, wrap, [0.026, 0.040, 0.044, 0.040, 0.030], 8, "Cloth", twist=0.25,
                end_cap="Cloth", cap_start="Cloth")
 
-    # Flame: twisted main tongue + two side licks, rising straight up.
+    # Flame: a short white-hot core (M_FlameCore) ringed by twisted turquoise tongues
+    # (M_Flame). The tongues stand round the core, not over it, so the core shows
+    # between them from any angle, as in Art/Concept/Horse-concept.png.
     base = wrap[-1] + Vector((0, 0, -0.012))
-    up = Vector((0, 0, 1))
-    main = [base + up * h + Vector((dx, dy, 0)) for h, dx, dy in
-            ((0.0, 0, 0), (0.07, 0.006, 0.0), (0.15, -0.008, 0.004), (0.21, 0.004, -0.004),
-             (0.28, 0.012, 0.0))]
-    H.add_tube(flame, main, [0.040, 0.050, 0.036, 0.018], 6, "Flame", tip=True, twist=0.5)
-    for side in (-1, 1):
-        lick = [base + Vector((side * 0.022, 0.004 * side, 0.02)),
-                base + Vector((side * 0.04, 0.0, 0.08)),
-                base + Vector((side * 0.05, -0.004 * side, 0.15))]
-        H.add_tube(flame, lick, [0.022, 0.016], 5, "Flame", tip=True, twist=0.6,
+    core = [base + Vector((0, 0, h)) for h in (0.0, 0.05, 0.11, 0.17)]
+    H.add_tube(flame, core, [0.030, 0.036, 0.024], 6, "FlameCore", tip=True, twist=0.4)
+    tall = [base + Vector((dx, 0.016 + dy, h)) for h, dx, dy in
+            ((0.0, 0, 0), (0.08, 0.006, 0.004), (0.17, -0.008, 0.008), (0.24, 0.004, 0.006),
+             (0.31, 0.012, 0.004))]
+    H.add_tube(flame, tall, [0.026, 0.034, 0.026, 0.013], 6, "Flame", tip=True, twist=0.5)
+    for k, (ang, height) in enumerate(((35, 0.22), (145, 0.19), (215, 0.16), (325, 0.20))):
+        d = Vector((math.cos(math.radians(ang)), math.sin(math.radians(ang)), 0))
+        lick = [base + d * 0.026 + Vector((0, 0, 0.005)),
+                base + d * 0.040 + Vector((0, 0, height * 0.45)),
+                base + d * 0.050 + Vector((0, 0, height * 0.8)),
+                base + d * 0.046 + Vector((0, 0, height))]
+        H.add_tube(flame, lick, [0.020, 0.022, 0.012], 5, "Flame", tip=True, twist=0.6,
                    phase=rng.uniform(0, 1))
     return body, flame, base
 
@@ -164,7 +170,7 @@ def main():
                           ("PreviewFlameLight2", mount + flame.location)):
             ld = bpy.data.lights.new(name, 'POINT')
             ld.energy = 18.0
-            ld.color = (1.0, 0.62, 0.28)
+            ld.color = H.srgb_to_linear(H.THEMES[opt.theme]["Flame"][0])[:3]
             ld.shadow_soft_size = 0.05
             lo = bpy.data.objects.new(name, ld)
             lo.location = Vector(pos) + Vector((0, -0.06, 0.12))

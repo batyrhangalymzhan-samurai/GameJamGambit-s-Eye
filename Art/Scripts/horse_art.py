@@ -40,7 +40,7 @@ TILE_H = 0.3        # tile thickness, metres
 # role -> (sRGB hex colour, roughness, extras). Roles map 1:1 to material names "M_<role>".
 # "emit" is an emission strength (glowing runes / fire); "metal" is metallic.
 THEMES = {
-    # Cool teal dungeon stone with amber runes: matches the in-game "Dusk" palette (ThemeData).
+    # Cool teal dungeon stone, amber runes, cold turquoise fire (Art/Concept/Horse-concept.png).
     "dungeon": {
         "Stone":     ("#577479", 0.90),
         "StoneDark": ("#13212A", 1.00),
@@ -48,13 +48,18 @@ THEMES = {
         "Flesh":     ("#B5333F", 0.45),
         "Throat":    ("#2E0A14", 0.85),
         "Teeth":     ("#FBDEA4", 0.40),
-        "Eye":       ("#FFD966", 0.30, {"emit": 2.0}),
+        "Eye":       ("#FFA93A", 0.25, {"emit": 1.5}),     # amber emission (higher clips to yellow)
         "Wood":      ("#6C4A2E", 0.85),
         "Metal":     ("#4C5459", 0.45, {"metal": 0.75}),
         "Cloth":     ("#3A2A20", 1.00),
-        "Flame":     ("#FF8A2A", 1.00, {"emit": 1.6}),
-        "Knight_Body":   ("#EEDFC0", 0.55),
-        "Knight_Accent": ("#E3A640", 0.35, {"metal": 0.6}),
+        "Flame":     ("#3FE0C4", 1.00, {"emit": 2.5}),     # cold turquoise fire...
+        "FlameCore": ("#EFFFFC", 1.00, {"emit": 4.0}),     # ...with a white-hot core
+        "Glow":      ("#3FE0C4", 0.50, {"emit": 2.0}),     # light slits in columns
+        "Trim":      ("#D9A441", 0.25, {"metal": 1.0}),    # gold bands, emblems, sconces
+        "Wax":       ("#F2E6CC", 0.55),
+        "CandleFlame": ("#FFB13B", 1.00, {"emit": 3.0}),
+        "Knight_Body":   ("#F3E9D6", 0.12),                # glossy ivory (smoothness 0.88)
+        "Knight_Accent": ("#E9B44C", 0.18, {"metal": 1.0}),  # polished gold
         "PreviewGround": ("#111F26", 1.00),
     },
     # Warm sandstone crypt, mint runes, ghost-green fire.
@@ -69,9 +74,14 @@ THEMES = {
         "Wood":      ("#4E3420", 0.85),
         "Metal":     ("#5A524A", 0.45, {"metal": 0.75}),
         "Cloth":     ("#2A221C", 1.00),
-        "Flame":     ("#4CF0A8", 1.00, {"emit": 1.6}),
-        "Knight_Body":   ("#2F2A36", 0.50),
-        "Knight_Accent": ("#83EFCA", 0.35, {"metal": 0.3}),
+        "Flame":     ("#4CF0A8", 1.00, {"emit": 2.5}),
+        "FlameCore": ("#F0FFF6", 1.00, {"emit": 4.0}),
+        "Glow":      ("#4CF0A8", 0.50, {"emit": 2.0}),
+        "Trim":      ("#B89A62", 0.30, {"metal": 1.0}),
+        "Wax":       ("#E8DCC0", 0.55),
+        "CandleFlame": ("#9CFFD0", 1.00, {"emit": 3.0}),
+        "Knight_Body":   ("#2F2A36", 0.12),
+        "Knight_Accent": ("#83EFCA", 0.18, {"metal": 1.0}),
         "PreviewGround": ("#1C1712", 1.00),
     },
     # Frozen vault: pale blue stone, violet runes, cold blue fire.
@@ -86,9 +96,14 @@ THEMES = {
         "Wood":      ("#5B4A3E", 0.85),
         "Metal":     ("#6F7C88", 0.40, {"metal": 0.75}),
         "Cloth":     ("#2E3440", 1.00),
-        "Flame":     ("#5CB8FF", 1.00, {"emit": 1.6}),
-        "Knight_Body":   ("#F2F7FF", 0.45),
-        "Knight_Accent": ("#9C7CFF", 0.35, {"metal": 0.4}),
+        "Flame":     ("#5CB8FF", 1.00, {"emit": 2.5}),
+        "FlameCore": ("#F4FBFF", 1.00, {"emit": 4.0}),
+        "Glow":      ("#5CB8FF", 0.50, {"emit": 2.0}),
+        "Trim":      ("#C9D3DE", 0.22, {"metal": 1.0}),
+        "Wax":       ("#EEF2F8", 0.55),
+        "CandleFlame": ("#BFE6FF", 1.00, {"emit": 3.0}),
+        "Knight_Body":   ("#F2F7FF", 0.12),
+        "Knight_Accent": ("#9C7CFF", 0.18, {"metal": 1.0}),
         "PreviewGround": ("#0E1724", 1.00),
     },
 }
@@ -904,6 +919,8 @@ def preview_rig(theme):
              gm.vert((s, s, -0.0005)), gm.vert((-s, s, -0.0005))], "PreviewGround")
     ground = gm.build("PreviewGround", coll)
 
+    _reflection_world(sc.world, theme)
+
     r = sc.render
     r.engine = 'BLENDER_EEVEE'
     r.film_transparent = False
@@ -921,6 +938,34 @@ def preview_rig(theme):
     sc.view_settings.exposure = 0.0
     sc.view_settings.gamma = 1.0
     return SimpleNamespace(coll=coll, cam=cam, key=key, fill=fill, ground=ground, theme=theme)
+
+
+def _reflection_world(world, theme):
+    """Preview only: glossy rays see a soft studio gradient (bright above, dark below), so
+    polished gold and glossy ivory read as PBR. Camera and diffuse rays keep the flat theme
+    background, so the look of matte assets doesn't change."""
+    nt = world.node_tree
+    bg = next(n for n in nt.nodes if n.type == 'BACKGROUND')
+    out = next(n for n in nt.nodes if n.type == 'OUTPUT_WORLD')
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    studio = nt.nodes.new("ShaderNodeBackground")
+    path = nt.nodes.new("ShaderNodeLightPath")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(coord.outputs["Generated"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+    els = ramp.color_ramp.elements
+    els[0].position, els[0].color = 0.45, (0.01, 0.012, 0.015, 1)
+    els[1].position, els[1].color = 0.85, (1.0, 0.97, 0.92, 1)
+    mid = els.new(0.55)
+    mid.color = (0.12, 0.13, 0.14, 1)
+    nt.links.new(ramp.outputs["Color"], studio.inputs["Color"])
+    studio.inputs["Strength"].default_value = 1.6
+    nt.links.new(path.outputs["Is Glossy Ray"], mix.inputs["Fac"])
+    nt.links.new(bg.outputs["Background"], mix.inputs[1])
+    nt.links.new(studio.outputs["Background"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
 
 
 def _world_bounds(objs):

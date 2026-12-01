@@ -37,8 +37,11 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 | `SM_Tile_Rune.py` | `SM_Tile_Rune` (plate) → `SM_Tile_Rune_Glyph` (raised rune, own mesh + `M_Rune`) | 188 + 112 | 200–500 |
 | `SM_Tile_Mimic.py` | `SM_Tile_Mimic` (frame + throat) → `_JawFar`, `_JawNear`, `_Tongue`; take `A_Mimic_Bite` | 1210 | 1–2k |
 | `SM_Wall.py` | `SM_Wall`: 1 m modular segment, 1.6 m tall, tiles seamlessly in X | 782 | ≤ 1k |
-| `SM_Torch.py` | `SM_Torch` → `SM_Torch_Flame` (separate, pivot at the flame base) | 318 + 72 | ≤ 1k |
+| `SM_Torch.py` | `SM_Torch` (gold sconce) → `SM_Torch_Flame` (cold turquoise round a white core, pivot at the flame base) | 318 + 172 | ≤ 1k |
 | `SM_Knight.py` | `SM_Knight` (empty root) → `SM_Knight_Body` (whole piece); take `A_Knight_Land` | 3344 | 3–5k |
+| `SM_Column.py` | `SM_Column`: hall pillar, square chamfered shaft, gold bands, turquoise glow slits, 2.45 m | 850 | ≤ 1k |
+| `SM_Bridge_Edge.py` | `SM_Bridge_Edge`: 1 m bridge edge, stone parapet (curb + merlon), rock drop to -1.6 m | 408 | ≤ 1k |
+| `SM_Sarcophagus.py` | `SM_Sarcophagus` (closed gabled lid, gold diamond + laurel) → `SM_Sarcophagus_Candles` (separate, can be switched off on weak phones) | 816 total | ≤ 1k |
 | `Themes_Preview.py` | preview only: the whole set in every theme → `Art/Source/Themes_preview.png` | | |
 
 `horse_art.py` is the shared toolkit (themes/materials, mesh primitives, export, preview).
@@ -46,9 +49,12 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 ## Standard
 
 * Metres. Tile 1 × 1 m, 0.3 m thick. Blender is Z-up; a model's front faces **-Y**.
-* Pivot at the bottom centre; rotation/scale are identity (nothing to apply). Exception:
+* Pivot at the bottom centre; rotation/scale are identity (nothing to apply). Exceptions:
   `SM_Torch`'s pivot is its bottom, centred in X, **on the wall plane** in Y (y = 0 is the
   back of the mounting plate). On `SM_Wall` the brick face is 0.25 m in front of the pivot.
+  `SM_Bridge_Edge`'s z = 0 is the **tile base level** (deck top at 0.3 like the tiles; the
+  rock hangs below to -1.6); its track side faces -Y, the abyss +Y, and beside a track tile
+  its centre sits 0.8 m out, rotated so +Y points away from the track.
 * FBX: Apply Scalings = FBX Units Scale, Forward -Z, Up Y, triangulated, flat normals.
   The axis conversion is baked into the data ("Apply Transform"), so every object arrives
   in Unity with a (0, 0, 0) rotation and scale 1. Blender -Y becomes Unity +Z.
@@ -60,8 +66,27 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 
 Materials are named by **role**, never by colour: `M_Stone`, `M_StoneDark` (crack floor,
 mortar), `M_Rune`, `M_Flesh`, `M_Throat`, `M_Teeth`, `M_Eye`, `M_Wood`, `M_Metal`, `M_Cloth`,
-`M_Flame`, `M_Knight_Body`, `M_Knight_Accent`. Each is a Principled BSDF with base colour + roughness only. Rune, eye and flame
-also have emission; metal is metallic. Colours live in `horse_art.THEMES`:
+`M_Flame`, `M_FlameCore`, `M_Glow`, `M_Trim`, `M_Wax`, `M_CandleFlame`, `M_Knight_Body`,
+`M_Knight_Accent`. Each is a Principled BSDF: base colour + roughness, plus metallic or
+emission where the role needs it. Colours live in `horse_art.THEMES`.
+
+PBR targets of the default `dungeon` theme, after the concept art (`Art/Concept/`), in
+Unity terms (Smoothness = 1 - roughness; emission = colour x intensity):
+
+| Role | Colour | Metallic | Smoothness | Emission |
+|---|---|---|---|---|
+| `M_Knight_Body` glossy ivory | `#F3E9D6` | 0 | 0.88 | none |
+| `M_Knight_Accent` polished gold (mane, eyes, collar) | `#E9B44C` | 1 | 0.82 | none |
+| `M_Trim` gold (column bands, emblem, sconces) | `#D9A441` | 1 | 0.75 | none |
+| `M_Rune` amber | `#FFB146` | 0 | 0.65 | ×1.2 |
+| `M_Eye` amber (mimic) | `#FFA93A` | 0 | 0.75 | ×1.5 |
+| `M_Flame` cold turquoise | `#3FE0C4` | 0 | 0 | ×2.5 |
+| `M_FlameCore` white core | `#EFFFFC` | 0 | 0 | ×4 |
+| `M_Glow` column slits | `#3FE0C4` | 0 | 0.5 | ×2 |
+| `M_CandleFlame` | `#FFB13B` | 0 | 0 | ×3 |
+
+The previews give glossy rays a soft studio gradient so gold and ivory read as polished;
+in Unity that comes from reflection probes / the skybox. Themes:
 
 * `dungeon` (default): teal stone and amber runes, matching the in-game "Dusk" palette
 * `crypt`: sandstone, mint runes, green fire

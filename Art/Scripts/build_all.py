@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 
 ASSETS = ["SM_Tile_Floor", "SM_Tile_Rune", "SM_Tile_Mimic", "SM_Wall", "SM_Torch", "SM_Knight",
+          "SM_Column", "SM_Bridge_Edge", "SM_Sarcophagus",
           "Themes_Preview"]
 
 for name in ASSETS:
