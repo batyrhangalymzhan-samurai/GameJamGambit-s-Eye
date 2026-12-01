@@ -10,8 +10,18 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d4e3b6b82bcd64c3d94a9088dbfbd640, type: 3}
-  m_Name: Dusk
+  m_Name: Dungeon
   m_EditorClassIdentifier: Assembly-CSharp::Horse.Gameplay.ThemeData
+  themeName: Dungeon
+  floatingBoard: 0
+  checkerboardTiles: 0
+  useJellyTiles: 0
+  useGoldenDiamondMarks: 0
+  cameraPitchDeg: 56
+  cameraSideMargin: 0.82
+  backgroundTheme: {fileID: 0}
+  tilePresets: []
+  defaultTilePresetIndex: 0
   tileModel: {fileID: 0}
   horseModel: {fileID: 919132149155446097, guid: 28d460b1a1e934109aa479db8a8087a3, type: 3}
   forkModel: {fileID: 0}
@@ -31,6 +41,7 @@ MonoBehaviour:
   sarcophagusModel: {fileID: 919132149155446097, guid: 8a0f29626f353498db840a5814eb69ab, type: 3}
   postProcessProfile: {fileID: 11400000, guid: c932a9c655936453c82208cd0febbcc8, type: 2}
   lightPoolShader: {fileID: 4800000, guid: 25eae4c4e01d64b45a3a8de499e1d66a, type: 3}
+  jellyTileShader: {fileID: 4800000, guid: d2fe6320b06ba4308918bb846839bd1b, type: 3}
   tileDark: {fileID: 2100000, guid: aa859fe09c2b4cfba3ab3b1a101d9724, type: 2}
   tileLight: {fileID: 2100000, guid: 46a5c24654aa4b9eb75986bc529ab525, type: 2}
   riderMaterial: {fileID: 2100000, guid: f7fab303a49748378def8a296f4530d8, type: 2}
@@ -67,6 +78,13 @@ MonoBehaviour:
   knightBodyColor: {r: 0.9529412, g: 0.9137255, b: 0.8392157, a: 1}
   knightAccentColor: {r: 0.9137255, g: 0.7058824, b: 0.29803923, a: 1}
   knightRimColor: {r: 0.6666667, g: 1, b: 0.93333334, a: 1}
+  hudTopBackdrop: {r: 0.039, g: 0.086, b: 0.114, a: 1}
+  hudPanelColor: {r: 0.054, g: 0.11, b: 0.14, a: 1}
+  hudTrackColor: {r: 0.17, g: 0.28, b: 0.31, a: 1}
+  hudButtonBg: {r: 0.065, g: 0.14, b: 0.175, a: 1}
+  hudButtonAltBg: {r: 0.14, g: 0.13, b: 0.09, a: 1}
+  hudDividerColor: {r: 0.133, g: 0.215, b: 0.247, a: 1}
+  hudTutorialBg: {r: 0.035, g: 0.09, b: 0.13, a: 1}
   sunlight: {r: 0.83137256, g: 0.91764706, b: 0.95686275, a: 1}
   intensity: 1.18
   lightAngles: {x: 54, y: -28, z: 0}

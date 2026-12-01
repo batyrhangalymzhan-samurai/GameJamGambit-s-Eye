@@ -10,16 +10,20 @@ namespace Horse.Gameplay
         const float TopZoneHeight = HeaderBottom + EyeDeckHeight + 8;
         const float FeedbackSeconds = .66f;
 
-        readonly RectTransform canvasRect, safe, topBackdrop, track, fill, exportButton, qualityButton, tutorial;
+        readonly RectTransform canvasRect, safe, topBackdrop, track, fill, exportButton, qualityButton, presetButton, tutorial;
         readonly RectTransform[] sparks = new RectTransform[8];
         readonly Image[] eyeSegments = new Image[5];
-        readonly Image eyeRecess, eyeDivider, qualityBg, flash;
-        readonly Text counter, streak, qualityLabel, result, total, guessed, bluffs, style, exportStatus;
+        readonly Image topBackdropImg, headerImg, trackImg, fillImg, eyeFrameImg, eyeRecess, eyeDivider;
+        readonly Image qualityBg, presetBg, tutorialBg, cardBg, cardDivider, exportBg, flash;
+        readonly Text energyLabel, scoreLabel, counter, streak, qualityLabel, presetLabel;
+        readonly Text titleLabel, guessedHeading, bluffsHeading, exportLabel;
+        readonly Text result, total, guessed, bluffs, style, exportStatus;
         readonly GameObject card;
-        readonly ThemeData theme;
         readonly Font font;
-        readonly Color eyeIdleColor, eyeBrightColor, eyeMimicAccent;
+        ThemeData theme;
+        Color eyeIdleColor, eyeBrightColor, eyeMimicAccent;
 #if DEVELOPMENT_BUILD
+        readonly Image fpsBg;
         readonly Text fpsLabel;
         float fpsSeconds;
         int fpsFrames;
@@ -32,7 +36,7 @@ namespace Horse.Gameplay
         float burstTime = 1, feedbackTime, flashStrength;
         float courageFlashRemaining, courageFlashDuration, courageFlashAlpha;
         int activeSparkCount = 8;
-        bool doubleFlash, displayedCourage;
+        bool doubleFlash, displayedCourage, currentFastMode, presetAlternate;
         int displayedScore = -1, displayedStreak = -1;
         float displayedEnergy = -1;
 
@@ -41,9 +45,6 @@ namespace Horse.Gameplay
             this.theme = theme;
             this.courageThreshold = courageThreshold;
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            eyeIdleColor = Color.Lerp(theme.dark, theme.lightTile, .35f);
-            eyeBrightColor = Color.Lerp(theme.amber, theme.ivory, .42f);
-            eyeMimicAccent = Color.Lerp(theme.danger, theme.amber, .45f);
 
             canvasRect = Rect("HUD", parent);
             var canvas = canvasRect.gameObject.AddComponent<Canvas>();
@@ -57,13 +58,14 @@ namespace Horse.Gameplay
             Stretch(flash.rectTransform);
             flash.enabled = false;
 
-            // Opaque top zone covering status bar + HUD + Mimic eye deck so the ribbon starts cleanly below
-            topBackdrop = Panel(canvasRect, "Top backdrop", theme.background).rectTransform;
+            // Top zone covering status bar + HUD + Mimic eye deck (translucent cobalt glass in Dream, opaque dark teal in Dungeon)
+            topBackdropImg = Panel(canvasRect, "Top backdrop", theme.hudTopBackdrop);
+            topBackdrop = topBackdropImg.rectTransform;
             topBackdrop.anchorMin = new Vector2(0, .8f);
             topBackdrop.anchorMax = Vector2.one;
             topBackdrop.offsetMin = topBackdrop.offsetMax = Vector2.zero;
 
-            eyeDivider = Panel(topBackdrop, "Board divider", Color.Lerp(theme.dark, theme.lightTile, .4f));
+            eyeDivider = Panel(topBackdrop, "Board divider", theme.hudDividerColor);
             eyeDivider.rectTransform.anchorMin = Vector2.zero;
             eyeDivider.rectTransform.anchorMax = new Vector2(1, 0);
             eyeDivider.rectTransform.pivot = new Vector2(.5f, 0);
@@ -73,49 +75,63 @@ namespace Horse.Gameplay
             safe = Rect("Safe area", canvasRect);
             Layout();
 
-            var header = Panel(safe, "Status", new Color(.054f, .11f, .14f, 1f)).rectTransform;
+            headerImg = Panel(safe, "Status", theme.hudPanelColor);
+            var header = headerImg.rectTransform;
             header.anchorMin = new Vector2(0, 1);
             header.anchorMax = Vector2.one;
             header.offsetMin = new Vector2(12, -HeaderBottom);
             header.offsetMax = new Vector2(-12, -8);
-            var label = Label(header, theme.energy, 12, theme.mint, TextAnchor.MiddleLeft);
-            Place(label.rectTransform, new Vector2(0, 1), new Vector2(14, -20), new Vector2(140, 24), new Vector2(0, .5f));
-            track = Panel(header, "Reserve", new Color(.17f, .28f, .31f)).rectTransform;
+            energyLabel = Label(header, theme.energy, 12, theme.mint, TextAnchor.MiddleLeft);
+            Place(energyLabel.rectTransform, new Vector2(0, 1), new Vector2(14, -20), new Vector2(140, 24), new Vector2(0, .5f));
+            trackImg = Panel(header, "Reserve", theme.hudTrackColor);
+            track = trackImg.rectTransform;
             Place(track, new Vector2(0, 0), new Vector2(14, 41), new Vector2(168, 8), new Vector2(0, .5f));
-            fill = Panel(track, "Energy", theme.mint).rectTransform;
+            fillImg = Panel(track, "Energy", theme.mint);
+            fill = fillImg.rectTransform;
             Stretch(fill);
-            label = Label(header, theme.score, 11, theme.ivory, TextAnchor.MiddleRight);
-            Place(label.rectTransform, Vector2.one, new Vector2(-14, -15), new Vector2(105, 20), new Vector2(1, .5f));
+            scoreLabel = Label(header, theme.score, 11, theme.ivory, TextAnchor.MiddleRight);
+            Place(scoreLabel.rectTransform, Vector2.one, new Vector2(-14, -15), new Vector2(105, 20), new Vector2(1, .5f));
             counter = Label(header, "0", 28, Color.white, TextAnchor.MiddleRight);
             Place(counter.rectTransform, Vector2.one, new Vector2(-14, -44), new Vector2(120, 34), new Vector2(1, .5f));
             streak = Label(header, "", 12, theme.ivory, TextAnchor.MiddleLeft);
             Place(streak.rectTransform, Vector2.zero, new Vector2(14, 15), new Vector2(210, 19), new Vector2(0, .5f));
 
             // Dedicated Mimic Eye docked cleanly above the board (inside TopBackdrop, below Status HUD)
-            var eyeFrame = Panel(safe, "Mimic eye frame", Color.Lerp(theme.background, theme.dark, .45f)).rectTransform;
+            eyeFrameImg = Panel(safe, "Mimic eye frame", theme.hudPanelColor);
+            var eyeFrame = eyeFrameImg.rectTransform;
             Place(eyeFrame, new Vector2(.5f, 1), new Vector2(0, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
                 new Vector2(142, 42), new Vector2(.5f, .5f));
-            eyeRecess = Panel(eyeFrame, "Eye recess", new Color(.028f, .058f, .08f, 1f));
+            eyeRecess = Panel(eyeFrame, "Eye recess", Color.Lerp(theme.background, Color.black, .35f));
             Place(eyeRecess.rectTransform, Vector2.one * .5f, Vector2.zero, new Vector2(128, 32), Vector2.one * .5f);
             int seg = 0;
             for (int side = -1; side <= 1; side += 2)
             {
                 for (int half = -1; half <= 1; half += 2)
                 {
-                    var stroke = Panel(eyeRecess.rectTransform, "Eye outline", eyeIdleColor);
+                    var stroke = Panel(eyeRecess.rectTransform, "Eye outline", theme.hudDividerColor);
                     Place(stroke.rectTransform, Vector2.one * .5f,
                         new Vector2(side * 24f, half * 6.5f), new Vector2(52f, 3.2f), Vector2.one * .5f);
                     stroke.rectTransform.localRotation = Quaternion.Euler(0, 0, -side * half * 18f);
                     eyeSegments[seg++] = stroke;
                 }
             }
-            var pupil = Panel(eyeRecess.rectTransform, "Eye pupil", eyeIdleColor);
+            var pupil = Panel(eyeRecess.rectTransform, "Eye pupil", theme.hudDividerColor);
             Place(pupil.rectTransform, Vector2.one * .5f, Vector2.zero, new Vector2(14f, 14f), Vector2.one * .5f);
             pupil.rectTransform.localRotation = Quaternion.Euler(0, 0, 45f);
             eyeSegments[seg] = pupil;
 
+            // Symmetrical left pill: live Tile Material Preset switcher ("ЖЕЛЕ" / "МЁД") without restart
+            presetBg = Panel(safe, "Tile preset toggle", theme.hudButtonBg);
+            presetButton = presetBg.rectTransform;
+            Place(presetButton, new Vector2(0, 1), new Vector2(12, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
+                new Vector2(94, 28), new Vector2(0, .5f));
+            presetLabel = Label(presetButton, "ЖЕЛЕ", 11, theme.mint, TextAnchor.MiddleCenter);
+            presetLabel.fontStyle = FontStyle.Bold;
+            Stretch(presetLabel.rectTransform);
+            presetButton.gameObject.SetActive(false);
+
             // Compact Quality toggle pill (High / Fast mode) neatly docked right of the Mimic Eye, above the ribbon
-            qualityBg = Panel(safe, "Quality toggle", new Color(.065f, .14f, .175f, 1f));
+            qualityBg = Panel(safe, "Quality toggle", theme.hudButtonBg);
             qualityButton = qualityBg.rectTransform;
             Place(qualityButton, new Vector2(1, 1), new Vector2(-12, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
                 new Vector2(94, 28), new Vector2(1, .5f));
@@ -123,29 +139,32 @@ namespace Horse.Gameplay
             qualityLabel.fontStyle = FontStyle.Bold;
             Stretch(qualityLabel.rectTransform);
 
-            tutorial = Panel(canvasRect, "First moves", new Color(.035f, .09f, .13f, 1f)).rectTransform;
+            tutorialBg = Panel(canvasRect, "First moves", theme.hudTutorialBg);
+            tutorial = tutorialBg.rectTransform;
             Place(tutorial, new Vector2(.5f, .60f), Vector2.zero, new Vector2(354, 46), Vector2.one * .5f);
             var tutorialLabel = Label(tutorial, "Нажми на светящуюся клетку", 20, Color.white, TextAnchor.MiddleCenter);
             tutorialLabel.fontStyle = FontStyle.Bold;
             Stretch(tutorialLabel.rectTransform);
 
-            card = Panel(safe, "Dossier", new Color(.055f, .115f, .145f, 1f)).gameObject;
+            cardBg = Panel(safe, "Dossier", theme.hudPanelColor);
+            card = cardBg.gameObject;
             Place((RectTransform)card.transform, Vector2.one * .5f, Vector2.zero, new Vector2(312, 264), Vector2.one * .5f);
-            var title = Label(card.transform, theme.summary, 17, theme.mint, TextAnchor.MiddleCenter);
-            Center(title.rectTransform, 106, 25);
+            titleLabel = Label(card.transform, theme.summary, 17, theme.mint, TextAnchor.MiddleCenter);
+            Center(titleLabel.rectTransform, 106, 25);
             total = Label(card.transform, "", 28, theme.ivory, TextAnchor.MiddleCenter);
             Center(total.rectTransform, 72, 36);
-            guessed = Metric("УГАДАНО", -70);
-            bluffs = Metric("БЛЕФЫ", 70);
+            guessed = Metric("УГАДАНО", -70, out guessedHeading);
+            bluffs = Metric("БЛЕФЫ", 70, out bluffsHeading);
             style = Label(card.transform, "", 16, theme.ivory, TextAnchor.MiddleCenter);
             Center(style.rectTransform, -24, 24);
-            var divider = Panel(card.transform, "Divider", new Color(.17f, .28f, .31f));
-            Center(divider.rectTransform, -43, 1);
+            cardDivider = Panel(card.transform, "Divider", theme.hudTrackColor);
+            Center(cardDivider.rectTransform, -43, 1);
             var prompt = Label(card.transform, theme.restart, 13, Color.white, TextAnchor.MiddleCenter);
             Place(prompt.rectTransform, Vector2.one * .5f, new Vector2(-69, -75), new Vector2(133, 42), Vector2.one * .5f);
-            exportButton = Panel(card.transform, "Export", theme.mint).rectTransform;
+            exportBg = Panel(card.transform, "Export", theme.mint);
+            exportButton = exportBg.rectTransform;
             Place(exportButton, Vector2.one * .5f, new Vector2(70, -75), new Vector2(132, 42), Vector2.one * .5f);
-            var exportLabel = Label(exportButton, "Экспорт", 15, theme.background, TextAnchor.MiddleCenter);
+            exportLabel = Label(exportButton, "Экспорт", 15, theme.background, TextAnchor.MiddleCenter);
             Stretch(exportLabel.rectTransform);
             exportStatus = Label(card.transform, "", 12, theme.ivory, TextAnchor.MiddleCenter);
             Center(exportStatus.rectTransform, -111, 22);
@@ -160,12 +179,59 @@ namespace Horse.Gameplay
                 spark.localRotation = Quaternion.Euler(0, 0, 35 + 12 * i);
             }
 #if DEVELOPMENT_BUILD
-            var meter = Panel(safe, "FPS counter", new Color(.035f, .09f, .13f, .95f)).rectTransform;
+            fpsBg = Panel(safe, "FPS counter", theme.hudTutorialBg);
+            var meter = fpsBg.rectTransform;
             Place(meter, new Vector2(1, 0), new Vector2(-12, 12), new Vector2(94, 31), new Vector2(1, 0));
             fpsLabel = Label(meter, "FPS", 17, Color.white, TextAnchor.MiddleCenter);
             Stretch(fpsLabel.rectTransform);
 #endif
+            ApplyTheme(theme);
             Reset();
+        }
+
+        public void ApplyTheme(ThemeData newTheme)
+        {
+            if (!newTheme) return;
+            theme = newTheme;
+
+            Color topCol = theme.hudTopBackdrop.a > .01f ? theme.hudTopBackdrop : theme.background;
+            Color panelCol = theme.hudPanelColor.a > .01f ? theme.hudPanelColor : new Color(.054f, .11f, .14f, 1f);
+            Color trackCol = theme.hudTrackColor.a > .01f ? theme.hudTrackColor : new Color(.17f, .28f, .31f, 1f);
+            Color divCol = theme.hudDividerColor.a > .01f ? theme.hudDividerColor : Color.Lerp(theme.dark, theme.lightTile, .4f);
+            Color tutCol = theme.hudTutorialBg.a > .01f ? theme.hudTutorialBg : new Color(.035f, .09f, .13f, 1f);
+
+            eyeIdleColor = theme.floatingBoard
+                ? Color.Lerp(theme.hudTrackColor, theme.amber, .38f)
+                : Color.Lerp(theme.dark, theme.lightTile, .35f);
+            eyeBrightColor = Color.Lerp(theme.amber, theme.ivory, .42f);
+            eyeMimicAccent = Color.Lerp(theme.danger, theme.amber, .45f);
+
+            topBackdropImg.color = topCol;
+            eyeDivider.color = divCol;
+            headerImg.color = panelCol;
+            energyLabel.color = theme.mint;
+            trackImg.color = trackCol;
+            fillImg.color = theme.mint;
+            scoreLabel.color = theme.ivory;
+            streak.color = displayedCourage ? theme.amber : theme.ivory;
+            eyeFrameImg.color = Color.Lerp(panelCol, topCol, .35f);
+            eyeRecess.color = Color.Lerp(theme.background, Color.black, .38f);
+            tutorialBg.color = tutCol;
+            cardBg.color = new Color(panelCol.r, panelCol.g, panelCol.b, .96f);
+            titleLabel.color = theme.mint;
+            total.color = theme.ivory;
+            guessedHeading.color = theme.mint;
+            bluffsHeading.color = theme.mint;
+            style.color = theme.ivory;
+            cardDivider.color = trackCol;
+            exportBg.color = theme.mint;
+            exportLabel.color = theme.background;
+            exportStatus.color = theme.ivory;
+#if DEVELOPMENT_BUILD
+            if (fpsBg) fpsBg.color = new Color(tutCol.r, tutCol.g, tutCol.b, .88f);
+#endif
+            SetQualityMode(currentFastMode);
+            RefreshPresetPillColors();
         }
 
 #if DEVELOPMENT_BUILD
@@ -190,9 +256,9 @@ namespace Horse.Gameplay
         }
 #endif
 
-        Text Metric(string label, float x)
+        Text Metric(string label, float x, out Text heading)
         {
-            var heading = Label(card.transform, label, 12, theme.mint, TextAnchor.MiddleCenter);
+            heading = Label(card.transform, label, 12, theme.mint, TextAnchor.MiddleCenter);
             Place(heading.rectTransform, Vector2.one * .5f, new Vector2(x, 36), new Vector2(132, 20), Vector2.one * .5f);
             var value = Label(card.transform, "", 24, Color.white, TextAnchor.MiddleCenter);
             Place(value.rectTransform, Vector2.one * .5f, new Vector2(x, 9), new Vector2(132, 30), Vector2.one * .5f);
@@ -268,7 +334,8 @@ namespace Horse.Gameplay
 
         public void SetMimicEye(int confidencePercent, bool mimicPhase, Color backdropColor)
         {
-            topBackdrop.GetComponent<Image>().color = backdropColor;
+            float topAlpha = theme.hudTopBackdrop.a > .01f ? theme.hudTopBackdrop.a : 1f;
+            topBackdropImg.color = new Color(backdropColor.r, backdropColor.g, backdropColor.b, topAlpha);
             float intensity = confidencePercent > 0
                 ? Mathf.Lerp(.35f, 1f, Mathf.InverseLerp(50, 100, confidencePercent))
                 : (mimicPhase ? .22f : 0f);
@@ -276,9 +343,8 @@ namespace Horse.Gameplay
             Color segColor = Color.Lerp(eyeIdleColor, glowTarget, intensity);
             for (int i = 0; i < eyeSegments.Length; i++)
                 eyeSegments[i].color = segColor;
-            eyeDivider.color = mimicPhase
-                ? Color.Lerp(theme.dark, theme.danger, .42f)
-                : Color.Lerp(theme.dark, theme.lightTile, .4f);
+            Color calmDiv = theme.hudDividerColor.a > .01f ? theme.hudDividerColor : Color.Lerp(theme.dark, theme.lightTile, .4f);
+            eyeDivider.color = mimicPhase ? Color.Lerp(calmDiv, theme.danger, .48f) : calmDiv;
         }
 
         public void Reset()
@@ -291,7 +357,7 @@ namespace Horse.Gameplay
             courageFlashRemaining = 0;
             burstTime = 1;
             foreach (var spark in sparks) spark.gameObject.SetActive(false);
-            SetMimicEye(0, false, theme.background);
+            SetMimicEye(0, false, theme.hudTopBackdrop.a > .01f ? theme.hudTopBackdrop : theme.background);
         }
 
         public void ShowTutorial(bool visible) => tutorial.gameObject.SetActive(visible);
@@ -377,17 +443,40 @@ namespace Horse.Gameplay
         public bool IsQualityTap(Vector2 position) =>
             qualityButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(qualityButton, position);
 
+        public bool IsPresetTap(Vector2 position) =>
+            presetButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(presetButton, position);
+
+        public void SetTilePresetLabel(string shortLabel, bool isAlternate, bool visible)
+        {
+            presetAlternate = isAlternate;
+            presetButton.gameObject.SetActive(visible);
+            if (!visible) return;
+            presetLabel.text = string.IsNullOrEmpty(shortLabel) ? "ЖЕЛЕ" : shortLabel;
+            RefreshPresetPillColors();
+        }
+
+        void RefreshPresetPillColors()
+        {
+            if (!presetBg || !presetLabel) return;
+            Color bg = presetAlternate
+                ? (theme.hudButtonAltBg.a > .01f ? theme.hudButtonAltBg : new Color(.22f, .16f, .07f, .92f))
+                : (theme.hudButtonBg.a > .01f ? theme.hudButtonBg : new Color(.07f, .13f, .28f, .90f));
+            presetBg.color = bg;
+            presetLabel.color = presetAlternate ? theme.amber : theme.mint;
+        }
+
         public void SetQualityMode(bool fastMode)
         {
+            currentFastMode = fastMode;
             if (fastMode)
             {
-                qualityBg.color = new Color(.14f, .13f, .09f, 1f);
+                qualityBg.color = theme.hudButtonAltBg.a > .01f ? theme.hudButtonAltBg : new Color(.14f, .13f, .09f, 1f);
                 qualityLabel.color = theme.amber;
                 qualityLabel.text = "FX: БЫСТР";
             }
             else
             {
-                qualityBg.color = new Color(.065f, .14f, .175f, 1f);
+                qualityBg.color = theme.hudButtonBg.a > .01f ? theme.hudButtonBg : new Color(.065f, .14f, .175f, 1f);
                 qualityLabel.color = theme.mint;
                 qualityLabel.text = "FX: МАКС";
             }
@@ -397,6 +486,12 @@ namespace Horse.Gameplay
         public Vector2 QualityButtonScreenCenter()
         {
             Vector3 world = qualityButton.TransformPoint(qualityButton.rect.center);
+            return new Vector2(world.x, Screen.height - world.y);
+        }
+
+        public Vector2 PresetButtonScreenCenter()
+        {
+            Vector3 world = presetButton.TransformPoint(presetButton.rect.center);
             return new Vector2(world.x, Screen.height - world.y);
         }
 #endif

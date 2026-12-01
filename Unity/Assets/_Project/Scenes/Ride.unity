@@ -148,7 +148,62 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 67ffeed1b0a3a423dad094f62efaf42c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Horse.Gameplay.HorseGame
-  theme: {fileID: 11400000, guid: b85295d5c24bf41049df6dac02f44cda, type: 2}
+  theme: {fileID: 11400000, guid: 0d3a453dbc42d49a694e2b89c737752a, type: 2}
+  secondaryTheme: {fileID: 11400000, guid: b85295d5c24bf41049df6dac02f44cda, type: 2}
+  backgroundOverride: {fileID: 0}
+  tilePresetIndex: 0
+  juice:
+    crouchDuration: 0.06
+    crouchSquash: 0.26
+    crouchLeanDeg: 8
+    jumpArcHeight: 1.24
+    apexHangStrength: 0.44
+    apexPlateauPower: 0.76
+    airStretch: 0.17
+    airTiltDeg: 10
+    landBounceDuration: 0.22
+    landSquashDepth: 0.27
+    landReboundStretch: 0.13
+    landReboundHop: 0.085
+    plainTileDipDepth: 0.065
+    markTileDipDepth: 0.17
+    fooledTileDipDepth: 0.22
+    tileSpringDuration: 0.36
+    tileSpringCycles: 1.35
+    tileSpringDamping: 4.2
+    rippleRadius: 2.15
+    rippleStrength: 0.52
+    rippleWaveDelayPerMeter: 0.048
+    markSparkCount: 10
+    fooledSparkCount: 14
+    sparkSpeed: 3.6
+    sparkGravity: 10.2
+    sparkLifetime: 0.44
+    biteSlowDuration: 0.26
+    biteSlowScale: 0.3
+    bluffSlowDuration: 0.24
+    bluffSlowScale: 0.35
+    biteShakeDuration: 0.24
+    biteShakeAmplitude: 0.19
+    biteShakeRollDeg: 1.8
+    biteShakeFrequency: 44
+    bluffShakeDuration: 0.15
+    bluffShakeAmplitude: 0.085
+    landShakeDuration: 0.075
+    landShakeAmplitude: 0.032
+    fooledPitchStepSemitones: 2
+    maxFooledPitchSemitones: 12
+    courageBoostDuration: 0.55
+    courageBoostScale: 1.34
+    courageFlashDuration: 0.36
+    courageFlashAlpha: 0.38
+    useProceduralPlaceholders: 1
+    clickVolume: 0.68
+    thudVolume: 0.76
+    chimeVolume: 0.74
+    biteVolume: 0.88
+    courageVolume: 0.82
+    baseChimeHz: 659.25
 --- !u!4 &273889470
 Transform:
   m_ObjectHideFlags: 0

@@ -1,15 +1,177 @@
+using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace Horse.Gameplay
 {
+    /// <summary>
+    /// Stylized translucent surface & wobble parameters for one tile color (dark or light)
+    /// in the Dream jelly/honey board.
+    /// </summary>
+    [Serializable]
+    public struct TileSurfaceStyle
+    {
+        public Color baseColor;
+        public Color sssColor;
+        public Color rimColor;
+        public Color specColor;
+        [Range(0.30f, 1.0f)] public float centerAlpha;
+        [Range(0.20f, 1.0f)] public float edgeAlpha;
+        [Range(0.0f, 2.5f)]  public float sssStrength;
+        [Range(0.05f, 1.2f)] public float sssWrap;
+        [Range(0.8f, 8.0f)]  public float sssPower;
+        [Range(0.0f, 1.0f)]  public float sssDistortion;
+        [Range(0.10f, 0.98f)] public float smoothness;
+        [Range(0.0f, 2.0f)]  public float specStrength;
+        [Range(0.0f, 2.0f)]  public float broadSpecStrength;
+        [Range(0.8f, 6.0f)]  public float rimPower;
+        [Range(0.0f, 2.0f)]  public float rimStrength;
+        [Range(0.0f, 1.5f)]  public float envReflectStrength;
+        [Range(0.0f, 1.0f)]  public float viscosity;
+
+        [Header("Wobble Feel Multipliers (layered on JuiceSettings)")]
+        [Range(0.4f, 2.5f)]  public float wobbleDurationScale;
+        [Range(0.3f, 2.2f)]  public float wobbleCyclesScale;
+        [Range(0.4f, 2.5f)]  public float wobbleDampingScale;
+        [Range(0.4f, 2.0f)]  public float wobbleAmplitudeScale;
+        [Range(0.0f, 2.0f)]  public float jellyJiggleStrength;
+
+        public static TileSurfaceStyle CreateBlackJelly() => new TileSurfaceStyle
+        {
+            baseColor = new Color32(8, 12, 24, 255),           // Deep glossy jet-obsidian jelly
+            sssColor = new Color32(42, 98, 218, 255),          // Luminous Parrish sapphire edge transmission
+            rimColor = new Color32(252, 210, 128, 255),        // Warm gilded Parrish horizon bevel gleam
+            specColor = new Color32(255, 246, 224, 255),       // Crisp wet gelatin specular highlight
+            centerAlpha = 0.96f,
+            edgeAlpha = 0.72f,
+            sssStrength = 0.66f,
+            sssWrap = 0.36f,
+            sssPower = 2.8f,
+            sssDistortion = 0.44f,
+            smoothness = 0.92f,
+            specStrength = 1.25f,
+            broadSpecStrength = 0.22f,
+            rimPower = 2.6f,
+            rimStrength = 0.64f,
+            envReflectStrength = 0.72f,
+            viscosity = 0.10f,
+            wobbleDurationScale = 1.12f,
+            wobbleCyclesScale = 1.18f,
+            wobbleDampingScale = 0.84f,
+            wobbleAmplitudeScale = 1.18f,
+            jellyJiggleStrength = 1.0f
+        };
+
+        public static TileSurfaceStyle CreateWhiteJelly() => new TileSurfaceStyle
+        {
+            baseColor = new Color32(246, 245, 240, 255),       // Crisp translucent milky-opal white jelly
+            sssColor = new Color32(255, 232, 186, 255),        // Soft warm sunlit pearl subsurface edge glow
+            rimColor = new Color32(255, 252, 244, 255),        // Bright translucent opalescent rim
+            specColor = new Color32(255, 255, 255, 255),       // Soft glossy gelatin highlight
+            centerAlpha = 0.93f,
+            edgeAlpha = 0.64f,
+            sssStrength = 0.62f,
+            sssWrap = 0.52f,
+            sssPower = 2.5f,
+            sssDistortion = 0.44f,
+            smoothness = 0.90f,
+            specStrength = 1.10f,
+            broadSpecStrength = 0.24f,
+            rimPower = 2.4f,
+            rimStrength = 0.46f,
+            envReflectStrength = 0.52f,
+            viscosity = 0.10f,
+            wobbleDurationScale = 1.12f,
+            wobbleCyclesScale = 1.18f,
+            wobbleDampingScale = 0.84f,
+            wobbleAmplitudeScale = 1.18f,
+            jellyJiggleStrength = 1.0f
+        };
+
+        public static TileSurfaceStyle CreateAmberHoney() => new TileSurfaceStyle
+        {
+            baseColor = new Color32(214, 126, 20, 255),        // Rich glowing warm liquid-amber honey
+            sssColor = new Color32(255, 118, 12, 255),         // Deep molten golden-amber internal glow
+            rimColor = new Color32(255, 224, 122, 255),        // Luminous warm honey syrup edge
+            specColor = new Color32(255, 234, 158, 255),       // Thick warm golden viscous highlight ("тягучий блик")
+            centerAlpha = 0.97f,                               // Thicker / denser than jelly
+            edgeAlpha = 0.82f,
+            sssStrength = 1.08f,
+            sssWrap = 0.76f,
+            sssPower = 1.9f,
+            sssDistortion = 0.58f,
+            smoothness = 0.68f,                                // Softer, broader syrupy sheen
+            specStrength = 0.86f,
+            broadSpecStrength = 1.05f,                         // Lush syrupy highlight rolloff
+            rimPower = 2.1f,
+            rimStrength = 0.58f,
+            envReflectStrength = 0.48f,
+            viscosity = 0.86f,
+            wobbleDurationScale = 1.68f,                       // Slower, heavier honey undulation
+            wobbleCyclesScale = 0.56f,                         // Slower lazy frequency
+            wobbleDampingScale = 1.40f,                        // Thicker damping
+            wobbleAmplitudeScale = 0.82f,                      // Slightly heavier sag
+            jellyJiggleStrength = 0.32f                        // Thick viscous slump rather than brisk jiggle
+        };
+    }
+
+    /// <summary>
+    /// Live-switchable pair of dark/light tile materials stored in ThemeData.
+    /// </summary>
+    [Serializable]
+    public struct TileMaterialPreset
+    {
+        public string id;
+        public string displayName;
+        public string shortLabel;
+        public TileSurfaceStyle darkTile;
+        public TileSurfaceStyle lightTile;
+        public Color mimicTintShift;
+
+        public static TileMaterialPreset CreateJellyBoth() => new TileMaterialPreset
+        {
+            id = "jelly_both",
+            displayName = "Желе (оба цвета)",
+            shortLabel = "ЖЕЛЕ",
+            darkTile = TileSurfaceStyle.CreateBlackJelly(),
+            lightTile = TileSurfaceStyle.CreateWhiteJelly(),
+            mimicTintShift = new Color32(72, 24, 68, 255)
+        };
+
+        public static TileMaterialPreset CreateBlackJellyWhiteHoney() => new TileMaterialPreset
+        {
+            id = "black_jelly_white_honey",
+            displayName = "Чёрное желе + белый мёд",
+            shortLabel = "МЁД",
+            darkTile = TileSurfaceStyle.CreateBlackJelly(),
+            lightTile = TileSurfaceStyle.CreateAmberHoney(),
+            mimicTintShift = new Color32(78, 26, 56, 255)
+        };
+    }
+
     [CreateAssetMenu(menuName = "Horse/Theme", fileName = "HorseTheme")]
     public sealed class ThemeData : ScriptableObject
     {
+        [Header("Theme Mode & Visual Architecture")]
+        public string themeName = "Dungeon";
+        public bool floatingBoard;              // True in Dream: board floats in sky without dungeon walls/torches
+        public bool checkerboardTiles;          // True in Dream: alternating black & white chess tiles
+        public bool useJellyTiles;              // True in Dream: translucent pillow tiles + RideJelly shader + wobble
+        public bool useGoldenDiamondMarks;      // True in Dream: sculpted golden diamond mark resting on the tile
+        [Range(40f, 65f)] public float cameraPitchDeg = 56f;
+        [Range(0.4f, 2.0f)] public float cameraSideMargin = 0.82f;
+
+        [Header("Switchable Sky Background (Floating Board Themes)")]
+        public BackgroundTheme backgroundTheme;
+
+        [Header("Live-Switchable Tile Material Presets")]
+        public TileMaterialPreset[] tilePresets;
+        public int defaultTilePresetIndex;
+
         [Header("Optional prefabs: unit tile and ground-pivot rider")]
         public GameObject tileModel, horseModel, forkModel;
 
-        [Header("3D Dungeon Models (Art/ FBX)")]
+        [Header("3D Models (Art/ FBX)")]
         public GameObject intactFloorTileModel; // SM_Tile_Floor_00 (~70% of ordinary floor tiles)
         public GameObject[] floorTileModels;    // SM_Tile_Floor_01..03 (~30% cracked variants)
         public GameObject runeTileModel;
@@ -25,12 +187,13 @@ namespace Horse.Gameplay
         [Header("URP Post-Processing & Shaders")]
         public VolumeProfile postProcessProfile;
         public Shader lightPoolShader;
+        public Shader jellyTileShader;
 
         [Header("Base Materials")]
         public Material tileDark, tileLight, riderMaterial, highlightMaterial, forkMaterial;
         public Material inkMaterial, runeMaterial;
 
-        [Header("Palette & Material Role Colors (Art Direction v1 / Concept)")]
+        [Header("Palette & Material Role Colors")]
         public Color background = new Color32(10, 22, 29, 255);
         public Color fogColor = new Color32(11, 27, 36, 255);
         public Color fogMimicColor = new Color32(26, 14, 28, 255);
@@ -39,7 +202,7 @@ namespace Horse.Gameplay
         public Color stoneColor = new Color32(43, 66, 75, 255);        // Deep dark teal dungeon stone (#2B424B)
         public Color stoneDarkColor = new Color32(10, 19, 24, 255);    // Deep mortar & crack shadows (#0A1318)
         public Color ivory = new Color32(246, 232, 200, 255);          // M_Teeth (#F6E8C8)
-        public Color mint = new Color32(108, 255, 214, 255);           // Glowing mint trajectory & brackets (#6CFFD6)
+        public Color mint = new Color32(108, 255, 214, 255);           // Highlight/trajectory accent (gold in Dream, mint in Dungeon)
         public Color amber = new Color32(255, 184, 72, 255);           // M_Rune (#FFB848)
         public Color danger = new Color32(255, 72, 76, 255);
         public Color bluffGlow = new Color32(209, 164, 255, 255);
@@ -59,7 +222,16 @@ namespace Horse.Gameplay
         public Color torchCoolGlow = new Color32(63, 224, 196, 255);   // Cool turquoise torch light pool
         public Color knightBodyColor = new Color32(243, 233, 214, 255);// M_Knight_Body (#F3E9D6 glossy ivory)
         public Color knightAccentColor = new Color32(233, 180, 76, 255);// M_Knight_Accent (#E9B44C polished gold)
-        public Color knightRimColor = new Color32(170, 255, 238, 255); // Crisp cyan-ivory backlit rim
+        public Color knightRimColor = new Color32(170, 255, 238, 255); // Backlit silhouette rim
+
+        [Header("HUD Palette")]
+        public Color hudTopBackdrop = new Color(0.039f, 0.086f, 0.114f, 1.0f);
+        public Color hudPanelColor = new Color(0.054f, 0.110f, 0.140f, 1.0f);
+        public Color hudTrackColor = new Color(0.170f, 0.280f, 0.310f, 1.0f);
+        public Color hudButtonBg = new Color(0.065f, 0.140f, 0.175f, 1.0f);
+        public Color hudButtonAltBg = new Color(0.140f, 0.130f, 0.090f, 1.0f);
+        public Color hudDividerColor = new Color(0.133f, 0.215f, 0.247f, 1.0f);
+        public Color hudTutorialBg = new Color(0.035f, 0.090f, 0.130f, 1.0f);
 
         [Header("Lighting")]
         public Color sunlight = new Color32(208, 232, 242, 255);
@@ -76,5 +248,15 @@ namespace Horse.Gameplay
         public string energy = "ЭНЕРГИЯ", score = "СЧЁТ", summary = "ДОСЬЕ";
         public string restart = "Коснитесь, чтобы начать снова";
         public string predicted = "ПРОЧИТАН!", fooled = "ОБМАНУЛ!", bluff = "БЛЕФ!";
+
+        public TileMaterialPreset[] GetEffectiveTilePresets()
+        {
+            if (tilePresets != null && tilePresets.Length > 0) return tilePresets;
+            return new[]
+            {
+                TileMaterialPreset.CreateJellyBoth(),
+                TileMaterialPreset.CreateBlackJellyWhiteHoney()
+            };
+        }
     }
 }

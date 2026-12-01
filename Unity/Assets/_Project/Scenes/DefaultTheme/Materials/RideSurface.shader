@@ -41,6 +41,9 @@ Shader "Horse/Ride Surface"
 
             // Updated once per frame from RibbonView (zero material breaks, SRP Batcher intact)
             float4 _HorseHeroPos;
+            float4 _HorseEnvZenith;  // rgb + w (1 = BackgroundTheme env override)
+            float4 _HorseEnvHorizon;
+            float4 _HorseEnvNadir;
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
@@ -87,13 +90,13 @@ Shader "Horse/Ride Surface"
                 return output;
             }
 
-            // Lightweight procedural studio/dungeon reflection gradient so polished gold & glossy ivory gleam on mobile
+            // Lightweight procedural studio/dungeon/sky reflection gradient so polished gold & glossy ivory gleam on mobile
             half3 SampleDungeonEnv(half3 R, half smoothness)
             {
                 half up = saturate(R.y * 0.5h + 0.5h);
-                half3 nadir   = half3(0.03h, 0.08h, 0.11h);
-                half3 horizon = half3(0.76h, 0.54h, 0.28h); // Warm golden sconce horizon band
-                half3 zenith  = half3(0.18h, 0.36h, 0.44h); // Cool teal dungeon vault
+                half3 nadir   = _HorseEnvNadir.w   > 0.5 ? half3(_HorseEnvNadir.rgb)   : half3(0.03h, 0.08h, 0.11h);
+                half3 horizon = _HorseEnvHorizon.w > 0.5 ? half3(_HorseEnvHorizon.rgb) : half3(0.76h, 0.54h, 0.28h);
+                half3 zenith  = _HorseEnvZenith.w  > 0.5 ? half3(_HorseEnvZenith.rgb)  : half3(0.18h, 0.36h, 0.44h);
                 half horizonBand = exp(-abs(R.y - 0.08h) * (4.5h + smoothness * 5.0h));
                 half3 grad = lerp(nadir, zenith, up);
                 return grad + horizon * (horizonBand * (0.45h + smoothness * 0.65h));

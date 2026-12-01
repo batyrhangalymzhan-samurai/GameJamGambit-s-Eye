@@ -6,26 +6,55 @@ using UnityEngine;
 
 internal static class BuildHorseAndroid
 {
-    const string VersionName = "0.5.2";
-    const int VersionCode = 12;
+    const string VersionName = "0.6.0";
+    const int VersionCode = 13;
 
     public static void BuildDebugApk()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.5.2-debug.apk", BuildOptions.Development);
+        BuildOne("Horse-Ride-0.6.0-debug.apk", BuildOptions.Development);
     }
 
     public static void BuildReleaseApk()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.5.2-release.apk", BuildOptions.None);
+        BuildOne("Horse-Ride-0.6.0-release.apk", BuildOptions.None);
     }
 
     public static void BuildDebugAndRelease()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.5.2-debug.apk", BuildOptions.Development);
-        BuildOne("Horse-Ride-0.5.2-release.apk", BuildOptions.None);
+        BuildOne("Horse-Ride-0.6.0-debug.apk", BuildOptions.Development);
+        BuildOne("Horse-Ride-0.6.0-release.apk", BuildOptions.None);
+    }
+
+    public static void BuildMacPreview()
+    {
+        PrepareCommon();
+        string outputPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Builds", "Horse-Dream-Preview.app"));
+        string dir = Path.GetDirectoryName(outputPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+        PlayerSettings.defaultScreenWidth = 720;
+        PlayerSettings.defaultScreenHeight = 1600;
+        PlayerSettings.macRetinaSupport = true;
+        PlayerSettings.resizableWindow = false;
+        PlayerSettings.runInBackground = true;
+
+        var options = new BuildPlayerOptions
+        {
+            scenes = new[] { "Assets/_Project/Scenes/Ride.unity" },
+            locationPathName = outputPath,
+            target = BuildTarget.StandaloneOSX,
+            options = BuildOptions.None
+        };
+
+        BuildReport report = BuildPipeline.BuildPlayer(options);
+        if (report.summary.result != BuildResult.Succeeded)
+            throw new Exception($"macOS preview build failed: {report.summary.result} ({report.summary.totalErrors} errors)");
+
+        Debug.Log($"[BuildHorseAndroid] Built macOS preview {outputPath}");
     }
 
     static void PrepareCommon()

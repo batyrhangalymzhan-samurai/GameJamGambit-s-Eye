@@ -1,0 +1,49 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b65b0ce50e870455b82423f757914165, type: 3}
+  m_Name: Parrish
+  m_EditorClassIdentifier: Assembly-CSharp::Horse.Gameplay.BackgroundTheme
+  id: parrish
+  displayName: "\u041F\u044D\u0440\u0440\u0438\u0448"
+  skyShader: {fileID: 4800000, guid: 60771b48fbf904099a0bef131238375f, type: 3}
+  cloudShader: {fileID: 4800000, guid: 0c4cc5d71a6f648c7a2e82d504720d5c, type: 3}
+  zenithColor: {r: 0.023529412, g: 0.10980392, b: 0.49411765, a: 1}
+  midSkyColor: {r: 0.07058824, g: 0.30588236, b: 0.7764706, a: 1}
+  horizonGlowColor: {r: 1, g: 0.7294118, b: 0.29803923, a: 1}
+  sunCoreColor: {r: 1, g: 0.9490196, b: 0.72156864, a: 1}
+  abyssSkyColor: {r: 0.03137255, g: 0.09411765, b: 0.32156864, a: 1}
+  mimicTintColor: {r: 0.17254902, g: 0.0627451, b: 0.23529412, a: 1}
+  horizonFogColor: {r: 0.3764706, g: 0.5019608, b: 0.7607843, a: 1}
+  horizonHeight: 0.52
+  horizonBandWidth: 0.18
+  sunPosition: {x: 0.58, y: 0.55}
+  sunRadius: 0.32
+  painterlyGrain: 0.012
+  cloudLitColor: {r: 1, g: 0.8862745, b: 0.6509804, a: 1}
+  cloudMidColor: {r: 0.7137255, g: 0.5254902, b: 0.5803922, a: 1}
+  cloudShadowColor: {r: 0.09411765, g: 0.21176471, b: 0.5568628, a: 1}
+  cloudRimColor: {r: 1, g: 0.85490197, b: 0.5176471, a: 1}
+  cloudOpacity: 0.86
+  cloudDriftSpeed: 0.22
+  cloudClusterCount: 10
+  cloudSeed: 1922
+  keyLightColor: {r: 1, g: 0.9254902, b: 0.7764706, a: 1}
+  keyLightIntensity: 1.24
+  keyLightAngles: {x: 38, y: 136, z: 0}
+  ambientSkyColor: {r: 0.1882353, g: 0.38431373, b: 0.7764706, a: 1}
+  ambientEquatorColor: {r: 0.8784314, g: 0.6509804, b: 0.38431373, a: 1}
+  ambientGroundColor: {r: 0.078431375, g: 0.14901961, b: 0.3764706, a: 1}
+  envZenithColor: {r: 0.08627451, g: 0.3372549, b: 0.80784315, a: 1}
+  envHorizonColor: {r: 1, g: 0.7607843, b: 0.38431373, a: 1}
+  envNadirColor: {r: 0.047058824, g: 0.101960786, b: 0.2901961, a: 1}
+  fogStartDistance: 30
+  fogEndDistance: 50

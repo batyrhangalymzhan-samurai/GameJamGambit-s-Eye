@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Horse.Gameplay;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -10,12 +11,24 @@ using UnityEngine.Rendering.Universal;
 internal static class ConfigureArtAssets
 {
     const string ModelsRoot = "Assets/_Project/Art/Models";
-    const string DuskPath = "Assets/_Project/Scenes/DefaultTheme/Resources/Dusk.asset";
+    const string ResourcesDir = "Assets/_Project/Scenes/DefaultTheme/Resources";
+    const string BackgroundsDir = ResourcesDir + "/Backgrounds";
+    const string DuskPath = ResourcesDir + "/Dusk.asset";
+    const string DungeonPath = ResourcesDir + "/Dungeon.asset";
+    const string DreamPath = ResourcesDir + "/Dream.asset";
+    const string ParrishBgPath = BackgroundsDir + "/Parrish.asset";
+    const string RideScenePath = "Assets/_Project/Scenes/Ride.unity";
     const string SettingsDir = "Assets/_Project/Settings";
     const string UrpAssetPath = SettingsDir + "/HorseURPAsset.asset";
     const string UrpRendererPath = SettingsDir + "/HorseURPRenderer.asset";
-    const string VolumeProfilePath = SettingsDir + "/HorsePostProcessProfile.asset";
-    const string LightPoolShaderPath = "Assets/_Project/Scenes/DefaultTheme/Materials/RideLightPool.shader";
+    const string DungeonVolumeProfilePath = SettingsDir + "/HorsePostProcessProfile.asset";
+    const string DreamVolumeProfilePath = SettingsDir + "/HorseDreamPostProcessProfile.asset";
+    const string MaterialsDir = "Assets/_Project/Scenes/DefaultTheme/Materials";
+    const string LightPoolShaderPath = MaterialsDir + "/RideLightPool.shader";
+    const string JellyShaderPath = MaterialsDir + "/RideJelly.shader";
+    const string ParrishSkyShaderPath = MaterialsDir + "/ParrishSky.shader";
+    const string PainterlyCloudShaderPath = MaterialsDir + "/PainterlyCloud.shader";
+    const string SurfaceShaderPath = MaterialsDir + "/RideSurface.shader";
 
     static readonly string[] StaticModels =
     {
@@ -33,8 +46,9 @@ internal static class ConfigureArtAssets
 
     public static void ConfigureAndWire()
     {
-        VolumeProfile postProfile = EnsurePostProcessProfile();
-        EnsureUrpPipeline(postProfile);
+        VolumeProfile dungeonPostProfile = EnsureDungeonPostProcessProfile();
+        VolumeProfile dreamPostProfile = EnsureDreamPostProcessProfile();
+        EnsureUrpPipeline(dreamPostProfile);
 
         foreach (string file in StaticModels)
         {
@@ -53,84 +67,377 @@ internal static class ConfigureArtAssets
 
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-        var dusk = AssetDatabase.LoadAssetAtPath<ThemeData>(DuskPath);
-        if (!dusk) throw new Exception($"Could not load ThemeData at {DuskPath}");
+        Shader lightPoolShader = RequireShader(LightPoolShaderPath);
+        Shader jellyShader = RequireShader(JellyShaderPath);
+        Shader parrishSkyShader = RequireShader(ParrishSkyShaderPath);
+        Shader cloudShader = RequireShader(PainterlyCloudShaderPath);
+        Shader surfaceShader = RequireShader(SurfaceShaderPath);
+
+        EnsureAlwaysIncludedShaders(surfaceShader, lightPoolShader, jellyShader, parrishSkyShader, cloudShader);
+
+        // 1. Ensure Backgrounds/Parrish.asset (switchable BackgroundTheme)
+        BackgroundTheme parrishBg = EnsureParrishBackground(parrishSkyShader, cloudShader);
+
+        // 2. Preserve legacy Dungeon theme cleanly as Dungeon.asset (migrating Dusk.asset if needed)
+        ThemeData dungeon = EnsureDungeonTheme(dungeonPostProfile, lightPoolShader, jellyShader, mimicPath, knightPath, hasKnight);
+
+        // 3. Create & wire the new primary Dream theme ("Surreal Chess Dream")
+        ThemeData dream = EnsureDreamTheme(dungeon, parrishBg, dreamPostProfile, lightPoolShader, jellyShader);
+
+        // 4. Wire Ride.unity so Dream is the active default theme and Dungeon is the second theme
+        WireRideScene(dream, dungeon);
+
+        AssetDatabase.SaveAssets();
+
+        Debug.Log($"[ConfigureArtAssets] Wired Dream (default) + Dungeon (second) + Parrish BackgroundTheme! " +
+                  $"Pipeline='{GraphicsSettings.defaultRenderPipeline?.name}', " +
+                  $"DreamPresets={dream.tilePresets?.Length ?? 0}, Mimic='{dream.mimicBiteClip?.name}', Knight='{dream.knightLandClip?.name}'");
+    }
+
+    static BackgroundTheme EnsureParrishBackground(Shader skyShader, Shader cloudShader)
+    {
+        if (!AssetDatabase.IsValidFolder(BackgroundsDir))
+        {
+            Directory.CreateDirectory(Path.Combine(Application.dataPath, "_Project", "Scenes", "DefaultTheme", "Resources", "Backgrounds"));
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        var bg = AssetDatabase.LoadAssetAtPath<BackgroundTheme>(ParrishBgPath);
+        if (!bg)
+        {
+            bg = ScriptableObject.CreateInstance<BackgroundTheme>();
+            AssetDatabase.CreateAsset(bg, ParrishBgPath);
+        }
+
+        bg.id = "parrish";
+        bg.displayName = "Пэрриш";
+        bg.skyShader = skyShader;
+        bg.cloudShader = cloudShader;
+
+        // Deep Maxfield Parrish cobalt-ultramarine zenith + warm sunlit gold horizon
+        bg.zenithColor = new Color32(6, 28, 126, 255);
+        bg.midSkyColor = new Color32(18, 78, 198, 255);
+        bg.horizonGlowColor = new Color32(255, 186, 76, 255);
+        bg.sunCoreColor = new Color32(255, 242, 184, 255);
+        bg.abyssSkyColor = new Color32(8, 24, 82, 255);
+        bg.mimicTintColor = new Color32(44, 16, 60, 255);
+        bg.horizonFogColor = new Color32(96, 128, 194, 255); // Crisp Parrish azure-cobalt horizon haze
+
+        bg.horizonHeight = 0.52f;
+        bg.horizonBandWidth = 0.18f;
+        bg.sunPosition = new Vector2(0.58f, 0.55f);
+        bg.sunRadius = 0.32f;
+        bg.painterlyGrain = 0.012f;
+
+        // Painterly cumulus cloud palette: gilded cream-gold tops, soft rose-peach midtones, Parrish cobalt bellies
+        bg.cloudLitColor = new Color32(255, 226, 166, 255);
+        bg.cloudMidColor = new Color32(182, 134, 148, 255);
+        bg.cloudShadowColor = new Color32(24, 54, 142, 255);
+        bg.cloudRimColor = new Color32(255, 218, 132, 255);
+        bg.cloudOpacity = 0.86f;
+        bg.cloudDriftSpeed = 0.22f;
+        bg.cloudClusterCount = 10;
+        bg.cloudSeed = 1922;
+
+        // Warm golden Parrish sunlight angled from upper-right horizon ahead of the board
+        // (catches crisp glossy highlights on curved tile shoulders while keeping jet-black jelly cores deep & lustrous!)
+        bg.keyLightColor = new Color32(255, 236, 198, 255);
+        bg.keyLightIntensity = 1.24f;
+        bg.keyLightAngles = new Vector3(38f, 136f, 0f);
+        bg.ambientSkyColor = new Color32(48, 98, 198, 255);
+        bg.ambientEquatorColor = new Color32(224, 166, 98, 255);
+        bg.ambientGroundColor = new Color32(20, 38, 96, 255);
+        bg.envZenithColor = new Color32(22, 86, 206, 255);
+        bg.envHorizonColor = new Color32(255, 194, 98, 255);
+        bg.envNadirColor = new Color32(12, 26, 74, 255);
+        bg.fogStartDistance = 30.0f;
+        bg.fogEndDistance = 50.0f;
+
+        EditorUtility.SetDirty(bg);
+        return bg;
+    }
+
+    static ThemeData EnsureDungeonTheme(VolumeProfile postProfile, Shader lightPoolShader, Shader jellyShader,
+        string mimicPath, string knightPath, bool hasKnight)
+    {
+        var dungeon = AssetDatabase.LoadAssetAtPath<ThemeData>(DungeonPath);
+        if (!dungeon)
+        {
+            var legacyDusk = AssetDatabase.LoadAssetAtPath<ThemeData>(DuskPath);
+            if (legacyDusk)
+            {
+                string err = AssetDatabase.RenameAsset(DuskPath, "Dungeon");
+                if (!string.IsNullOrEmpty(err))
+                    throw new Exception($"Could not rename Dusk.asset to Dungeon.asset: {err}");
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                dungeon = AssetDatabase.LoadAssetAtPath<ThemeData>(DungeonPath);
+            }
+        }
+        if (!dungeon)
+        {
+            dungeon = ScriptableObject.CreateInstance<ThemeData>();
+            AssetDatabase.CreateAsset(dungeon, DungeonPath);
+        }
+
+        dungeon.themeName = "Dungeon";
+        dungeon.floatingBoard = false;
+        dungeon.checkerboardTiles = false;
+        dungeon.useJellyTiles = false;
+        dungeon.useGoldenDiamondMarks = false;
+        dungeon.cameraPitchDeg = 56f;
+        dungeon.cameraSideMargin = 0.82f;
+        dungeon.backgroundTheme = null;
 
         string floor00Path = $"{ModelsRoot}/SM_Tile_Floor_00.fbx";
-        dusk.intactFloorTileModel = AssetDatabase.LoadAssetAtPath<GameObject>(floor00Path);
-        dusk.floorTileModels = new[]
+        dungeon.intactFloorTileModel = AssetDatabase.LoadAssetAtPath<GameObject>(floor00Path);
+        dungeon.floorTileModels = new[]
         {
             RequireModel($"{ModelsRoot}/SM_Tile_Floor_01.fbx"),
             RequireModel($"{ModelsRoot}/SM_Tile_Floor_02.fbx"),
             RequireModel($"{ModelsRoot}/SM_Tile_Floor_03.fbx")
         };
-        dusk.runeTileModel = RequireModel($"{ModelsRoot}/SM_Tile_Rune.fbx");
-        dusk.mimicTileModel = RequireModel(mimicPath);
-        dusk.wallModel = RequireModel($"{ModelsRoot}/SM_Wall.fbx");
-        dusk.torchModel = RequireModel($"{ModelsRoot}/SM_Torch.fbx");
-        dusk.columnModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Column.fbx");
-        dusk.bridgeEdgeModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Bridge_Edge.fbx");
-        dusk.sarcophagusModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Sarcophagus.fbx");
-        dusk.mimicBiteClip = FindAnimationClip(mimicPath, "A_Mimic_Bite");
-        dusk.postProcessProfile = postProfile;
-        dusk.lightPoolShader = AssetDatabase.LoadAssetAtPath<Shader>(LightPoolShaderPath);
+        dungeon.runeTileModel = RequireModel($"{ModelsRoot}/SM_Tile_Rune.fbx");
+        dungeon.mimicTileModel = RequireModel(mimicPath);
+        dungeon.wallModel = RequireModel($"{ModelsRoot}/SM_Wall.fbx");
+        dungeon.torchModel = RequireModel($"{ModelsRoot}/SM_Torch.fbx");
+        dungeon.columnModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Column.fbx");
+        dungeon.bridgeEdgeModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Bridge_Edge.fbx");
+        dungeon.sarcophagusModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Sarcophagus.fbx");
+        dungeon.mimicBiteClip = FindAnimationClip(mimicPath, "A_Mimic_Bite");
+        dungeon.postProcessProfile = postProfile;
+        dungeon.lightPoolShader = lightPoolShader;
+        dungeon.jellyTileShader = jellyShader;
 
-        if (!dusk.mimicBiteClip)
+        if (!dungeon.mimicBiteClip)
             throw new Exception($"AnimationClip 'A_Mimic_Bite' not found inside {mimicPath}");
-        if (!dusk.lightPoolShader)
-            throw new Exception($"Shader not found at {LightPoolShaderPath}");
 
         if (hasKnight)
         {
-            dusk.horseModel = RequireModel(knightPath);
-            dusk.knightLandClip = FindAnimationClip(knightPath, "A_Knight_Land");
-            if (!dusk.knightLandClip)
+            dungeon.horseModel = RequireModel(knightPath);
+            dungeon.knightLandClip = FindAnimationClip(knightPath, "A_Knight_Land");
+            if (!dungeon.knightLandClip)
                 throw new Exception($"AnimationClip 'A_Knight_Land' not found inside {knightPath}");
         }
 
-        // Concept-faithful dark teal dungeon palette + exact PBR targets from Art/Scripts/README.md
-        dusk.background = new Color32(10, 22, 29, 255);
-        dusk.fogColor = new Color32(11, 27, 36, 255);
-        dusk.fogMimicColor = new Color32(28, 13, 28, 255);
-        dusk.dark = new Color32(26, 44, 52, 255);
-        dusk.lightTile = new Color32(42, 65, 74, 255);
-        dusk.stoneColor = new Color32(43, 66, 75, 255);
-        dusk.stoneDarkColor = new Color32(10, 19, 24, 255);
-        dusk.ivory = new Color32(246, 232, 200, 255);
-        dusk.mint = new Color32(108, 255, 214, 255);
-        dusk.amber = new Color32(255, 177, 70, 255);          // M_Rune #FFB146
-        dusk.danger = new Color32(255, 72, 76, 255);
-        dusk.bluffGlow = new Color32(209, 164, 255, 255);
-        dusk.fleshColor = new Color32(184, 46, 59, 255);
-        dusk.throatColor = new Color32(28, 7, 14, 255);
-        dusk.eyeColor = new Color32(255, 169, 58, 255);       // M_Eye #FFA93A
-        dusk.woodColor = new Color32(94, 62, 38, 255);
-        dusk.metalColor = new Color32(66, 74, 79, 255);
-        dusk.clothColor = new Color32(46, 33, 24, 255);
-        dusk.flameColor = new Color32(63, 224, 196, 255);     // M_Flame #3FE0C4
-        dusk.flameCoreColor = new Color32(239, 255, 252, 255);// M_FlameCore #EFFFFC
-        dusk.glowColor = new Color32(63, 224, 196, 255);      // M_Glow #3FE0C4
-        dusk.trimColor = new Color32(217, 164, 65, 255);      // M_Trim #D9A441
-        dusk.waxColor = new Color32(236, 224, 200, 255);      // M_Wax
-        dusk.candleFlameColor = new Color32(255, 177, 59, 255);// M_CandleFlame #FFB13B
-        dusk.torchWarmGlow = new Color32(255, 168, 68, 255);
-        dusk.torchCoolGlow = new Color32(63, 224, 196, 255);
-        dusk.knightBodyColor = new Color32(243, 233, 214, 255);// M_Knight_Body #F3E9D6
-        dusk.knightAccentColor = new Color32(233, 180, 76, 255);// M_Knight_Accent #E9B44C
-        dusk.knightRimColor = new Color32(170, 255, 238, 255);
-        dusk.sunlight = new Color32(212, 234, 244, 255);
-        dusk.intensity = 1.18f;
-        dusk.lightAngles = new Vector3(54, -28, 0);
+        // Classic Dungeon palette (preserved intact as second theme)
+        dungeon.background = new Color32(10, 22, 29, 255);
+        dungeon.fogColor = new Color32(11, 27, 36, 255);
+        dungeon.fogMimicColor = new Color32(28, 13, 28, 255);
+        dungeon.dark = new Color32(26, 44, 52, 255);
+        dungeon.lightTile = new Color32(42, 65, 74, 255);
+        dungeon.stoneColor = new Color32(43, 66, 75, 255);
+        dungeon.stoneDarkColor = new Color32(10, 19, 24, 255);
+        dungeon.ivory = new Color32(246, 232, 200, 255);
+        dungeon.mint = new Color32(108, 255, 214, 255);
+        dungeon.amber = new Color32(255, 177, 70, 255);
+        dungeon.danger = new Color32(255, 72, 76, 255);
+        dungeon.bluffGlow = new Color32(209, 164, 255, 255);
+        dungeon.fleshColor = new Color32(184, 46, 59, 255);
+        dungeon.throatColor = new Color32(28, 7, 14, 255);
+        dungeon.eyeColor = new Color32(255, 169, 58, 255);
+        dungeon.woodColor = new Color32(94, 62, 38, 255);
+        dungeon.metalColor = new Color32(66, 74, 79, 255);
+        dungeon.clothColor = new Color32(46, 33, 24, 255);
+        dungeon.flameColor = new Color32(63, 224, 196, 255);
+        dungeon.flameCoreColor = new Color32(239, 255, 252, 255);
+        dungeon.glowColor = new Color32(63, 224, 196, 255);
+        dungeon.trimColor = new Color32(217, 164, 65, 255);
+        dungeon.waxColor = new Color32(236, 224, 200, 255);
+        dungeon.candleFlameColor = new Color32(255, 177, 59, 255);
+        dungeon.torchWarmGlow = new Color32(255, 168, 68, 255);
+        dungeon.torchCoolGlow = new Color32(63, 224, 196, 255);
+        dungeon.knightBodyColor = new Color32(243, 233, 214, 255);
+        dungeon.knightAccentColor = new Color32(233, 180, 76, 255);
+        dungeon.knightRimColor = new Color32(170, 255, 238, 255);
 
-        if (dusk.juice == null || dusk.juice.jumpArcHeight <= .01f)
-            dusk.juice = JuiceSettings.CreateDefault();
+        dungeon.hudTopBackdrop = new Color(0.039f, 0.086f, 0.114f, 1.0f);
+        dungeon.hudPanelColor = new Color(0.054f, 0.110f, 0.140f, 1.0f);
+        dungeon.hudTrackColor = new Color(0.170f, 0.280f, 0.310f, 1.0f);
+        dungeon.hudButtonBg = new Color(0.065f, 0.140f, 0.175f, 1.0f);
+        dungeon.hudButtonAltBg = new Color(0.140f, 0.130f, 0.090f, 1.0f);
+        dungeon.hudDividerColor = new Color(0.133f, 0.215f, 0.247f, 1.0f);
+        dungeon.hudTutorialBg = new Color(0.035f, 0.090f, 0.130f, 1.0f);
 
-        EditorUtility.SetDirty(dusk);
-        AssetDatabase.SaveAssets();
+        dungeon.sunlight = new Color32(212, 234, 244, 255);
+        dungeon.intensity = 1.18f;
+        dungeon.lightAngles = new Vector3(54, -28, 0);
 
-        Debug.Log($"[ConfigureArtAssets] URP + PostProcess + Dusk.asset wired! Pipeline='{GraphicsSettings.defaultRenderPipeline?.name}', " +
-                  $"Mimic='{dusk.mimicBiteClip.name}', Knight='{(dusk.knightLandClip ? dusk.knightLandClip.name : "none")}', " +
-                  $"Floor00={(dusk.intactFloorTileModel != null)}, Column={(dusk.columnModel != null)}, Bridge={(dusk.bridgeEdgeModel != null)}, Sarcophagus={(dusk.sarcophagusModel != null)}");
+        if (dungeon.juice == null || dungeon.juice.jumpArcHeight <= .01f)
+            dungeon.juice = JuiceSettings.CreateDefault();
+
+        EditorUtility.SetDirty(dungeon);
+        return dungeon;
+    }
+
+    static ThemeData EnsureDreamTheme(ThemeData sharedSource, BackgroundTheme parrishBg,
+        VolumeProfile dreamPostProfile, Shader lightPoolShader, Shader jellyShader)
+    {
+        var dream = AssetDatabase.LoadAssetAtPath<ThemeData>(DreamPath);
+        if (!dream)
+        {
+            dream = ScriptableObject.CreateInstance<ThemeData>();
+            AssetDatabase.CreateAsset(dream, DreamPath);
+        }
+
+        dream.themeName = "Dream";
+        dream.floatingBoard = true;
+        dream.checkerboardTiles = true;
+        dream.useJellyTiles = true;
+        dream.useGoldenDiamondMarks = true;
+        dream.cameraPitchDeg = 51f;
+        dream.cameraSideMargin = 1.12f;
+        dream.backgroundTheme = parrishBg;
+
+        // Live-switchable tile material presets ("Желе (оба цвета)" default + "Чёрное желе + белый мёд")
+        dream.tilePresets = new[]
+        {
+            TileMaterialPreset.CreateJellyBoth(),
+            TileMaterialPreset.CreateBlackJellyWhiteHoney()
+        };
+        dream.defaultTilePresetIndex = 0;
+
+        // Shared 3D Hero Knight (bone + gold) & existing one-amber-eye Mimic
+        dream.horseModel = sharedSource.horseModel;
+        dream.knightLandClip = sharedSource.knightLandClip;
+        dream.mimicTileModel = sharedSource.mimicTileModel;
+        dream.mimicBiteClip = sharedSource.mimicBiteClip;
+
+        // Clear dungeon architecture references (floating board in the sky!)
+        dream.intactFloorTileModel = null;
+        dream.floorTileModels = Array.Empty<GameObject>();
+        dream.runeTileModel = null;
+        dream.wallModel = null;
+        dream.torchModel = null;
+        dream.columnModel = null;
+        dream.bridgeEdgeModel = null;
+        dream.sarcophagusModel = null;
+
+        // Shared base materials & audio clips
+        dream.tileDark = sharedSource.tileDark;
+        dream.tileLight = sharedSource.tileLight;
+        dream.riderMaterial = sharedSource.riderMaterial;
+        dream.highlightMaterial = sharedSource.highlightMaterial;
+        dream.forkMaterial = sharedSource.forkMaterial;
+        dream.inkMaterial = sharedSource.inkMaterial;
+        dream.runeMaterial = sharedSource.runeMaterial;
+        dream.postProcessProfile = dreamPostProfile;
+        dream.lightPoolShader = lightPoolShader;
+        dream.jellyTileShader = jellyShader;
+
+        dream.jump = sharedSource.jump;
+        dream.land = sharedSource.land;
+        dream.read = sharedSource.read;
+        dream.fooledSound = sharedSource.fooledSound;
+        dream.bluffSound = sharedSource.bluffSound;
+        dream.end = sharedSource.end;
+        dream.mimicEnter = sharedSource.mimicEnter;
+
+        // Dream Palette (Vision v1: Maxfield Parrish cobalt + warm gold, ZERO turquoise!)
+        dream.background = new Color32(12, 28, 84, 255);
+        dream.fogColor = parrishBg.horizonFogColor;
+        dream.fogMimicColor = new Color32(58, 28, 72, 255);
+        dream.dark = new Color32(20, 26, 44, 255);
+        dream.lightTile = new Color32(242, 239, 232, 255);
+        dream.stoneColor = new Color32(24, 30, 48, 255);
+        dream.stoneDarkColor = new Color32(12, 16, 30, 255);
+        dream.ivory = new Color32(248, 238, 214, 255);
+        dream.mint = new Color32(255, 228, 146, 255);          // Warm sunlit champagne-gold highlights & L-trajectory
+        dream.amber = new Color32(255, 186, 62, 255);          // Radiant golden diamond marks & fooled feedback
+        dream.danger = new Color32(255, 76, 86, 255);
+        dream.bluffGlow = new Color32(220, 174, 255, 255);
+        dream.fleshColor = new Color32(184, 46, 59, 255);      // Mimic flesh preserved
+        dream.throatColor = new Color32(28, 7, 14, 255);       // Mimic throat preserved
+        dream.eyeColor = new Color32(255, 174, 58, 255);       // Mimic single amber eye preserved
+        dream.woodColor = new Color32(94, 62, 38, 255);
+        dream.metalColor = new Color32(66, 74, 79, 255);
+        dream.clothColor = new Color32(46, 33, 24, 255);
+        dream.flameColor = new Color32(255, 206, 112, 255);
+        dream.flameCoreColor = new Color32(255, 248, 224, 255);
+        dream.glowColor = new Color32(255, 210, 120, 255);
+        dream.trimColor = new Color32(236, 190, 82, 255);
+        dream.waxColor = new Color32(242, 232, 210, 255);
+        dream.candleFlameColor = new Color32(255, 188, 74, 255);
+        dream.torchWarmGlow = new Color32(255, 188, 86, 255);
+        dream.torchCoolGlow = new Color32(255, 224, 142, 255);
+        dream.knightBodyColor = new Color32(246, 239, 224, 255);   // Glossy ivory bone
+        dream.knightAccentColor = new Color32(238, 192, 82, 255);  // Polished gold
+        dream.knightRimColor = new Color32(255, 230, 168, 255);    // Warm Parrish sunlit rim
+
+        // Translucent Parrish cobalt-glass + gold HUD (zero turquoise!)
+        dream.hudTopBackdrop = new Color(0.045f, 0.100f, 0.285f, 0.72f);
+        dream.hudPanelColor = new Color(0.055f, 0.115f, 0.315f, 0.86f);
+        dream.hudTrackColor = new Color(0.165f, 0.255f, 0.505f, 0.90f);
+        dream.hudButtonBg = new Color(0.085f, 0.165f, 0.400f, 0.90f);
+        dream.hudButtonAltBg = new Color(0.285f, 0.185f, 0.065f, 0.92f);
+        dream.hudDividerColor = new Color(0.865f, 0.700f, 0.375f, 0.65f);
+        dream.hudTutorialBg = new Color(0.055f, 0.115f, 0.320f, 0.92f);
+
+        dream.sunlight = parrishBg.keyLightColor;
+        dream.intensity = parrishBg.keyLightIntensity;
+        dream.lightAngles = parrishBg.keyLightAngles;
+
+        if (dream.juice == null || dream.juice.jumpArcHeight <= .01f)
+            dream.juice = JuiceSettings.CreateDefault();
+
+        dream.energy = sharedSource.energy;
+        dream.score = sharedSource.score;
+        dream.summary = sharedSource.summary;
+        dream.restart = sharedSource.restart;
+        dream.predicted = sharedSource.predicted;
+        dream.fooled = sharedSource.fooled;
+        dream.bluff = sharedSource.bluff;
+
+        EditorUtility.SetDirty(dream);
+        return dream;
+    }
+
+    static void WireRideScene(ThemeData dream, ThemeData dungeon)
+    {
+        var scene = EditorSceneManager.OpenScene(RideScenePath, OpenSceneMode.Single);
+        var game = UnityEngine.Object.FindFirstObjectByType<HorseGame>();
+        if (!game)
+            throw new Exception($"HorseGame component not found in {RideScenePath}");
+
+        var so = new SerializedObject(game);
+        so.FindProperty("theme").objectReferenceValue = dream;
+        so.FindProperty("secondaryTheme").objectReferenceValue = dungeon;
+        so.FindProperty("backgroundOverride").objectReferenceValue = null;
+        so.FindProperty("tilePresetIndex").intValue = 0;
+        so.ApplyModifiedPropertiesWithoutUndo();
+
+        EditorUtility.SetDirty(game);
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+    }
+
+    static void EnsureAlwaysIncludedShaders(params Shader[] shaders)
+    {
+        var graphicsSettings = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+        if (graphicsSettings == null || graphicsSettings.Length == 0) return;
+        var so = new SerializedObject(graphicsSettings[0]);
+        var listProp = so.FindProperty("m_AlwaysIncludedShaders");
+        if (listProp == null) return;
+
+        foreach (var sh in shaders)
+        {
+            if (!sh) continue;
+            bool exists = false;
+            for (int i = 0; i < listProp.arraySize; i++)
+            {
+                if (listProp.GetArrayElementAtIndex(i).objectReferenceValue == sh)
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists)
+            {
+                int idx = listProp.arraySize;
+                listProp.InsertArrayElementAtIndex(idx);
+                listProp.GetArrayElementAtIndex(idx).objectReferenceValue = sh;
+            }
+        }
+        so.ApplyModifiedPropertiesWithoutUndo();
     }
 
     static void EnsureUrpPipeline(VolumeProfile postProfile)
@@ -162,7 +469,6 @@ internal static class ConfigureArtAssets
             AssetDatabase.CreateAsset(urpAsset, UrpAssetPath);
         }
 
-        // Configure URP for crisp HDR Bloom + ACES + up to 4 realtime additional lights + locked 60 FPS on mobile
         urpAsset.supportsHDR = true;
         urpAsset.msaaSampleCount = 1;
         urpAsset.renderScale = 1f;
@@ -196,7 +502,7 @@ internal static class ConfigureArtAssets
         AssetDatabase.SaveAssets();
     }
 
-    static VolumeProfile EnsurePostProcessProfile()
+    static VolumeProfile EnsureDungeonPostProcessProfile()
     {
         if (!AssetDatabase.IsValidFolder(SettingsDir))
         {
@@ -204,17 +510,15 @@ internal static class ConfigureArtAssets
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         }
 
-        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumeProfilePath);
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(DungeonVolumeProfilePath);
         if (!profile)
         {
             profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            AssetDatabase.CreateAsset(profile, VolumeProfilePath);
+            AssetDatabase.CreateAsset(profile, DungeonVolumeProfilePath);
         }
 
-        // Purge any broken/null component slots left over from previous non-subasset saves
         profile.components.RemoveAll(c => c == null);
 
-        // Bloom (selective HDR glow on runes, torch flames, mint L-trail, mimic eyes & mouth)
         var bloom = GetOrAddVolumeComponent<Bloom>(profile);
         bloom.active = true;
         bloom.threshold.overrideState = true;
@@ -226,17 +530,15 @@ internal static class ConfigureArtAssets
         bloom.clamp.overrideState = true;
         bloom.clamp.value = 6f;
         bloom.highQualityFiltering.overrideState = true;
-        bloom.highQualityFiltering.value = false; // Mobile-friendly 60 FPS bloom
+        bloom.highQualityFiltering.value = false;
         bloom.maxIterations.overrideState = true;
         bloom.maxIterations.value = 4;
 
-        // ACES Tonemapping
         var tone = GetOrAddVolumeComponent<Tonemapping>(profile);
         tone.active = true;
         tone.mode.overrideState = true;
         tone.mode.value = TonemappingMode.ACES;
 
-        // Cold turquoise dungeon color grading with rich contrast & warm accents
         var grade = GetOrAddVolumeComponent<ColorAdjustments>(profile);
         grade.active = true;
         grade.postExposure.overrideState = true;
@@ -248,7 +550,6 @@ internal static class ConfigureArtAssets
         grade.saturation.overrideState = true;
         grade.saturation.value = 10f;
 
-        // Subtle dark teal Vignette framing the corridor
         var vig = GetOrAddVolumeComponent<Vignette>(profile);
         vig.active = true;
         vig.color.overrideState = true;
@@ -263,7 +564,74 @@ internal static class ConfigureArtAssets
         EditorUtility.SetDirty(grade);
         EditorUtility.SetDirty(vig);
         EditorUtility.SetDirty(profile);
-        AssetDatabase.SaveAssets();
+        return profile;
+    }
+
+    static VolumeProfile EnsureDreamPostProcessProfile()
+    {
+        if (!AssetDatabase.IsValidFolder(SettingsDir))
+        {
+            Directory.CreateDirectory(Path.Combine(Application.dataPath, "_Project", "Settings"));
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(DreamVolumeProfilePath);
+        if (!profile)
+        {
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, DreamVolumeProfilePath);
+        }
+
+        profile.components.RemoveAll(c => c == null);
+
+        // Soft dreamy painterly Bloom (golden diamond marks, sunlit horizon halo, wet jelly glints)
+        var bloom = GetOrAddVolumeComponent<Bloom>(profile);
+        bloom.active = true;
+        bloom.threshold.overrideState = true;
+        bloom.threshold.value = 0.88f;
+        bloom.intensity.overrideState = true;
+        bloom.intensity.value = 0.48f;
+        bloom.scatter.overrideState = true;
+        bloom.scatter.value = 0.72f;
+        bloom.clamp.overrideState = true;
+        bloom.clamp.value = 5f;
+        bloom.highQualityFiltering.overrideState = true;
+        bloom.highQualityFiltering.value = false;
+        bloom.maxIterations.overrideState = true;
+        bloom.maxIterations.value = 4;
+
+        var tone = GetOrAddVolumeComponent<Tonemapping>(profile);
+        tone.active = true;
+        tone.mode.overrideState = true;
+        tone.mode.value = TonemappingMode.ACES;
+
+        // Luminous painterly Parrish grading: rich cobalt & warm gold, clean whites
+        var grade = GetOrAddVolumeComponent<ColorAdjustments>(profile);
+        grade.active = true;
+        grade.postExposure.overrideState = true;
+        grade.postExposure.value = 0.12f;
+        grade.contrast.overrideState = true;
+        grade.contrast.value = 11f;
+        grade.colorFilter.overrideState = true;
+        grade.colorFilter.value = new Color(1.01f, 0.995f, 0.985f, 1f);
+        grade.saturation.overrideState = true;
+        grade.saturation.value = 12f;
+
+        // Gentle Parrish twilight-cobalt vignette framing the floating board
+        var vig = GetOrAddVolumeComponent<Vignette>(profile);
+        vig.active = true;
+        vig.color.overrideState = true;
+        vig.color.value = new Color(0.03f, 0.06f, 0.22f, 1f);
+        vig.intensity.overrideState = true;
+        vig.intensity.value = 0.22f;
+        vig.smoothness.overrideState = true;
+        vig.smoothness.value = 0.56f;
+
+        EditorUtility.SetDirty(bloom);
+        EditorUtility.SetDirty(tone);
+        EditorUtility.SetDirty(grade);
+        EditorUtility.SetDirty(vig);
+        EditorUtility.SetDirty(profile);
         return profile;
     }
 
@@ -334,6 +702,13 @@ internal static class ConfigureArtAssets
         }
 
         if (dirty) importer.SaveAndReimport();
+    }
+
+    static Shader RequireShader(string path)
+    {
+        var sh = AssetDatabase.LoadAssetAtPath<Shader>(path);
+        if (!sh) throw new Exception($"Shader not found at {path}");
+        return sh;
     }
 
     static GameObject RequireModel(string path)

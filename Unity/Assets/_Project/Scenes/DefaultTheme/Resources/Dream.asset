@@ -1,0 +1,255 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d4e3b6b82bcd64c3d94a9088dbfbd640, type: 3}
+  m_Name: Dream
+  m_EditorClassIdentifier: Assembly-CSharp::Horse.Gameplay.ThemeData
+  themeName: Dream
+  floatingBoard: 1
+  checkerboardTiles: 1
+  useJellyTiles: 1
+  useGoldenDiamondMarks: 1
+  cameraPitchDeg: 51
+  cameraSideMargin: 1.12
+  backgroundTheme: {fileID: 11400000, guid: b9bf3aaa18265410f9a11800175c3326, type: 2}
+  tilePresets:
+  - id: jelly_both
+    displayName: "\u0416\u0435\u043B\u0435 (\u043E\u0431\u0430 \u0446\u0432\u0435\u0442\u0430)"
+    shortLabel: "\u0416\u0415\u041B\u0415"
+    darkTile:
+      baseColor: {r: 0.03137255, g: 0.047058824, b: 0.09411765, a: 1}
+      sssColor: {r: 0.16470589, g: 0.38431373, b: 0.85490197, a: 1}
+      rimColor: {r: 0.9882353, g: 0.8235294, b: 0.5019608, a: 1}
+      specColor: {r: 1, g: 0.9647059, b: 0.8784314, a: 1}
+      centerAlpha: 0.96
+      edgeAlpha: 0.72
+      sssStrength: 0.66
+      sssWrap: 0.36
+      sssPower: 2.8
+      sssDistortion: 0.44
+      smoothness: 0.92
+      specStrength: 1.25
+      broadSpecStrength: 0.22
+      rimPower: 2.6
+      rimStrength: 0.64
+      envReflectStrength: 0.72
+      viscosity: 0.1
+      wobbleDurationScale: 1.12
+      wobbleCyclesScale: 1.18
+      wobbleDampingScale: 0.84
+      wobbleAmplitudeScale: 1.18
+      jellyJiggleStrength: 1
+    lightTile:
+      baseColor: {r: 0.9647059, g: 0.9607843, b: 0.9411765, a: 1}
+      sssColor: {r: 1, g: 0.9098039, b: 0.7294118, a: 1}
+      rimColor: {r: 1, g: 0.9882353, b: 0.95686275, a: 1}
+      specColor: {r: 1, g: 1, b: 1, a: 1}
+      centerAlpha: 0.93
+      edgeAlpha: 0.64
+      sssStrength: 0.62
+      sssWrap: 0.52
+      sssPower: 2.5
+      sssDistortion: 0.44
+      smoothness: 0.9
+      specStrength: 1.1
+      broadSpecStrength: 0.24
+      rimPower: 2.4
+      rimStrength: 0.46
+      envReflectStrength: 0.52
+      viscosity: 0.1
+      wobbleDurationScale: 1.12
+      wobbleCyclesScale: 1.18
+      wobbleDampingScale: 0.84
+      wobbleAmplitudeScale: 1.18
+      jellyJiggleStrength: 1
+    mimicTintShift: {r: 0.28235295, g: 0.09411765, b: 0.26666668, a: 1}
+  - id: black_jelly_white_honey
+    displayName: "\u0427\u0451\u0440\u043D\u043E\u0435 \u0436\u0435\u043B\u0435 +
+      \u0431\u0435\u043B\u044B\u0439 \u043C\u0451\u0434"
+    shortLabel: "\u041C\u0401\u0414"
+    darkTile:
+      baseColor: {r: 0.03137255, g: 0.047058824, b: 0.09411765, a: 1}
+      sssColor: {r: 0.16470589, g: 0.38431373, b: 0.85490197, a: 1}
+      rimColor: {r: 0.9882353, g: 0.8235294, b: 0.5019608, a: 1}
+      specColor: {r: 1, g: 0.9647059, b: 0.8784314, a: 1}
+      centerAlpha: 0.96
+      edgeAlpha: 0.72
+      sssStrength: 0.66
+      sssWrap: 0.36
+      sssPower: 2.8
+      sssDistortion: 0.44
+      smoothness: 0.92
+      specStrength: 1.25
+      broadSpecStrength: 0.22
+      rimPower: 2.6
+      rimStrength: 0.64
+      envReflectStrength: 0.72
+      viscosity: 0.1
+      wobbleDurationScale: 1.12
+      wobbleCyclesScale: 1.18
+      wobbleDampingScale: 0.84
+      wobbleAmplitudeScale: 1.18
+      jellyJiggleStrength: 1
+    lightTile:
+      baseColor: {r: 0.8392157, g: 0.49411765, b: 0.078431375, a: 1}
+      sssColor: {r: 1, g: 0.4627451, b: 0.047058824, a: 1}
+      rimColor: {r: 1, g: 0.8784314, b: 0.47843137, a: 1}
+      specColor: {r: 1, g: 0.91764706, b: 0.61960787, a: 1}
+      centerAlpha: 0.97
+      edgeAlpha: 0.82
+      sssStrength: 1.08
+      sssWrap: 0.76
+      sssPower: 1.9
+      sssDistortion: 0.58
+      smoothness: 0.68
+      specStrength: 0.86
+      broadSpecStrength: 1.05
+      rimPower: 2.1
+      rimStrength: 0.58
+      envReflectStrength: 0.48
+      viscosity: 0.86
+      wobbleDurationScale: 1.68
+      wobbleCyclesScale: 0.56
+      wobbleDampingScale: 1.4
+      wobbleAmplitudeScale: 0.82
+      jellyJiggleStrength: 0.32
+    mimicTintShift: {r: 0.30588236, g: 0.101960786, b: 0.21960784, a: 1}
+  defaultTilePresetIndex: 0
+  tileModel: {fileID: 0}
+  horseModel: {fileID: 919132149155446097, guid: 28d460b1a1e934109aa479db8a8087a3, type: 3}
+  forkModel: {fileID: 0}
+  intactFloorTileModel: {fileID: 0}
+  floorTileModels: []
+  runeTileModel: {fileID: 0}
+  mimicTileModel: {fileID: 919132149155446097, guid: bd39c966c86224e2aa5f6055340edafd, type: 3}
+  mimicBiteClip: {fileID: 7082125954720451149, guid: bd39c966c86224e2aa5f6055340edafd, type: 3}
+  knightLandClip: {fileID: 2082636327407961724, guid: 28d460b1a1e934109aa479db8a8087a3, type: 3}
+  wallModel: {fileID: 0}
+  torchModel: {fileID: 0}
+  columnModel: {fileID: 0}
+  bridgeEdgeModel: {fileID: 0}
+  sarcophagusModel: {fileID: 0}
+  postProcessProfile: {fileID: 11400000, guid: f83d167a30f7a40c3817292dca7dd138, type: 2}
+  lightPoolShader: {fileID: 4800000, guid: 25eae4c4e01d64b45a3a8de499e1d66a, type: 3}
+  jellyTileShader: {fileID: 4800000, guid: d2fe6320b06ba4308918bb846839bd1b, type: 3}
+  tileDark: {fileID: 2100000, guid: aa859fe09c2b4cfba3ab3b1a101d9724, type: 2}
+  tileLight: {fileID: 2100000, guid: 46a5c24654aa4b9eb75986bc529ab525, type: 2}
+  riderMaterial: {fileID: 2100000, guid: f7fab303a49748378def8a296f4530d8, type: 2}
+  highlightMaterial: {fileID: 2100000, guid: 380013c7293e4f5884f1c3d2f0bb0e27, type: 2}
+  forkMaterial: {fileID: 2100000, guid: 9cecaf717e5548638a0066507a1505f8, type: 2}
+  inkMaterial: {fileID: 2100000, guid: d1749afd208e478d99ef579ce00552e9, type: 2}
+  runeMaterial: {fileID: 2100000, guid: dfecc0d8dc2949e68ef9625393df54a6, type: 2}
+  background: {r: 0.047058824, g: 0.10980392, b: 0.32941177, a: 1}
+  fogColor: {r: 0.3764706, g: 0.5019608, b: 0.7607843, a: 1}
+  fogMimicColor: {r: 0.22745098, g: 0.10980392, b: 0.28235295, a: 1}
+  dark: {r: 0.078431375, g: 0.101960786, b: 0.17254902, a: 1}
+  lightTile: {r: 0.9490196, g: 0.9372549, b: 0.9098039, a: 1}
+  stoneColor: {r: 0.09411765, g: 0.11764706, b: 0.1882353, a: 1}
+  stoneDarkColor: {r: 0.047058824, g: 0.0627451, b: 0.11764706, a: 1}
+  ivory: {r: 0.972549, g: 0.93333334, b: 0.8392157, a: 1}
+  mint: {r: 1, g: 0.89411765, b: 0.57254905, a: 1}
+  amber: {r: 1, g: 0.7294118, b: 0.24313726, a: 1}
+  danger: {r: 1, g: 0.29803923, b: 0.3372549, a: 1}
+  bluffGlow: {r: 0.8627451, g: 0.68235296, b: 1, a: 1}
+  fleshColor: {r: 0.72156864, g: 0.18039216, b: 0.23137255, a: 1}
+  throatColor: {r: 0.10980392, g: 0.02745098, b: 0.05490196, a: 1}
+  eyeColor: {r: 1, g: 0.68235296, b: 0.22745098, a: 1}
+  woodColor: {r: 0.36862746, g: 0.24313726, b: 0.14901961, a: 1}
+  metalColor: {r: 0.25882354, g: 0.2901961, b: 0.30980393, a: 1}
+  clothColor: {r: 0.18039216, g: 0.12941177, b: 0.09411765, a: 1}
+  flameColor: {r: 1, g: 0.80784315, b: 0.4392157, a: 1}
+  flameCoreColor: {r: 1, g: 0.972549, b: 0.8784314, a: 1}
+  glowColor: {r: 1, g: 0.8235294, b: 0.47058824, a: 1}
+  trimColor: {r: 0.9254902, g: 0.74509805, b: 0.32156864, a: 1}
+  waxColor: {r: 0.9490196, g: 0.9098039, b: 0.8235294, a: 1}
+  candleFlameColor: {r: 1, g: 0.7372549, b: 0.2901961, a: 1}
+  torchWarmGlow: {r: 1, g: 0.7372549, b: 0.3372549, a: 1}
+  torchCoolGlow: {r: 1, g: 0.8784314, b: 0.5568628, a: 1}
+  knightBodyColor: {r: 0.9647059, g: 0.9372549, b: 0.8784314, a: 1}
+  knightAccentColor: {r: 0.93333334, g: 0.7529412, b: 0.32156864, a: 1}
+  knightRimColor: {r: 1, g: 0.9019608, b: 0.65882355, a: 1}
+  hudTopBackdrop: {r: 0.045, g: 0.1, b: 0.285, a: 0.72}
+  hudPanelColor: {r: 0.055, g: 0.115, b: 0.315, a: 0.86}
+  hudTrackColor: {r: 0.165, g: 0.255, b: 0.505, a: 0.9}
+  hudButtonBg: {r: 0.085, g: 0.165, b: 0.4, a: 0.9}
+  hudButtonAltBg: {r: 0.285, g: 0.185, b: 0.065, a: 0.92}
+  hudDividerColor: {r: 0.865, g: 0.7, b: 0.375, a: 0.65}
+  hudTutorialBg: {r: 0.055, g: 0.115, b: 0.32, a: 0.92}
+  sunlight: {r: 1, g: 0.9254902, b: 0.7764706, a: 1}
+  intensity: 1.24
+  lightAngles: {x: 38, y: 136, z: 0}
+  jump: {fileID: 8300000, guid: acf7a9e2b707e488d8f92b4b49afd1ae, type: 3}
+  land: {fileID: 8300000, guid: f53367f622507459f8a88e108cf583c7, type: 3}
+  read: {fileID: 8300000, guid: a1ac001bf456d413c8f8f48332befd79, type: 3}
+  fooledSound: {fileID: 8300000, guid: 594bb30257e6a49ffabfc6eb8023b092, type: 3}
+  bluffSound: {fileID: 8300000, guid: 7641d46e1fcc42e592a92c0567892338, type: 3}
+  end: {fileID: 8300000, guid: b1f1e6c9067c346988b52b107b437f02, type: 3}
+  mimicEnter: {fileID: 0}
+  juice:
+    crouchDuration: 0.06
+    crouchSquash: 0.26
+    crouchLeanDeg: 8
+    jumpArcHeight: 1.24
+    apexHangStrength: 0.44
+    apexPlateauPower: 0.76
+    airStretch: 0.17
+    airTiltDeg: 10
+    landBounceDuration: 0.22
+    landSquashDepth: 0.27
+    landReboundStretch: 0.13
+    landReboundHop: 0.085
+    plainTileDipDepth: 0.065
+    markTileDipDepth: 0.17
+    fooledTileDipDepth: 0.22
+    tileSpringDuration: 0.36
+    tileSpringCycles: 1.35
+    tileSpringDamping: 4.2
+    rippleRadius: 2.15
+    rippleStrength: 0.52
+    rippleWaveDelayPerMeter: 0.048
+    markSparkCount: 10
+    fooledSparkCount: 14
+    sparkSpeed: 3.6
+    sparkGravity: 10.2
+    sparkLifetime: 0.44
+    biteSlowDuration: 0.26
+    biteSlowScale: 0.3
+    bluffSlowDuration: 0.24
+    bluffSlowScale: 0.35
+    biteShakeDuration: 0.24
+    biteShakeAmplitude: 0.19
+    biteShakeRollDeg: 1.8
+    biteShakeFrequency: 44
+    bluffShakeDuration: 0.15
+    bluffShakeAmplitude: 0.085
+    landShakeDuration: 0.075
+    landShakeAmplitude: 0.032
+    fooledPitchStepSemitones: 2
+    maxFooledPitchSemitones: 12
+    courageBoostDuration: 0.55
+    courageBoostScale: 1.34
+    courageFlashDuration: 0.36
+    courageFlashAlpha: 0.38
+    useProceduralPlaceholders: 1
+    clickVolume: 0.68
+    thudVolume: 0.76
+    chimeVolume: 0.74
+    biteVolume: 0.88
+    courageVolume: 0.82
+    baseChimeHz: 659.25
+  energy: "\u042D\u041D\u0415\u0420\u0413\u0418\u042F"
+  score: "\u0421\u0427\u0401\u0422"
+  summary: "\u0414\u041E\u0421\u042C\u0415"
+  restart: "\u041A\u043E\u0441\u043D\u0438\u0442\u0435\u0441\u044C, \u0447\u0442\u043E\u0431\u044B
+    \u043D\u0430\u0447\u0430\u0442\u044C \u0441\u043D\u043E\u0432\u0430"
+  predicted: "\u041F\u0420\u041E\u0427\u0418\u0422\u0410\u041D!"
+  fooled: "\u041E\u0411\u041C\u0410\u041D\u0423\u041B!"
+  bluff: "\u0411\u041B\u0415\u0424!"

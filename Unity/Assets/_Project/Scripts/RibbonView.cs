@@ -30,6 +30,7 @@ namespace Horse.Gameplay
             public readonly Transform jawFar;
             public readonly Transform mouthPool;
             public readonly MeshRenderer mouthPoolRenderer;
+            public readonly List<(MeshRenderer renderer, int matIndex)> shellSlots = new List<(MeshRenderer, int)>(4);
             public readonly PlayableGraph graph;
             public readonly AnimationClipPlayable clipPlayable;
             public readonly float clipLength;
@@ -43,13 +44,22 @@ namespace Horse.Gameplay
             public float breathClock;
 
             public MimicSlot(Transform parent, GameObject prefab, AnimationClip clip,
-                Action<Transform> applyMaterials, Mesh quadMesh, Material poolMat, int index)
+                Action<Transform> applyMaterials, Material stoneRoleMat, Mesh quadMesh, Material poolMat, int index)
             {
                 var inst = Object.Instantiate(prefab, parent);
                 inst.name = $"SM_Tile_Mimic_{index}";
                 root = inst.transform;
                 root.localRotation = Quaternion.identity;
                 applyMaterials(root);
+                if (stoneRoleMat)
+                {
+                    foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+                    {
+                        var mats = r.sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++)
+                            if (mats[m] == stoneRoleMat) shellSlots.Add((r, m));
+                    }
+                }
                 jawFar = FindChildRecursive(root, "SM_Tile_Mimic_JawFar");
 
                 // Warm amber-crimson mouth glow pool spilling onto the stone in front of the jaws
@@ -86,6 +96,22 @@ namespace Horse.Gameplay
                     Evaluate(0f);
                 }
                 root.gameObject.SetActive(false);
+            }
+
+            public void ApplyShellMaterial(Material shellMat)
+            {
+                if (!shellMat || shellSlots.Count == 0) return;
+                for (int i = 0; i < shellSlots.Count; i++)
+                {
+                    var (r, idx) = shellSlots[i];
+                    if (!r) continue;
+                    var mats = r.sharedMaterials;
+                    if (idx >= 0 && idx < mats.Length && mats[idx] != shellMat)
+                    {
+                        mats[idx] = shellMat;
+                        r.sharedMaterials = mats;
+                    }
+                }
             }
 
             public void PlaceOpenAndHold(Cell targetCell, float centerColumn)
@@ -240,6 +266,16 @@ namespace Horse.Gameplay
         readonly Mesh[] floorVariantMeshes;
         readonly Material[][] floorVariantMaterials;
         readonly bool useArtFloor, useArtRune, useArtMimic, useArtKnight;
+        readonly bool floatingBoard, checkerboardTiles, useJellyTiles, useGoldenDiamondMarks;
+
+        // Dream theme: smooth pillowed jelly/honey tile mesh, golden diamond mark meshes & live-switchable presets
+        readonly Mesh jellyTileMesh, diamondBaseMesh, diamondGoldMesh;
+        readonly Material jellyDarkMat, jellyLightMat, dreamDiamondBaseMat, dreamDiamondGoldMat;
+        readonly Material dreamMimicDarkMat, dreamMimicLightMat;
+        readonly TileMaterialPreset[] tilePresets;
+        int activePresetIndex;
+        TileSurfaceStyle activeDarkStyle, activeLightStyle;
+        Color activeMimicShift;
 
         struct TileSpring
         {
@@ -250,6 +286,11 @@ namespace Horse.Gameplay
             public float amplitude;
             public float cycles;
             public float damping;
+            public float jiggleStrength;
+            public float dirX;
+            public float dirZ;
+            public float impactTime;
+            public Color impactColor;
         }
 
         struct Spark3D
@@ -344,6 +385,7 @@ namespace Horse.Gameplay
         readonly Mesh cube, quad;
 
         readonly MaterialPropertyBlock tileTint = new MaterialPropertyBlock();
+        readonly MaterialPropertyBlock tileWobbleBlock = new MaterialPropertyBlock();
         readonly MaterialPropertyBlock markTint = new MaterialPropertyBlock();
         readonly MaterialPropertyBlock captureTint = new MaterialPropertyBlock();
         readonly MaterialPropertyBlock hintPulseTint = new MaterialPropertyBlock();
@@ -359,6 +401,20 @@ namespace Horse.Gameplay
         static readonly int BevelGlintProp = Shader.PropertyToID("_BevelGlint");
         static readonly int HeroPosGlobalProp = Shader.PropertyToID("_HorseHeroPos");
         static readonly int FalloffProp = Shader.PropertyToID("_Falloff");
+        static readonly int SSSColorProp = Shader.PropertyToID("_SSSColor");
+        static readonly int SpecColorProp = Shader.PropertyToID("_SpecColor");
+        static readonly int ImpactColorProp = Shader.PropertyToID("_ImpactColor");
+        static readonly int CenterAlphaProp = Shader.PropertyToID("_CenterAlpha");
+        static readonly int EdgeAlphaProp = Shader.PropertyToID("_EdgeAlpha");
+        static readonly int SSSStrengthProp = Shader.PropertyToID("_SSSStrength");
+        static readonly int SSSWrapProp = Shader.PropertyToID("_SSSWrap");
+        static readonly int SSSPowerProp = Shader.PropertyToID("_SSSPower");
+        static readonly int SSSDistortionProp = Shader.PropertyToID("_SSSDistortion");
+        static readonly int SpecStrengthProp = Shader.PropertyToID("_SpecStrength");
+        static readonly int BroadSpecStrengthProp = Shader.PropertyToID("_BroadSpecStrength");
+        static readonly int EnvReflectStrengthProp = Shader.PropertyToID("_EnvReflectStrength");
+        static readonly int ViscosityProp = Shader.PropertyToID("_Viscosity");
+        static readonly int WobbleDataProp = Shader.PropertyToID("_WobbleData");
 
         readonly Color tileCalmColor, tileMimicColor, wallCalmColor, wallMimicColor;
         readonly Color markGoldColor, markGoldHdr, flashDefaultColor;
@@ -380,6 +436,11 @@ namespace Horse.Gameplay
         {
             this.columns = columns;
             centerColumn = (columns - 1) * .5f;
+            floatingBoard = theme.floatingBoard;
+            checkerboardTiles = theme.checkerboardTiles;
+            useJellyTiles = theme.useJellyTiles;
+            useGoldenDiamondMarks = theme.useGoldenDiamondMarks;
+            tilePresets = theme.GetEffectiveTilePresets();
             floorCells = new Transform[RowCount, columns];
             floorFilters = new MeshFilter[RowCount, columns];
             floorRenderers = new MeshRenderer[RowCount, columns];
@@ -397,6 +458,8 @@ namespace Horse.Gameplay
 
             cube = BuildUnitCubeMesh();
             quad = BuildUnitQuadMesh();
+            if (useJellyTiles) jellyTileMesh = BuildJellyTileMesh();
+            if (useGoldenDiamondMarks) BuildGoldenDiamondMeshes(out diamondBaseMesh, out diamondGoldMesh);
 
             belt = Group(root, "Ribbon");
             var tileMat = theme.tileDark ? theme.tileDark : defaults.tileDark;
@@ -407,6 +470,8 @@ namespace Horse.Gameplay
             Shader surfaceShader = tileMat ? tileMat.shader : Shader.Find("Horse/Ride Surface");
             Shader poolShader = theme.lightPoolShader ? theme.lightPoolShader
                 : (defaults && defaults.lightPoolShader ? defaults.lightPoolShader : Shader.Find("Horse/Ride Light Pool"));
+            Shader jellyShader = theme.jellyTileShader ? theme.jellyTileShader
+                : (defaults && defaults.jellyTileShader ? defaults.jellyTileShader : Shader.Find("Horse/Ride Jelly"));
 
             // Concept-faithful dark teal dungeon palette + PBR values from Art/Scripts/README.md (Smoothness = 1 - roughness)
             tileCalmColor = theme.stoneColor.a > 0 ? theme.stoneColor : new Color32(43, 66, 75, 255);
@@ -469,10 +534,33 @@ namespace Horse.Gameplay
             // Glowing HDR mint material for legal-landing corner brackets
             hintMintMat = MakeRuntimeSurface("HintMintGlow", surfaceShader, hintGlowColor, 1f, hintGlowHdr, Color.black, 3f, 0f, 0f, 0f);
 
-            // Glowing HDR mint material for L-shaped jump trajectory
+            // Glowing HDR material for L-shaped jump trajectory
             trailMintBase = theme.mint;
             trailMintHdr = ScaleHdr(theme.mint, 2.40f);
             trailMintMat = MakeRuntimeSurface("TrailMintGlow", surfaceShader, trailMintBase, 1f, trailMintHdr, Color.black, 3f, 0f, 0f, 0f);
+
+            // Dream jelly/honey live-switchable tile materials & golden diamond mark materials
+            if (useJellyTiles && jellyShader)
+            {
+                jellyDarkMat = new Material(jellyShader) { name = "DreamJellyDark", enableInstancing = true };
+                jellyLightMat = new Material(jellyShader) { name = "DreamJellyLight", enableInstancing = true };
+                owned.Add(jellyDarkMat);
+                owned.Add(jellyLightMat);
+
+                dreamMimicDarkMat = MakeRuntimeSurface("DreamMimicDark", surfaceShader, new Color32(22, 28, 46, 255),
+                    .34f, Color.black, new Color32(246, 206, 128, 255), 2.8f, .42f, .05f, .84f);
+                dreamMimicLightMat = MakeRuntimeSurface("DreamMimicLight", surfaceShader, new Color32(238, 234, 224, 255),
+                    .44f, Color.black, new Color32(255, 245, 215, 255), 2.8f, .32f, .05f, .82f);
+                ApplyTilePreset(theme.defaultTilePresetIndex);
+            }
+
+            if (useGoldenDiamondMarks)
+            {
+                dreamDiamondBaseMat = MakeRuntimeSurface("DreamDiamondRim", surfaceShader, new Color32(34, 24, 18, 255),
+                    .28f, Color.black, new Color32(220, 175, 86, 255), 3.0f, .35f, .55f, .62f);
+                dreamDiamondGoldMat = MakeRuntimeSurface("DreamDiamondGold", surfaceShader, runeCol,
+                    .45f, ScaleHdr(runeCol, 1.05f), new Color32(255, 245, 205, 255), 2.6f, .55f, .92f, .88f);
+            }
 
             // Crisper, smaller focused sconce light pools (NO muddy wide blobs!)
             Material coolTorchPoolMat = MakePoolMaterial("TorchCoolPool", poolShader, torchCoolColor, .32f, 3.25f);
@@ -480,70 +568,79 @@ namespace Horse.Gameplay
             Material candlePoolMat = MakePoolMaterial("CandleWarmPool", poolShader, candleCol, .38f, 2.95f);
             mouthPoolMat = MakePoolMaterial("MimicMouthPool", poolShader, mimicMouthGlowColor, .56f, 2.25f);
             trailPoolMat = MakePoolMaterial("TrailMintPool", poolShader, theme.mint, .36f, 2.55f);
-            Material knightFloorPoolMat = MakePoolMaterial("KnightFloorPool", poolShader, torchCoolColor, .14f, 2.85f);
+            Material knightFloorPoolMat = MakePoolMaterial("KnightFloorPool", poolShader,
+                floatingBoard ? theme.amber : torchCoolColor, floatingBoard ? .16f : .14f, 2.85f);
 
             tileTint.SetColor(SurfaceColor, tileCalmColor);
 
-            // Inspect & cache intact SM_Tile_Floor_00 (~70%) and cracked SM_Tile_Floor_01..03 (~30%)
-            GameObject intactPrefab = theme.intactFloorTileModel
-                ? theme.intactFloorTileModel
-                : defaults ? defaults.intactFloorTileModel : null;
-            if (intactPrefab)
+            if (useJellyTiles && jellyTileMesh && jellyDarkMat && jellyLightMat)
             {
-                var imf = intactPrefab.GetComponentInChildren<MeshFilter>(true);
-                var imr = intactPrefab.GetComponentInChildren<MeshRenderer>(true);
-                if (imf && imf.sharedMesh && imr)
-                {
-                    intactFloorMesh = imf.sharedMesh;
-                    intactFloorMaterials = MapMaterialArray(imr.sharedMaterials);
-                }
+                useArtFloor = true;
             }
-
-            GameObject[] floorPrefabs = theme.floorTileModels != null && theme.floorTileModels.Length > 0
-                ? theme.floorTileModels
-                : defaults ? defaults.floorTileModels : null;
-            if (floorPrefabs != null && floorPrefabs.Length > 0)
+            else
             {
-                var validMeshes = new List<Mesh>(floorPrefabs.Length);
-                var validMats = new List<Material[]>(floorPrefabs.Length);
-                for (int i = 0; i < floorPrefabs.Length; i++)
+                // Inspect & cache intact SM_Tile_Floor_00 (~70%) and cracked SM_Tile_Floor_01..03 (~30%)
+                GameObject intactPrefab = theme.intactFloorTileModel
+                    ? theme.intactFloorTileModel
+                    : defaults ? defaults.intactFloorTileModel : null;
+                if (intactPrefab)
                 {
-                    if (!floorPrefabs[i]) continue;
-                    var mf = floorPrefabs[i].GetComponentInChildren<MeshFilter>(true);
-                    var mr = floorPrefabs[i].GetComponentInChildren<MeshRenderer>(true);
-                    if (!mf || !mf.sharedMesh || !mr) continue;
-                    validMeshes.Add(mf.sharedMesh);
-                    validMats.Add(MapMaterialArray(mr.sharedMaterials));
+                    var imf = intactPrefab.GetComponentInChildren<MeshFilter>(true);
+                    var imr = intactPrefab.GetComponentInChildren<MeshRenderer>(true);
+                    if (imf && imf.sharedMesh && imr)
+                    {
+                        intactFloorMesh = imf.sharedMesh;
+                        intactFloorMaterials = MapMaterialArray(imr.sharedMaterials);
+                    }
                 }
-                if (validMeshes.Count > 0)
+
+                GameObject[] floorPrefabs = theme.floorTileModels != null && theme.floorTileModels.Length > 0
+                    ? theme.floorTileModels
+                    : defaults ? defaults.floorTileModels : null;
+                if (floorPrefabs != null && floorPrefabs.Length > 0)
                 {
-                    floorVariantMeshes = validMeshes.ToArray();
-                    floorVariantMaterials = validMats.ToArray();
+                    var validMeshes = new List<Mesh>(floorPrefabs.Length);
+                    var validMats = new List<Material[]>(floorPrefabs.Length);
+                    for (int i = 0; i < floorPrefabs.Length; i++)
+                    {
+                        if (!floorPrefabs[i]) continue;
+                        var mf = floorPrefabs[i].GetComponentInChildren<MeshFilter>(true);
+                        var mr = floorPrefabs[i].GetComponentInChildren<MeshRenderer>(true);
+                        if (!mf || !mf.sharedMesh || !mr) continue;
+                        validMeshes.Add(mf.sharedMesh);
+                        validMats.Add(MapMaterialArray(mr.sharedMaterials));
+                    }
+                    if (validMeshes.Count > 0)
+                    {
+                        floorVariantMeshes = validMeshes.ToArray();
+                        floorVariantMaterials = validMats.ToArray();
+                        useArtFloor = true;
+                    }
+                }
+                else if (intactFloorMesh)
+                {
+                    floorVariantMeshes = new[] { intactFloorMesh };
+                    floorVariantMaterials = new[] { intactFloorMaterials };
                     useArtFloor = true;
                 }
             }
-            else if (intactFloorMesh)
-            {
-                floorVariantMeshes = new[] { intactFloorMesh };
-                floorVariantMaterials = new[] { intactFloorMaterials };
-                useArtFloor = true;
-            }
 
-            GameObject runePrefab = theme.runeTileModel ? theme.runeTileModel : (defaults ? defaults.runeTileModel : null);
+            GameObject runePrefab = useGoldenDiamondMarks ? null
+                : (theme.runeTileModel ? theme.runeTileModel : (defaults ? defaults.runeTileModel : null));
             useArtRune = runePrefab != null;
 
             GameObject mimicPrefab = theme.mimicTileModel ? theme.mimicTileModel : (defaults ? defaults.mimicTileModel : null);
             AnimationClip biteClip = theme.mimicBiteClip ? theme.mimicBiteClip : (defaults ? defaults.mimicBiteClip : null);
             useArtMimic = mimicPrefab != null;
 
-            GameObject wallPrefab = theme.wallModel ? theme.wallModel : (defaults ? defaults.wallModel : null);
-            GameObject torchPrefab = theme.torchModel ? theme.torchModel : (defaults ? defaults.torchModel : null);
-            GameObject columnPrefab = theme.columnModel ? theme.columnModel : (defaults ? defaults.columnModel : null);
-            GameObject bridgePrefab = theme.bridgeEdgeModel ? theme.bridgeEdgeModel : (defaults ? defaults.bridgeEdgeModel : null);
-            GameObject sarcPrefab = theme.sarcophagusModel ? theme.sarcophagusModel : (defaults ? defaults.sarcophagusModel : null);
-            hasHallDecor = columnPrefab != null;
-            hasBridgeDecor = bridgePrefab != null;
-            hasCryptDecor = sarcPrefab != null;
+            GameObject wallPrefab = floatingBoard ? null : (theme.wallModel ? theme.wallModel : (defaults ? defaults.wallModel : null));
+            GameObject torchPrefab = floatingBoard ? null : (theme.torchModel ? theme.torchModel : (defaults ? defaults.torchModel : null));
+            GameObject columnPrefab = floatingBoard ? null : (theme.columnModel ? theme.columnModel : (defaults ? defaults.columnModel : null));
+            GameObject bridgePrefab = floatingBoard ? null : (theme.bridgeEdgeModel ? theme.bridgeEdgeModel : (defaults ? defaults.bridgeEdgeModel : null));
+            GameObject sarcPrefab = floatingBoard ? null : (theme.sarcophagusModel ? theme.sarcophagusModel : (defaults ? defaults.sarcophagusModel : null));
+            hasHallDecor = !floatingBoard && columnPrefab != null;
+            hasBridgeDecor = !floatingBoard && bridgePrefab != null;
+            hasCryptDecor = !floatingBoard && sarcPrefab != null;
 
             Mesh fallbackStrip = useArtFloor ? null : MakeUniformStrip(columns);
 
@@ -560,8 +657,16 @@ namespace Horse.Gameplay
                         cell.localPosition = new Vector3(c - centerColumn, TileYOffset, 0);
                         var mf = floorFilters[i, c] = cell.gameObject.AddComponent<MeshFilter>();
                         var mr = floorRenderers[i, c] = AddRenderer(cell);
-                        mf.sharedMesh = intactFloorMesh ? intactFloorMesh : floorVariantMeshes[0];
-                        mr.sharedMaterials = intactFloorMesh ? intactFloorMaterials : floorVariantMaterials[0];
+                        if (useJellyTiles && jellyTileMesh)
+                        {
+                            mf.sharedMesh = jellyTileMesh;
+                            mr.sharedMaterial = ((i + c) & 1) != 0 ? jellyLightMat : jellyDarkMat;
+                        }
+                        else
+                        {
+                            mf.sharedMesh = intactFloorMesh ? intactFloorMesh : floorVariantMeshes[0];
+                            mr.sharedMaterials = intactFloorMesh ? intactFloorMaterials : floorVariantMaterials[0];
+                        }
                     }
                 }
                 else
@@ -591,6 +696,22 @@ namespace Horse.Gameplay
                         runeGlyphs[i, c] = glyph;
                         runeGlyphRenderers[i, c] = glyph ? glyph.GetComponent<MeshRenderer>() : null;
                         rt.gameObject.SetActive(false);
+                    }
+                    else if (useGoldenDiamondMarks && diamondBaseMesh && diamondGoldMesh)
+                    {
+                        var mark = marks[i, c] = Group(row, $"DiamondMark_{c}");
+                        mark.localPosition = new Vector3(c - centerColumn, .016f, 0);
+                        mark.localRotation = Quaternion.identity;
+
+                        var rimGo = Group(mark, "DiamondRim");
+                        rimGo.gameObject.AddComponent<MeshFilter>().sharedMesh = diamondBaseMesh;
+                        AddRenderer(rimGo).sharedMaterial = dreamDiamondBaseMat;
+
+                        var goldGo = Group(mark, "DiamondGold");
+                        goldGo.gameObject.AddComponent<MeshFilter>().sharedMesh = diamondGoldMesh;
+                        markGoldRenderers[i, c] = AddRenderer(goldGo);
+                        markGoldRenderers[i, c].sharedMaterial = dreamDiamondGoldMat;
+                        mark.gameObject.SetActive(false);
                     }
                     else
                     {
@@ -809,7 +930,7 @@ namespace Horse.Gameplay
             if (useArtMimic)
             {
                 for (int i = 0; i < mimicSlots.Length; i++)
-                    mimicSlots[i] = new MimicSlot(belt, mimicPrefab, biteClip, ApplyRoleMaterials, quad, mouthPoolMat, i);
+                    mimicSlots[i] = new MimicSlot(belt, mimicPrefab, biteClip, ApplyRoleMaterials, stoneMat, quad, mouthPoolMat, i);
             }
             else
             {
@@ -1169,6 +1290,76 @@ namespace Horse.Gameplay
         }
 
         public float MimicTintBlend => mimicBlend;
+        public bool IsFloatingBoard => floatingBoard;
+        public int TilePresetCount => tilePresets != null ? tilePresets.Length : 0;
+        public int CurrentTilePresetIndex => activePresetIndex;
+        public TileMaterialPreset CurrentTilePreset =>
+            tilePresets != null && tilePresets.Length > 0 ? tilePresets[activePresetIndex] : TileMaterialPreset.CreateJellyBoth();
+
+        static bool IsLightSquare(int row, int col) => ((row + col) & 1) != 0;
+
+        public void ApplyTilePreset(int index)
+        {
+            if (tilePresets == null || tilePresets.Length == 0) return;
+            activePresetIndex = ((index % tilePresets.Length) + tilePresets.Length) % tilePresets.Length;
+            TileMaterialPreset preset = tilePresets[activePresetIndex];
+            activeDarkStyle = preset.darkTile;
+            activeLightStyle = preset.lightTile;
+            activeMimicShift = preset.mimicTintShift.a > 0f ? preset.mimicTintShift : new Color(.28f, .10f, .26f, 1f);
+
+            if (jellyDarkMat) WriteJellyStyle(jellyDarkMat, activeDarkStyle, mimicBlend);
+            if (jellyLightMat) WriteJellyStyle(jellyLightMat, activeLightStyle, mimicBlend);
+            if (dreamMimicDarkMat)
+            {
+                dreamMimicDarkMat.SetColor(SurfaceColor, Color.Lerp(activeDarkStyle.baseColor, activeMimicShift, mimicBlend * .35f));
+                dreamMimicDarkMat.SetColor(RimColorProp, activeDarkStyle.rimColor);
+                dreamMimicDarkMat.SetFloat(SmoothnessProp, activeDarkStyle.smoothness);
+            }
+            if (dreamMimicLightMat)
+            {
+                dreamMimicLightMat.SetColor(SurfaceColor, Color.Lerp(activeLightStyle.baseColor, activeMimicShift, mimicBlend * .22f));
+                dreamMimicLightMat.SetColor(RimColorProp, activeLightStyle.rimColor);
+                dreamMimicLightMat.SetFloat(SmoothnessProp, activeLightStyle.smoothness);
+            }
+
+            if (useJellyTiles && useArtMimic)
+            {
+                for (int i = 0; i < mimicSlots.Length; i++)
+                {
+                    if (mimicSlots[i] != null && mimicSlots[i].active)
+                        ApplyDreamMimicShell(mimicSlots[i], mimicSlots[i].cell);
+                }
+            }
+        }
+
+        void WriteJellyStyle(Material mat, TileSurfaceStyle s, float mimicT)
+        {
+            Color baseCol = Color.Lerp(s.baseColor, activeMimicShift, mimicT * .26f);
+            Color sssCol = Color.Lerp(s.sssColor, activeMimicShift * 1.45f, mimicT * .22f);
+            mat.SetColor(SurfaceColor, baseCol);
+            mat.SetColor(SSSColorProp, sssCol);
+            mat.SetColor(RimColorProp, s.rimColor);
+            mat.SetColor(SpecColorProp, s.specColor);
+            mat.SetFloat(CenterAlphaProp, s.centerAlpha);
+            mat.SetFloat(EdgeAlphaProp, s.edgeAlpha);
+            mat.SetFloat(SSSStrengthProp, s.sssStrength);
+            mat.SetFloat(SSSWrapProp, s.sssWrap);
+            mat.SetFloat(SSSPowerProp, s.sssPower);
+            mat.SetFloat(SSSDistortionProp, s.sssDistortion);
+            mat.SetFloat(SmoothnessProp, s.smoothness);
+            mat.SetFloat(SpecStrengthProp, s.specStrength);
+            mat.SetFloat(BroadSpecStrengthProp, s.broadSpecStrength);
+            mat.SetFloat(RimPowerProp, s.rimPower);
+            mat.SetFloat(RimStrengthProp, s.rimStrength);
+            mat.SetFloat(EnvReflectStrengthProp, s.envReflectStrength);
+            mat.SetFloat(ViscosityProp, s.viscosity);
+        }
+
+        void ApplyDreamMimicShell(MimicSlot slot, Cell cell)
+        {
+            if (!useJellyTiles || slot == null) return;
+            slot.ApplyShellMaterial(IsLightSquare(cell.Row, cell.Col) ? dreamMimicLightMat : dreamMimicDarkMat);
+        }
 
         public void SetMimicPhase(bool active)
         {
@@ -1261,6 +1452,7 @@ namespace Horse.Gameplay
                     markReveal[i, c] = 0;
                     tileSprings[i, c].active = false;
                     ApplyCellElevation(i, c, 0f);
+                    if (useJellyTiles && floorRenderers[i, c]) floorRenderers[i, c].SetPropertyBlock(null);
                     if (useArtFloor && floorCells[i, c]) floorCells[i, c].gameObject.SetActive(true);
                     if (useArtRune && runeCells[i, c]) runeCells[i, c].gameObject.SetActive(false);
                     if (!useArtRune && marks[i, c]) marks[i, c].gameObject.SetActive(false);
@@ -1277,21 +1469,33 @@ namespace Horse.Gameplay
             if (!useArtFloor && fallbackRowRenderers[slot])
                 fallbackRowRenderers[slot].SetPropertyBlock(tileTint);
 
-            // Switch environment zone smoothly along the run: Corridor -> Column Hall -> Chasm Bridge -> Crypt
-            int rawZone = data.Index >= 0 ? (data.Index / 14) % 4 : 0;
-            int activeZone = rawZone;
-            if (activeZone == 1 && !hasHallDecor) activeZone = 0;
-            else if (activeZone == 2 && !hasBridgeDecor) activeZone = 0;
-            else if (activeZone == 3 && !hasCryptDecor) activeZone = 0;
-            if (rowCorridorDecor[slot]) rowCorridorDecor[slot].SetActive(activeZone == 0);
-            if (rowHallDecor[slot]) rowHallDecor[slot].SetActive(activeZone == 1);
-            if (rowBridgeDecor[slot]) rowBridgeDecor[slot].SetActive(activeZone == 2);
-            if (rowCryptDecor[slot]) rowCryptDecor[slot].SetActive(activeZone == 3);
+            if (!floatingBoard)
+            {
+                // Switch environment zone smoothly along the run: Corridor -> Column Hall -> Chasm Bridge -> Crypt
+                int rawZone = data.Index >= 0 ? (data.Index / 14) % 4 : 0;
+                int activeZone = rawZone;
+                if (activeZone == 1 && !hasHallDecor) activeZone = 0;
+                else if (activeZone == 2 && !hasBridgeDecor) activeZone = 0;
+                else if (activeZone == 3 && !hasCryptDecor) activeZone = 0;
+                if (rowCorridorDecor[slot]) rowCorridorDecor[slot].SetActive(activeZone == 0);
+                if (rowHallDecor[slot]) rowHallDecor[slot].SetActive(activeZone == 1);
+                if (rowBridgeDecor[slot]) rowBridgeDecor[slot].SetActive(activeZone == 2);
+                if (rowCryptDecor[slot]) rowCryptDecor[slot].SetActive(activeZone == 3);
+            }
 
-            // Deterministic ~70% intact SM_Tile_Floor_00 / ~30% cracked SM_Tile_Floor_01..03
+            // Deterministic ~70% intact SM_Tile_Floor_00 / ~30% cracked SM_Tile_Floor_01..03 (or checkerboard jelly in Dream)
             for (int col = 0; col < columns; col++)
             {
-                if (useArtFloor)
+                if (useJellyTiles && jellyTileMesh)
+                {
+                    bool isLight = checkerboardTiles ? IsLightSquare(data.Index, col) : false;
+                    floorFilters[slot, col].sharedMesh = jellyTileMesh;
+                    floorRenderers[slot, col].sharedMaterial = isLight ? jellyLightMat : jellyDarkMat;
+                    floorRenderers[slot, col].SetPropertyBlock(null);
+                    floorCells[slot, col].localRotation = Quaternion.identity;
+                    floorCells[slot, col].gameObject.SetActive(true);
+                }
+                else if (useArtFloor)
                 {
                     uint h = VisualHash(visualSeed, data.Index, col);
                     int quarterTurn = (int)((h >> 8) & 3u);
@@ -1472,6 +1676,7 @@ namespace Horse.Gameplay
                 MimicSlot existing = FindMimicAt(cell);
                 if (existing != null)
                 {
+                    ApplyDreamMimicShell(existing, cell);
                     existing.TriggerBiteFromCurrent();
 #if DEVELOPMENT_BUILD
                     LogMimicState("bite_from_open", existing);
@@ -1480,6 +1685,7 @@ namespace Horse.Gameplay
                 }
 
                 MimicSlot m = AcquireMimicSlot();
+                ApplyDreamMimicShell(m, cell);
                 m.PlayFullBite(cell, centerColumn);
 #if DEVELOPMENT_BUILD
                 LogMimicState("reveal_bite", m);
@@ -1593,6 +1799,7 @@ namespace Horse.Gameplay
                 if (useArtMimic)
                 {
                     MimicSlot m = FindMimicAt(move.Target) ?? AcquireMimicSlot();
+                    ApplyDreamMimicShell(m, move.Target);
                     m.PlaceOpenAndHold(move.Target, centerColumn);
 #if DEVELOPMENT_BUILD
                     LogMimicState("open_tutorial", m);
@@ -1649,20 +1856,42 @@ namespace Horse.Gameplay
             knightGraph.Evaluate(0f);
         }
 
+        TileSurfaceStyle StyleForCell(Cell cell)
+        {
+            bool isLight = checkerboardTiles && IsLightSquare(cell.Row, cell.Col);
+            return isLight ? activeLightStyle : activeDarkStyle;
+        }
+
         public void TriggerTileImpact(Cell center, bool isMark, bool isStrong, JuiceSettings juice, Color sparkColor)
         {
             if (juice == null) return;
             float baseDip = isStrong ? juice.fooledTileDipDepth
                 : isMark ? juice.markTileDipDepth
-                : juice.plainTileDipDepth;
+                : useJellyTiles ? Mathf.Max(juice.plainTileDipDepth, .115f) : juice.plainTileDipDepth;
+
             if (baseDip > .001f)
             {
-                TriggerCellSpring(center, baseDip, 0f, juice.tileSpringDuration, juice.tileSpringCycles, juice.tileSpringDamping);
+                if (useJellyTiles)
+                {
+                    TileSurfaceStyle st = StyleForCell(center);
+                    float amp = baseDip * Mathf.Max(.4f, st.wobbleAmplitudeScale);
+                    float dur = juice.tileSpringDuration * Mathf.Max(.4f, st.wobbleDurationScale);
+                    float cyc = juice.tileSpringCycles * Mathf.Max(.3f, st.wobbleCyclesScale);
+                    float damp = juice.tileSpringDamping * Mathf.Max(.4f, st.wobbleDampingScale);
+                    TriggerCellSpring(center, amp, 0f, dur, cyc, damp, st.jellyJiggleStrength, 0f, 1f, sparkColor, .28f);
+                }
+                else
+                {
+                    TriggerCellSpring(center, baseDip, 0f, juice.tileSpringDuration, juice.tileSpringCycles, juice.tileSpringDamping, 0f, 0f, 0f, Color.clear, 0f);
+                }
             }
 
-            // Propagate timed ripple wave to neighboring tiles when landing on a mark (or strong event)
-            if ((isMark || isStrong) && juice.rippleStrength > .001f && juice.rippleRadius >= 1f)
+            // Propagate timed ripple wave to neighboring tiles:
+            // In Dream jelly/honey mode, EVERY landing ripples neighbors weakly; marks/fooled ripple even stronger.
+            bool doRipple = (useJellyTiles || isMark || isStrong) && juice.rippleStrength > .001f && juice.rippleRadius >= 1f;
+            if (doRipple)
             {
+                float rippleMul = (isMark || isStrong) ? juice.rippleStrength : juice.rippleStrength * .74f;
                 int rSpan = Mathf.CeilToInt(juice.rippleRadius);
                 for (int dr = -rSpan; dr <= rSpan; dr++)
                 {
@@ -1674,10 +1903,28 @@ namespace Horse.Gameplay
                         if (nc < 0 || nc >= columns) continue;
                         float dist = Mathf.Sqrt(dr * dr + dc * dc);
                         if (dist > juice.rippleRadius) continue;
-                        float amp = baseDip * juice.rippleStrength / (1f + dist * .78f);
+                        var nCell = new Cell(nc, nr);
+                        float amp = baseDip * rippleMul / (1f + dist * .78f);
                         float delay = dist * juice.rippleWaveDelayPerMeter;
-                        TriggerCellSpring(new Cell(nc, nr), amp, delay,
-                            juice.tileSpringDuration * .92f, juice.tileSpringCycles, juice.tileSpringDamping * 1.05f);
+                        if (useJellyTiles)
+                        {
+                            TileSurfaceStyle nst = StyleForCell(nCell);
+                            float invDist = 1f / Mathf.Max(.01f, dist);
+                            TriggerCellSpring(nCell,
+                                amp * Mathf.Max(.4f, nst.wobbleAmplitudeScale),
+                                delay,
+                                juice.tileSpringDuration * .94f * Mathf.Max(.4f, nst.wobbleDurationScale),
+                                juice.tileSpringCycles * Mathf.Max(.3f, nst.wobbleCyclesScale),
+                                juice.tileSpringDamping * 1.05f * Mathf.Max(.4f, nst.wobbleDampingScale),
+                                nst.jellyJiggleStrength * .85f,
+                                dc * invDist, dr * invDist,
+                                sparkColor, (isMark || isStrong) ? .14f : .08f);
+                        }
+                        else
+                        {
+                            TriggerCellSpring(nCell, amp, delay,
+                                juice.tileSpringDuration * .92f, juice.tileSpringCycles, juice.tileSpringDamping * 1.05f, 0f, 0f, 0f, Color.clear, 0f);
+                        }
                     }
                 }
             }
@@ -1689,7 +1936,8 @@ namespace Horse.Gameplay
             }
         }
 
-        void TriggerCellSpring(Cell cell, float amplitude, float delay, float duration, float cycles, float damping)
+        void TriggerCellSpring(Cell cell, float amplitude, float delay, float duration, float cycles, float damping,
+            float jiggleStrength, float dirX, float dirZ, Color impactColor, float impactDuration)
         {
             if (cell.Col < 0 || cell.Col >= columns) return;
             int slot = ModSlot(cell.Row);
@@ -1704,6 +1952,11 @@ namespace Horse.Gameplay
             sp.amplitude = amplitude;
             sp.cycles = Mathf.Max(.5f, cycles);
             sp.damping = Mathf.Max(.5f, damping);
+            sp.jiggleStrength = jiggleStrength;
+            sp.dirX = dirX;
+            sp.dirZ = dirZ;
+            sp.impactTime = impactDuration;
+            sp.impactColor = impactColor;
         }
 
         void ApplyCellElevation(int slot, int col, float yOffset)
@@ -1722,7 +1975,8 @@ namespace Horse.Gameplay
             else if (!useArtRune && marks[slot, col])
             {
                 Vector3 p = marks[slot, col].localPosition;
-                marks[slot, col].localPosition = new Vector3(p.x, .05f + yOffset, p.z);
+                float restY = useGoldenDiamondMarks ? .016f : .05f;
+                marks[slot, col].localPosition = new Vector3(p.x, restY + yOffset, p.z);
             }
         }
 
@@ -1745,13 +1999,33 @@ namespace Horse.Gameplay
                     {
                         sp.active = false;
                         ApplyCellElevation(slot, col, 0f);
+                        if (useJellyTiles && floorRenderers[slot, col])
+                            floorRenderers[slot, col].SetPropertyBlock(null);
                         continue;
                     }
                     float t = sp.elapsed / sp.duration;
                     // Immediate downward dip -> spring overshoot above rest -> damped settle to 0
                     float env = Mathf.Exp(-sp.damping * t) * (1f - t);
-                    float yOffset = -sp.amplitude * Mathf.Sin(t * sp.cycles * 2f * Mathf.PI) * env * 1.85f;
-                    ApplyCellElevation(slot, col, yOffset);
+                    float wave = Mathf.Sin(t * sp.cycles * 2f * Mathf.PI);
+                    float yOffset = -sp.amplitude * wave * env * 1.85f;
+                    if (useJellyTiles && floorRenderers[slot, col])
+                    {
+                        // Split motion between smooth whole-tile buoyancy (55%) and GPU gelatinous pillow dimple/bulge/quiver (45%)
+                        ApplyCellElevation(slot, col, yOffset * .58f);
+                        float dimple = yOffset * .72f;
+                        float squash = Mathf.Clamp(-yOffset * 4.4f, -.55f, .90f);
+                        float jiggleWave = Mathf.Sin(t * sp.cycles * 3.4f * Mathf.PI) * env * sp.amplitude * sp.jiggleStrength * .42f;
+                        float jx = sp.dirX * jiggleWave;
+                        float jz = sp.dirZ * jiggleWave;
+                        tileWobbleBlock.SetVector(WobbleDataProp, new Vector4(dimple, squash, jx, jz));
+                        float glowA = sp.impactTime > .001f ? Mathf.Clamp01(1f - sp.elapsed / sp.impactTime) * .42f : 0f;
+                        tileWobbleBlock.SetColor(ImpactColorProp, new Color(sp.impactColor.r, sp.impactColor.g, sp.impactColor.b, glowA));
+                        floorRenderers[slot, col].SetPropertyBlock(tileWobbleBlock);
+                    }
+                    else
+                    {
+                        ApplyCellElevation(slot, col, yOffset);
+                    }
                 }
             }
         }
@@ -1899,6 +2173,23 @@ namespace Horse.Gameplay
                         }
                         if (runeGlyphRenderers[slot, c.Col])
                             runeGlyphRenderers[slot, c.Col].SetPropertyBlock(markTint);
+                    }
+                }
+                else if (useGoldenDiamondMarks)
+                {
+                    float scaleXZ = Mathf.Lerp(.94f, 1.16f, wave);
+                    Color pulseEmiss = ScaleHdr(Color.Lerp(markGoldColor, Color.white, .30f * wave), Mathf.Lerp(1.25f, 2.25f, wave));
+                    markTint.SetColor(SurfaceColor, Color.Lerp(markGoldColor, Color.white, .22f * wave));
+                    markTint.SetColor(EmissionProp, pulseEmiss);
+                    for (int i = 0; i < forkMarkCount; i++)
+                    {
+                        Cell c = forkMarkCells[i];
+                        int slot = ModSlot(c.Row);
+                        if (rowIndices[slot] != c.Row || markConsumed[slot, c.Col] || markHiddenByMimic[slot, c.Col]) continue;
+                        if (marks[slot, c.Col])
+                            marks[slot, c.Col].localScale = new Vector3(scaleXZ, 1f + .16f * wave, scaleXZ);
+                        if (markGoldRenderers[slot, c.Col])
+                            markGoldRenderers[slot, c.Col].SetPropertyBlock(markTint);
                     }
                 }
                 else
@@ -2071,6 +2362,7 @@ namespace Horse.Gameplay
 
                 if (litMimic != null)
                 {
+                    accentPointLight.enabled = true;
                     accentPointLight.color = mimicMouthGlowColor;
                     accentPointLight.transform.position = litMimic.root.position + new Vector3(0f, .78f, -.12f);
                     accentPointLight.intensity = 3.4f * litMimic.OpenAmount * flickerA;
@@ -2078,16 +2370,27 @@ namespace Horse.Gameplay
                 }
                 else
                 {
-                    accentPointLight.color = new Color(.65f, .96f, 1.0f, 1f);
-                    accentPointLight.transform.position = heroWorld + new Vector3(0f, 1.55f, -.65f);
-                    accentPointLight.intensity = 1.55f;
-                    accentPointLight.range = 4.6f;
+                    accentPointLight.enabled = true;
+                    accentPointLight.color = floatingBoard ? new Color(1.0f, .86f, .58f, 1f) : new Color(.65f, .96f, 1.0f, 1f);
+                    accentPointLight.transform.position = heroWorld + new Vector3(0f, 1.65f, -.55f);
+                    accentPointLight.intensity = floatingBoard ? 1.45f : 1.55f;
+                    accentPointLight.range = 5.0f;
                 }
             }
         }
 
         void ApplyTileTint()
         {
+            if (useJellyTiles)
+            {
+                if (jellyDarkMat) WriteJellyStyle(jellyDarkMat, activeDarkStyle, mimicBlend);
+                if (jellyLightMat) WriteJellyStyle(jellyLightMat, activeLightStyle, mimicBlend);
+                if (dreamMimicDarkMat)
+                    dreamMimicDarkMat.SetColor(SurfaceColor, Color.Lerp(activeDarkStyle.baseColor, activeMimicShift, mimicBlend * .35f));
+                if (dreamMimicLightMat)
+                    dreamMimicLightMat.SetColor(SurfaceColor, Color.Lerp(activeLightStyle.baseColor, activeMimicShift, mimicBlend * .22f));
+                return;
+            }
             Color c = Color.Lerp(tileCalmColor, tileMimicColor, mimicBlend);
             Color w = Color.Lerp(wallCalmColor, wallMimicColor, mimicBlend);
             if (stoneMat) stoneMat.SetColor(SurfaceColor, c);
@@ -2162,26 +2465,55 @@ namespace Horse.Gameplay
             else if (marks[slot, col])
             {
                 marks[slot, col].localScale = new Vector3(ease, ease, ease);
-                markTint.SetColor(SurfaceColor, Color.Lerp(tileNow, markGoldColor, ease));
-                markGoldRenderers[slot, col].SetPropertyBlock(markTint);
+                if (useGoldenDiamondMarks)
+                {
+                    if (ease >= .99f)
+                        markGoldRenderers[slot, col].SetPropertyBlock(null);
+                    else
+                    {
+                        markTint.SetColor(SurfaceColor, Color.Lerp(tileNow, markGoldColor, ease));
+                        markTint.SetColor(EmissionProp, ScaleHdr(markGoldColor, 1.05f * ease * ease));
+                        markGoldRenderers[slot, col].SetPropertyBlock(markTint);
+                    }
+                }
+                else
+                {
+                    markTint.SetColor(SurfaceColor, Color.Lerp(tileNow, markGoldColor, ease));
+                    markGoldRenderers[slot, col].SetPropertyBlock(markTint);
+                }
             }
         }
 
         void ResetForkRuneGlyphs()
         {
-            if (!useArtRune) return;
-            for (int i = 0; i < forkMarkCount; i++)
+            if (useArtRune)
             {
-                Cell c = forkMarkCells[i];
-                int slot = ModSlot(c.Row);
-                if (rowIndices[slot] != c.Row) continue;
-                if (runeGlyphs[slot, c.Col])
+                for (int i = 0; i < forkMarkCount; i++)
                 {
-                    runeGlyphs[slot, c.Col].localScale = Vector3.one;
-                    runeGlyphs[slot, c.Col].localPosition = Vector3.zero;
+                    Cell c = forkMarkCells[i];
+                    int slot = ModSlot(c.Row);
+                    if (rowIndices[slot] != c.Row) continue;
+                    if (runeGlyphs[slot, c.Col])
+                    {
+                        runeGlyphs[slot, c.Col].localScale = Vector3.one;
+                        runeGlyphs[slot, c.Col].localPosition = Vector3.zero;
+                    }
+                    if (runeGlyphRenderers[slot, c.Col])
+                        runeGlyphRenderers[slot, c.Col].SetPropertyBlock(null);
                 }
-                if (runeGlyphRenderers[slot, c.Col])
-                    runeGlyphRenderers[slot, c.Col].SetPropertyBlock(null);
+            }
+            else if (useGoldenDiamondMarks)
+            {
+                for (int i = 0; i < forkMarkCount; i++)
+                {
+                    Cell c = forkMarkCells[i];
+                    int slot = ModSlot(c.Row);
+                    if (rowIndices[slot] != c.Row) continue;
+                    if (marks[slot, c.Col])
+                        marks[slot, c.Col].localScale = Vector3.one;
+                    if (markGoldRenderers[slot, c.Col])
+                        markGoldRenderers[slot, c.Col].SetPropertyBlock(null);
+                }
             }
         }
 
@@ -2335,12 +2667,245 @@ namespace Horse.Gameplay
             return m;
         }
 
+        /// <summary>
+        /// Smoothly rounded pillowed 1x1x0.30m jelly/honey cushion mesh with analytical normals,
+        /// subtle domed crown, and UV=(radial, edgeThinness) for GPU dimple wobble & translucent edges.
+        /// </summary>
+        Mesh BuildJellyTileMesh()
+        {
+            const int sub = 6;
+            const float hx = .472f, hy = .150f, hz = .472f;
+            const float rx = .088f, ry = .066f, rz = .088f;
+            const float cx = hx - rx, cy = hy - ry, cz = hz - rz;
+
+            var verts = new List<Vector3>(6 * (sub + 1) * (sub + 1));
+            var norms = new List<Vector3>(verts.Capacity);
+            var uvs = new List<Vector2>(verts.Capacity);
+            var tris = new List<int>(6 * sub * sub * 6);
+
+            // (normal, right, up) chosen so Vector3.Cross(up, right) == normal (Unity LH clockwise outward)
+            var faces = new (Vector3 n, Vector3 r, Vector3 u)[]
+            {
+                (Vector3.up,      Vector3.right,   Vector3.forward),
+                (Vector3.down,    Vector3.right,   Vector3.back),
+                (Vector3.back,    Vector3.right,   Vector3.up),
+                (Vector3.forward, Vector3.left,    Vector3.up),
+                (Vector3.right,   Vector3.forward, Vector3.up),
+                (Vector3.left,    Vector3.back,    Vector3.up)
+            };
+
+            for (int f = 0; f < faces.Length; f++)
+            {
+                var (fn, fr, fu) = faces[f];
+                int baseIdx = verts.Count;
+
+                for (int iv = 0; iv <= sub; iv++)
+                {
+                    float sv = (iv / (float)sub) * 2f - 1f;
+                    // Concentrate grid lines slightly toward beveled edges so rounded corners are silky smooth
+                    float tv = Mathf.Sign(sv) * Mathf.Pow(Mathf.Abs(sv), .80f);
+                    for (int iu = 0; iu <= sub; iu++)
+                    {
+                        float su = (iu / (float)sub) * 2f - 1f;
+                        float tu = Mathf.Sign(su) * Mathf.Pow(Mathf.Abs(su), .80f);
+
+                        Vector3 cubePt = fn + fr * tu + fu * tv;
+                        Vector3 p = new Vector3(cubePt.x * hx, cubePt.y * hy, cubePt.z * hz);
+                        Vector3 clamped = new Vector3(
+                            Mathf.Clamp(p.x, -cx, cx),
+                            Mathf.Clamp(p.y, -cy, cy),
+                            Mathf.Clamp(p.z, -cz, cz));
+                        Vector3 d = p - clamped;
+
+                        Vector3 q, n;
+                        if (d.sqrMagnitude > 1e-8f)
+                        {
+                            Vector3 uDir = new Vector3(d.x / rx, d.y / ry, d.z / rz).normalized;
+                            q = clamped + new Vector3(uDir.x * rx, uDir.y * ry, uDir.z * rz);
+                            n = new Vector3(uDir.x / rx, uDir.y / ry, uDir.z / rz).normalized;
+                        }
+                        else
+                        {
+                            q = p;
+                            n = fn;
+                        }
+
+                        // Soft pillow crown on top so glossy jelly & syrupy honey highlights bloom smoothly
+                        if (q.y > 0f)
+                        {
+                            float topMask = Mathf.Clamp01(q.y / hy);
+                            float r2 = Mathf.Clamp01((q.x * q.x + q.z * q.z) / (hx * hx + hz * hz));
+                            q.y += .015f * (1f - r2) * topMask;
+                            n = (n + new Vector3(q.x * .16f, 0f, q.z * .16f) * Mathf.Clamp01(n.y)).normalized;
+                        }
+
+                        // Shift so bottom rests at y = 0 and top crown sits at y ~ 0.30..0.315
+                        q.y += hy;
+
+                        float radial = Mathf.Clamp01(Mathf.Sqrt(q.x * q.x + q.z * q.z) / .56f);
+                        float boxEdge = Mathf.Max(Mathf.Abs(q.x) / hx, Mathf.Abs(q.z) / hz);
+                        float edgeThin = Mathf.Clamp01(Mathf.SmoothStep(.54f, .98f, boxEdge) * .80f + (1f - Mathf.Clamp01(n.y)) * .42f);
+
+                        verts.Add(q);
+                        norms.Add(n);
+                        uvs.Add(new Vector2(radial, edgeThin));
+                    }
+                }
+
+                int stride = sub + 1;
+                for (int iv = 0; iv < sub; iv++)
+                {
+                    for (int iu = 0; iu < sub; iu++)
+                    {
+                        int a = baseIdx + iv * stride + iu;
+                        int b = a + stride;
+                        int c = b + 1;
+                        int d = a + 1;
+                        tris.Add(a); tris.Add(b); tris.Add(c);
+                        tris.Add(a); tris.Add(c); tris.Add(d);
+                    }
+                }
+            }
+
+            var mesh = new Mesh { name = "DreamJellyTile" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            owned.Add(mesh);
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds the Dream mark: a crisp dark antique-bronze setting rim + sculpted faceted golden diamond
+        /// (outer beveled gold diamond frame + faceted central gold lozenge jewel).
+        /// </summary>
+        void BuildGoldenDiamondMeshes(out Mesh baseMesh, out Mesh goldMesh)
+        {
+            var baseVerts = new List<Vector3>(64);
+            var baseNorms = new List<Vector3>(64);
+            var baseTris = new List<int>(96);
+            AddBeveledDiamondRing(baseVerts, baseNorms, baseTris, outerBot: .355f, outerTop: .335f, innerTop: .195f, innerBot: .180f, botY: -.004f, topY: .014f);
+            AddDiamondPyramid(baseVerts, baseNorms, baseTris, radius: .190f, botY: -.004f, peakY: .014f);
+
+            baseMesh = new Mesh { name = "DreamDiamondRim" };
+            baseMesh.SetVertices(baseVerts);
+            baseMesh.SetNormals(baseNorms);
+            baseMesh.SetTriangles(baseTris, 0);
+            baseMesh.RecalculateBounds();
+            owned.Add(baseMesh);
+
+            var goldVerts = new List<Vector3>(96);
+            var goldNorms = new List<Vector3>(96);
+            var goldTris = new List<int>(144);
+            // Raised beveled golden diamond frame
+            AddBeveledDiamondRing(goldVerts, goldNorms, goldTris, outerBot: .320f, outerTop: .290f, innerTop: .220f, innerBot: .202f, botY: .010f, topY: .040f);
+            // Faceted luminous golden lozenge gem in center
+            AddDiamondPyramid(goldVerts, goldNorms, goldTris, radius: .152f, botY: .012f, peakY: .064f);
+
+            goldMesh = new Mesh { name = "DreamDiamondGold" };
+            goldMesh.SetVertices(goldVerts);
+            goldMesh.SetNormals(goldNorms);
+            goldMesh.SetTriangles(goldTris, 0);
+            goldMesh.RecalculateBounds();
+            owned.Add(goldMesh);
+        }
+
+        static readonly Vector2[] DiamondDirs =
+        {
+            new Vector2( 0f,  1f), // North (+Z)
+            new Vector2( 1f,  0f), // East  (+X)
+            new Vector2( 0f, -1f), // South (-Z)
+            new Vector2(-1f,  0f)  // West  (-X)
+        };
+
+        static void AddBeveledDiamondRing(List<Vector3> verts, List<Vector3> norms, List<int> tris,
+            float outerBot, float outerTop, float innerTop, float innerBot, float botY, float topY)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                int next = (i + 1) & 3;
+                Vector2 d0 = DiamondDirs[i];
+                Vector2 d1 = DiamondDirs[next];
+                Vector3 outDir = new Vector3(d0.x + d1.x, .35f, d0.y + d1.y).normalized;
+                Vector3 inDir = new Vector3(-(d0.x + d1.x), .35f, -(d0.y + d1.y)).normalized;
+
+                Vector3 ob0 = new Vector3(d0.x * outerBot, botY, d0.y * outerBot);
+                Vector3 ob1 = new Vector3(d1.x * outerBot, botY, d1.y * outerBot);
+                Vector3 ot0 = new Vector3(d0.x * outerTop, topY, d0.y * outerTop);
+                Vector3 ot1 = new Vector3(d1.x * outerTop, topY, d1.y * outerTop);
+                Vector3 it0 = new Vector3(d0.x * innerTop, topY, d0.y * innerTop);
+                Vector3 it1 = new Vector3(d1.x * innerTop, topY, d1.y * innerTop);
+                Vector3 ib0 = new Vector3(d0.x * innerBot, botY, d0.y * innerBot);
+                Vector3 ib1 = new Vector3(d1.x * innerBot, botY, d1.y * innerBot);
+
+                AddFacingQuad(verts, norms, tris, it0, ot0, ot1, it1, Vector3.up);
+                AddFacingQuad(verts, norms, tris, ot0, ob0, ob1, ot1, outDir);
+                AddFacingQuad(verts, norms, tris, ib0, it0, it1, ib1, inDir);
+            }
+        }
+
+        static void AddDiamondPyramid(List<Vector3> verts, List<Vector3> norms, List<int> tris,
+            float radius, float botY, float peakY)
+        {
+            Vector3 apex = new Vector3(0f, peakY, 0f);
+            for (int i = 0; i < 4; i++)
+            {
+                int next = (i + 1) & 3;
+                Vector2 d0 = DiamondDirs[i];
+                Vector2 d1 = DiamondDirs[next];
+                Vector3 a = new Vector3(d0.x * radius, botY, d0.y * radius);
+                Vector3 b = new Vector3(d1.x * radius, botY, d1.y * radius);
+                Vector3 expected = new Vector3(d0.x + d1.x, 1.2f, d0.y + d1.y).normalized;
+                AddFacingTri(verts, norms, tris, apex, a, b, expected);
+            }
+        }
+
+        static void AddFacingQuad(List<Vector3> verts, List<Vector3> norms, List<int> tris,
+            Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 expectedOut)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            if (Vector3.Dot(n, expectedOut) < 0f)
+            {
+                (b, d) = (d, b);
+                n = -n;
+            }
+            n = n.sqrMagnitude > 1e-8f ? n.normalized : expectedOut;
+            int idx = verts.Count;
+            verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+            norms.Add(n); norms.Add(n); norms.Add(n); norms.Add(n);
+            tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
+            tris.Add(idx); tris.Add(idx + 2); tris.Add(idx + 3);
+        }
+
+        static void AddFacingTri(List<Vector3> verts, List<Vector3> norms, List<int> tris,
+            Vector3 a, Vector3 b, Vector3 c, Vector3 expectedOut)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            if (Vector3.Dot(n, expectedOut) < 0f)
+            {
+                (b, c) = (c, b);
+                n = -n;
+            }
+            n = n.sqrMagnitude > 1e-8f ? n.normalized : expectedOut;
+            int idx = verts.Count;
+            verts.Add(a); verts.Add(b); verts.Add(c);
+            norms.Add(n); norms.Add(n); norms.Add(n);
+            tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
+        }
+
         public void Dispose()
         {
             if (knightGraph.IsValid()) knightGraph.Destroy();
             for (int i = 0; i < mimicSlots.Length; i++)
                 mimicSlots[i]?.Dispose();
-            foreach (var asset in owned) Object.Destroy(asset);
+            if (belt) Object.Destroy(belt.gameObject);
+            if (leftTorchLight) Object.Destroy(leftTorchLight.gameObject);
+            if (rightTorchLight) Object.Destroy(rightTorchLight.gameObject);
+            if (accentPointLight) Object.Destroy(accentPointLight.gameObject);
+            foreach (var asset in owned)
+                if (asset) Object.Destroy(asset);
         }
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Horse.Core;
 using UnityEngine;
@@ -14,6 +15,9 @@ namespace Horse.Gameplay
     public sealed class HorseGame : MonoBehaviour
     {
         [SerializeField] ThemeData theme;
+        [SerializeField] ThemeData secondaryTheme;
+        [SerializeField] BackgroundTheme backgroundOverride;
+        [SerializeField] int tilePresetIndex;
         [SerializeField] JuiceSettings juice = JuiceSettings.CreateDefault();
 
         const float BufferSeconds = .1f;
@@ -30,11 +34,14 @@ namespace Horse.Gameplay
         const int SfxPoolSize = 4;
 
         readonly GameParams rules = GameParams.CreateDefault();
+        readonly Dictionary<int, RowData> liveRows = new Dictionary<int, RowData>(32);
+        ThemeData defaultTheme;
         PlayerProfile profile;
         string profilePath;
         GameSession session;
         RunStatsStore stats;
         RibbonView ribbon;
+        SkyBackdropView skyBackdrop;
         RideHud hud;
         Camera view;
         UniversalAdditionalCameraData urpCam;
@@ -45,6 +52,12 @@ namespace Horse.Gameplay
         RideAudioSynth audioSynth;
         InputAction press;
         MoveResult flight;
+        WindowInfo lastWindow;
+        bool hasLastWindow;
+        int currentRunSeed = 1337;
+        int appliedPresetIndex = -1;
+        BackgroundTheme appliedBackground;
+        ThemeData appliedTheme;
         Vector2 queuedTap;
         double expires, waitingSeconds;
         long firstMoveMs;
@@ -69,23 +82,46 @@ namespace Horse.Gameplay
         bool jumping, buffered, pendingEnd, summary, courageArmed;
         bool sawClosedMimicFork, inMimicPhase;
         int currentMimicConfidence;
-        Color backgroundMimic, fogCalm, fogMimic;
+        Color backgroundCalm, backgroundMimic, fogCalm, fogMimic;
         Vector3 cameraHome;
         Quaternion cameraHomeRot;
+
+        public ThemeData ActiveTheme => theme;
+        public ThemeData SecondaryTheme => secondaryTheme;
+        public BackgroundTheme ActiveBackground => backgroundOverride ? backgroundOverride : (theme ? theme.backgroundTheme : null);
+        public int ActiveTilePresetIndex => ribbon != null ? ribbon.CurrentTilePresetIndex : tilePresetIndex;
+        public bool IsInIntro => inIntro;
+        public bool IsJumping => jumping;
+        public bool IsSummary => summary;
+        public bool IsInMimicPhase => inMimicPhase;
+        public bool HasOpenMimic => hasLastWindow && lastWindow.IsOpenPrediction && !pendingEnd;
+
+        public IReadOnlyList<LegalMove> GetCurrentLegalMoves() => session != null ? session.GetLegalMoves() : Array.Empty<LegalMove>();
+
+        public bool ExecuteLegalMove(JumpDir dir)
+        {
+            if (session == null || inIntro || pendingEnd || summary || jumping) return false;
+            return session.TryMove(dir).Landed;
+        }
 
         void Awake()
         {
             Application.targetFrameRate = 60;
             Screen.orientation = ScreenOrientation.Portrait;
-            var defaults = Resources.Load<ThemeData>("Dusk");
-            if (!theme) theme = defaults;
+            var dreamRes = Resources.Load<ThemeData>("Dream");
+            var dungeonRes = Resources.Load<ThemeData>("Dungeon");
+            if (!dungeonRes) dungeonRes = Resources.Load<ThemeData>("Dusk");
+            defaultTheme = dreamRes ? dreamRes : dungeonRes;
+            if (!theme) theme = defaultTheme;
+            if (!secondaryTheme)
+                secondaryTheme = theme == dreamRes ? dungeonRes : dreamRes;
             if (theme && theme.juice != null && theme.juice.jumpArcHeight > .01f) juice = theme.juice;
             if (juice == null || juice.jumpArcHeight <= .01f) juice = JuiceSettings.CreateDefault();
-            backgroundMimic = Color.Lerp(theme.background, new Color(.14f, .04f, .12f, 1f), .62f);
-            fogCalm = theme.fogColor.a > 0 ? theme.fogColor : new Color32(11, 27, 36, 255);
-            fogMimic = theme.fogMimicColor.a > 0 ? theme.fogMimicColor : new Color32(28, 13, 28, 255);
+            tilePresetIndex = theme ? theme.defaultTilePresetIndex : 0;
+
             audioSynth = new RideAudioSynth(juice.baseChimeHz);
-            BuildCamera(defaults);
+            BuildCamera(defaultTheme);
+            skyBackdrop = new SkyBackdropView(transform, view);
             sfxPool = new AudioSource[SfxPoolSize];
             for (int i = 0; i < SfxPoolSize; i++)
             {
@@ -93,8 +129,12 @@ namespace Horse.Gameplay
                 src.playOnAwake = false;
                 sfxPool[i] = src;
             }
-            ribbon = new RibbonView(transform, theme, defaults, rules.Columns);
+            ribbon = new RibbonView(transform, theme, defaultTheme, rules.Columns);
             hud = new RideHud(transform, theme, rules.CourageStreak);
+            appliedTheme = theme;
+            ApplyThemeEnvironment();
+            SyncTilePresetVisuals(tilePresetIndex);
+
             stats = new RunStatsStore(Application.persistentDataPath);
             profilePath = Path.Combine(Application.persistentDataPath, "player-profile.json");
             profile = LoadProfile();
@@ -102,6 +142,139 @@ namespace Horse.Gameplay
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
             Restart();
+        }
+
+        public void SetTilePreset(int index)
+        {
+            if (ribbon == null || ribbon.TilePresetCount == 0) return;
+            int wrapped = ((index % ribbon.TilePresetCount) + ribbon.TilePresetCount) % ribbon.TilePresetCount;
+            tilePresetIndex = wrapped;
+            SyncTilePresetVisuals(wrapped);
+#if DEVELOPMENT_BUILD
+            Debug.Log($"RideTilePreset idx={wrapped} id={ribbon.CurrentTilePreset.id} name={ribbon.CurrentTilePreset.displayName}");
+#endif
+        }
+
+        public void CycleTilePreset()
+        {
+            if (ribbon == null || ribbon.TilePresetCount < 2) return;
+            SetTilePreset(ribbon.CurrentTilePresetIndex + 1);
+        }
+
+        void SyncTilePresetVisuals(int index)
+        {
+            if (ribbon == null) return;
+            ribbon.ApplyTilePreset(index);
+            appliedPresetIndex = ribbon.CurrentTilePresetIndex;
+            tilePresetIndex = appliedPresetIndex;
+            bool showPill = theme && theme.useJellyTiles && ribbon.TilePresetCount >= 2;
+            hud?.SetTilePresetLabel(ribbon.CurrentTilePreset.shortLabel, appliedPresetIndex != 0, showPill);
+        }
+
+        public void SetBackgroundTheme(BackgroundTheme bg)
+        {
+            backgroundOverride = bg;
+            ApplyThemeEnvironment();
+            SyncPhaseBackdrop();
+#if DEVELOPMENT_BUILD
+            Debug.Log($"RideBackground name={(ActiveBackground ? ActiveBackground.displayName : "None")}");
+#endif
+        }
+
+        public void ToggleTheme()
+        {
+            if (!secondaryTheme) return;
+            ThemeData next = secondaryTheme;
+            secondaryTheme = theme;
+            SetTheme(next);
+        }
+
+        /// <summary>
+        /// Live-switches between themes (e.g. Dream <-> Dungeon) without restarting the current run.
+        /// </summary>
+        public void SetTheme(ThemeData newTheme)
+        {
+            if (!newTheme || newTheme == appliedTheme) return;
+            theme = newTheme;
+            appliedTheme = newTheme;
+            if (theme.juice != null && theme.juice.jumpArcHeight > .01f) juice = theme.juice;
+            tilePresetIndex = theme.defaultTilePresetIndex;
+
+            // Rebuild RibbonView and rehydrate live rows & knight state seamlessly without resetting session
+            ribbon?.Dispose();
+            ribbon = new RibbonView(transform, theme, defaultTheme, rules.Columns);
+            ribbon.SetFastMode(fastMode);
+            ribbon.ResetRows(currentRunSeed);
+
+            foreach (var kv in liveRows)
+                ribbon.SpawnRow(kv.Value);
+
+            if (session != null)
+            {
+                ribbon.SetMimicPhase(inMimicPhase);
+                ribbon.SweepBefore(Mathf.Max(session.SweepRow, session.Horse.Row - 1));
+                ribbon.Pose(session.Horse.Col, session.Horse.Row, 0f, 0f, scroll);
+                if (hasLastWindow && !pendingEnd && !jumping)
+                {
+                    var moves = session.GetLegalMoves();
+                    ribbon.ShowMoves(moves, lastWindow.IsFork, lastWindow.IsOpenPrediction ? lastWindow.OpenPrediction : null);
+                }
+                ribbon.UpdateMarkVisibility(session.Horse, snapReveal: true);
+            }
+
+            hud?.ApplyTheme(theme);
+            SyncTilePresetVisuals(tilePresetIndex);
+            ApplyThemeEnvironment();
+            FitCamera();
+            SyncPhaseBackdrop();
+#if DEVELOPMENT_BUILD
+            Debug.Log($"RideTheme switched to={theme.themeName} floating={theme.floatingBoard}");
+#endif
+        }
+
+        void ApplyThemeEnvironment()
+        {
+            if (!theme) return;
+            VolumeProfile postProfile = theme.postProcessProfile
+                ? theme.postProcessProfile
+                : (defaultTheme ? defaultTheme.postProcessProfile : null);
+            if (postVolume && postProfile)
+                postVolume.sharedProfile = postProfile;
+
+            BackgroundTheme bg = ActiveBackground;
+            appliedBackground = bg;
+
+            if (theme.floatingBoard && bg != null)
+            {
+                skyBackdrop?.ApplyBackground(bg, keyLight, fastMode);
+                backgroundCalm = theme.hudTopBackdrop.a > .01f ? theme.hudTopBackdrop : bg.zenithColor;
+                backgroundMimic = Color.Lerp(backgroundCalm, bg.mimicTintColor, .58f);
+                fogCalm = bg.horizonFogColor;
+                fogMimic = Color.Lerp(bg.horizonFogColor, bg.mimicTintColor, .52f);
+                if (view) view.backgroundColor = bg.abyssSkyColor;
+            }
+            else
+            {
+                skyBackdrop?.SetVisible(false);
+                backgroundCalm = theme.hudTopBackdrop.a > .01f ? theme.hudTopBackdrop : theme.background;
+                backgroundMimic = Color.Lerp(backgroundCalm, new Color(.14f, .04f, .12f, 1f), .62f);
+                fogCalm = theme.fogColor.a > 0 ? theme.fogColor : new Color32(11, 27, 36, 255);
+                fogMimic = theme.fogMimicColor.a > 0 ? theme.fogMimicColor : new Color32(28, 13, 28, 255);
+                if (view) view.backgroundColor = fogCalm;
+                if (keyLight)
+                {
+                    keyLight.color = theme.sunlight;
+                    keyLight.intensity = fastMode ? theme.intensity * 1.18f : theme.intensity;
+                    keyLight.transform.rotation = Quaternion.Euler(theme.lightAngles);
+                }
+                RenderSettings.ambientMode = AmbientMode.Flat;
+                RenderSettings.ambientLight = new Color(.22f, .34f, .40f);
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.Linear;
+                RenderSettings.fogColor = fogCalm;
+                RenderSettings.fogStartDistance = 22.5f;
+                RenderSettings.fogEndDistance = 32.5f;
+            }
         }
 
         void InitQualityMode()
@@ -118,7 +291,12 @@ namespace Horse.Gameplay
             if (urpCam) urpCam.renderPostProcessing = !fast;
             if (view) view.allowHDR = !fast;
             if (postVolume) postVolume.enabled = !fast;
-            if (keyLight) keyLight.intensity = fast ? theme.intensity * 1.18f : theme.intensity;
+            if (keyLight)
+            {
+                BackgroundTheme bg = ActiveBackground;
+                float baseIntensity = (theme.floatingBoard && bg != null) ? bg.keyLightIntensity : theme.intensity;
+                keyLight.intensity = fast ? baseIntensity * 1.14f : baseIntensity;
+            }
             ribbon?.SetFastMode(fast);
             hud?.SetQualityMode(fast);
 #if DEVELOPMENT_BUILD
@@ -229,7 +407,7 @@ namespace Horse.Gameplay
             view.allowHDR = true;
             view.allowMSAA = false;
             view.nearClipPlane = 1f;
-            view.farClipPlane = 64f;
+            view.farClipPlane = 80f;
 
             // Enable URP Post-Processing (Bloom, ACES Tonemapping, Color Grading, Vignette) + fast mobile FXAA
             urpCam = rig.AddComponent<UniversalAdditionalCameraData>();
@@ -241,21 +419,19 @@ namespace Horse.Gameplay
             VolumeProfile postProfile = theme.postProcessProfile
                 ? theme.postProcessProfile
                 : (defaults ? defaults.postProcessProfile : null);
-            if (postProfile)
-            {
-                var volGo = new GameObject("PostProcessVolume");
-                volGo.transform.SetParent(transform, false);
-                postVolume = volGo.AddComponent<Volume>();
-                postVolume.isGlobal = true;
-                postVolume.priority = 1f;
-                postVolume.sharedProfile = postProfile;
-            }
+            var volGo = new GameObject("PostProcessVolume");
+            volGo.transform.SetParent(transform, false);
+            postVolume = volGo.AddComponent<Volume>();
+            postVolume.isGlobal = true;
+            postVolume.priority = 1f;
+            if (postProfile) postVolume.sharedProfile = postProfile;
 
-            cameraHomeRot = Quaternion.Euler(CameraPitchDeg, 0, 0);
+            float pitchDeg = theme && theme.cameraPitchDeg > 10f ? theme.cameraPitchDeg : CameraPitchDeg;
+            cameraHomeRot = Quaternion.Euler(pitchDeg, 0, 0);
             rig.transform.rotation = cameraHomeRot;
             FitCamera();
 
-            // Key directional light (cool-teal moonlight tint matching dungeon art direction)
+            // Key directional light (driven by active BackgroundTheme in Dream, or theme.sunlight in Dungeon)
             keyLight = new GameObject("Key light").AddComponent<Light>();
             keyLight.transform.SetParent(transform, false);
             keyLight.type = LightType.Directional;
@@ -263,27 +439,20 @@ namespace Horse.Gameplay
             keyLight.intensity = theme.intensity;
             keyLight.shadows = LightShadows.None;
             keyLight.transform.rotation = Quaternion.Euler(theme.lightAngles);
-
-            // Subtle atmospheric dungeon distance fog
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(.22f, .34f, .40f);
-            RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = fogCalm;
-            RenderSettings.fogStartDistance = 22.5f;
-            RenderSettings.fogEndDistance = 32.5f;
         }
 
         void FitCamera()
         {
-            // Perspective 56 deg behind-above camera: volumetric walls/torches/jaws/knight,
-            // knight locked in the bottom quarter with at most 1 passed row below him.
+            float pitchDeg = theme && theme.cameraPitchDeg > 10f ? theme.cameraPitchDeg : CameraPitchDeg;
+            float sideMargin = theme && theme.cameraSideMargin > .1f ? theme.cameraSideMargin : .82f;
+            cameraHomeRot = Quaternion.Euler(pitchDeg, 0f, 0f);
+
             float aspect = Mathf.Max(.1f, view.aspect);
             float tanHalfFov = Mathf.Tan(CameraFovDeg * .5f * Mathf.Deg2Rad);
-            float sinPitch = Mathf.Sin(CameraPitchDeg * Mathf.Deg2Rad);
-            float cosPitch = Mathf.Cos(CameraPitchDeg * Mathf.Deg2Rad);
+            float sinPitch = Mathf.Sin(pitchDeg * Mathf.Deg2Rad);
+            float cosPitch = Mathf.Cos(pitchDeg * Mathf.Deg2Rad);
 
-            float halfWidthAtKnight = rules.Columns * .5f + .82f; // 5 tiles + curbs + walls + torches
+            float halfWidthAtKnight = rules.Columns * .5f + sideMargin;
             float depthAtKnight = halfWidthAtKnight / (tanHalfFov * aspect);
             float rowViewportHeight = sinPitch / (2f * depthAtKnight * tanHalfFov);
             float knightViewportY = Mathf.Clamp(.055f + 1.55f * rowViewportHeight, .14f, .21f);
@@ -329,7 +498,10 @@ namespace Horse.Gameplay
 
             hud.Reset();
             hud.ShowTutorial(false); // Shown right after intro fly-in finishes
+            liveRows.Clear();
+            hasLastWindow = false;
             int runSeed = Random.Range(0, int.MaxValue);
+            currentRunSeed = runSeed;
             ribbon.ResetRows(runSeed);
             scroll = 0;
             FitCamera();
@@ -339,7 +511,7 @@ namespace Horse.Gameplay
 
             // Core 0.4.1: explicitly pass profile.RunsPlayed for soft-start / newbie forgiveness
             session = new GameSession(runSeed, profile, rules, runsPlayed: profile.RunsPlayed);
-            session.OnRowSpawned += ribbon.SpawnRow;
+            session.OnRowSpawned += HandleRowSpawned;
             session.OnWindowStarted += ShowMoves;
             session.OnMoved += BeginJump;
             session.OnGameOver += GameOver;
@@ -349,14 +521,31 @@ namespace Horse.Gameplay
             ribbon.UpdateMarkVisibility(session.Horse, snapReveal: true);
             ribbon.SetStartPulse(false);
             ApplyCameraPose(0f); // Position immediately at intro start frame
+            skyBackdrop?.Tick(view, 0f, scroll, ribbon.MimicTintBlend);
             UpdateStatus();
 #if DEVELOPMENT_BUILD
             Debug.Log($"RideSession seed={runSeed} runsPlayed={profile.RunsPlayed} newbie={session.IsNewbieRun}");
 #endif
         }
 
+        void HandleRowSpawned(RowData data)
+        {
+            liveRows[data.Index] = data;
+            if (liveRows.Count > 28)
+            {
+                int minKeep = data.Index - 24;
+                var stale = new List<int>(4);
+                foreach (int k in liveRows.Keys)
+                    if (k < minKeep) stale.Add(k);
+                for (int i = 0; i < stale.Count; i++) liveRows.Remove(stale[i]);
+            }
+            ribbon.SpawnRow(data);
+        }
+
         void ShowMoves(WindowInfo window)
         {
+            lastWindow = window;
+            hasLastWindow = true;
             courageArmed = false;
             bool enteringMimic = window.Phase == WavePhase.Mimic;
             if (enteringMimic && !inMimicPhase)
@@ -417,6 +606,11 @@ namespace Horse.Gameplay
         {
             if (context.control.device is not Pointer pointer) return;
             Vector2 position = pointer.position.ReadValue();
+            if (hud.IsPresetTap(position))
+            {
+                CycleTilePreset();
+                return;
+            }
             if (hud.IsQualityTap(position))
             {
                 qualityUserManual = true;
@@ -562,15 +756,39 @@ namespace Horse.Gameplay
         void SyncPhaseBackdrop()
         {
             float blend = ribbon.MimicTintBlend;
-            Color bg = Color.Lerp(theme.background, backgroundMimic, blend);
+            Color hudBg = Color.Lerp(backgroundCalm, backgroundMimic, blend);
             Color fog = Color.Lerp(fogCalm, fogMimic, blend);
-            view.backgroundColor = fog;
+            if (!theme.floatingBoard || ActiveBackground == null)
+                view.backgroundColor = fog;
+            else
+                view.backgroundColor = Color.Lerp(ActiveBackground.abyssSkyColor, ActiveBackground.mimicTintColor, blend * .45f);
             RenderSettings.fogColor = fog;
-            hud.SetMimicEye(currentMimicConfidence, inMimicPhase, bg);
+            hud.SetMimicEye(currentMimicConfidence, inMimicPhase, hudBg);
+        }
+
+        void CheckLiveThemeSwitches()
+        {
+            if (theme && theme != appliedTheme)
+                SetTheme(theme);
+            if (tilePresetIndex != appliedPresetIndex)
+                SyncTilePresetVisuals(tilePresetIndex);
+            BackgroundTheme desiredBg = ActiveBackground;
+            if (desiredBg != appliedBackground)
+                ApplyThemeEnvironment();
+
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.digit1Key.wasPressedThisFrame) SetTilePreset(0);
+                else if (kb.digit2Key.wasPressedThisFrame) SetTilePreset(1);
+                else if (kb.pKey.wasPressedThisFrame) CycleTilePreset();
+                else if (kb.tKey.wasPressedThisFrame) ToggleTheme();
+            }
         }
 
         void Update()
         {
+            CheckLiveThemeSwitches();
             float rawDt = Time.deltaTime;
             float unscaledDt = Time.unscaledDeltaTime;
             SampleQualityAutoGuard(unscaledDt);
@@ -676,6 +894,7 @@ namespace Horse.Gameplay
             ApplyCameraPose(unscaledDt);
 
             ribbon.AnimateVisuals(simDt);
+            skyBackdrop?.Tick(view, unscaledDt, scroll, ribbon.MimicTintBlend);
             SyncPhaseBackdrop();
             if (!inIntro) PlaceTutorial();
             UpdateStatus();
@@ -904,7 +1123,7 @@ namespace Horse.Gameplay
         void DetachSession()
         {
             if (session == null) return;
-            session.OnRowSpawned -= ribbon.SpawnRow;
+            session.OnRowSpawned -= HandleRowSpawned;
             session.OnWindowStarted -= ShowMoves;
             session.OnMoved -= BeginJump;
             session.OnGameOver -= GameOver;
@@ -915,6 +1134,7 @@ namespace Horse.Gameplay
             press?.Dispose();
             DetachSession();
             ribbon?.Dispose();
+            skyBackdrop?.Dispose();
             audioSynth?.Dispose();
         }
     }
