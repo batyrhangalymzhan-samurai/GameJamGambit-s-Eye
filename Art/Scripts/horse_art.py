@@ -64,6 +64,10 @@ THEMES = {
         "Cloud":     ("#F4E4CC", 0.90),
         "IslandRock": ("#5C5670", 0.85),
         "IslandTop": ("#C9A55A", 0.80),
+        "LevelPlate": ("#F3EBDD", 0.40),                  # level map: number plate
+        "LevelTop":  ("#5E6E9E", 0.70),                    # level map: plateau round the plate
+        "PathGlow":  ("#FFC86A", 0.50, {"emit": 2.0}),     # level map: glowing path
+        "Star":      ("#F2C24E", 0.20, {"metal": 1.0}),    # reward star, polished gold
         "PreviewGround": ("#111F26", 1.00),
     },
     # Warm sandstone crypt, mint runes, ghost-green fire.
@@ -90,6 +94,10 @@ THEMES = {
         "Cloud":     ("#E8DCC0", 0.90),
         "IslandRock": ("#6E5E48", 0.85),
         "IslandTop": ("#8FB07A", 0.80),
+        "LevelPlate": ("#EDE3C8", 0.40),
+        "LevelTop":  ("#6E5E48", 0.70),
+        "PathGlow":  ("#9CFFD0", 0.50, {"emit": 2.0}),
+        "Star":      ("#C9B27A", 0.22, {"metal": 1.0}),
         "PreviewGround": ("#1C1712", 1.00),
     },
     # Frozen vault: pale blue stone, violet runes, cold blue fire.
@@ -116,6 +124,10 @@ THEMES = {
         "Cloud":     ("#EEF4FF", 0.90),
         "IslandRock": ("#6C7A90", 0.85),
         "IslandTop": ("#DDE8F4", 0.80),
+        "LevelPlate": ("#F2F7FF", 0.40),
+        "LevelTop":  ("#6C7A90", 0.70),
+        "PathGlow":  ("#BFE6FF", 0.50, {"emit": 2.0}),
+        "Star":      ("#D7E0EA", 0.20, {"metal": 1.0}),
         "PreviewGround": ("#0E1724", 1.00),
     },
 }
@@ -131,6 +143,7 @@ THEMES["dream"].update({
     "IslandRock":    ("#3E4A86", 0.85),        # cobalt shadowed rock
     "IslandTop":     ("#D9A85A", 0.80),        # gold-lit plateau
     "PreviewGround": ("#14205A", 1.00),        # deep cobalt
+    "LevelTop":      ("#7C8CC8", 0.70),        # light cobalt plateau: lets the gold rim read
     "PreviewJellyDark": ("#1C1A22", 0.20),     # preview only: dark board square
 })
 DEFAULT_THEME = "dungeon"
@@ -930,7 +943,10 @@ def flipped_faces(ob):
     bm.from_mesh(ob.data)
     before = [f.normal.copy() for f in bm.faces]
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    flipped = sum(1 for f, n in zip(bm.faces, before) if f.normal.dot(n) < 0)
+    # a face standing alone (every edge open, e.g. a socket's dark disc) has no neighbours to
+    # agree with: recalc picks a side at random, so it is not counted
+    flipped = sum(1 for f, n in zip(bm.faces, before)
+                  if f.normal.dot(n) < 0 and not all(e.is_boundary for e in f.edges))
     bm.free()
     return flipped
 

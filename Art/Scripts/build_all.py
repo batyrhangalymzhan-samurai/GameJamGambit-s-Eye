@@ -13,7 +13,7 @@ sys.path.insert(0, HERE)
 
 ASSETS = ["SM_Tile_Floor", "SM_Tile_Rune", "SM_Tile_Mimic", "SM_Wall", "SM_Torch", "SM_Knight",
           "SM_Column", "SM_Bridge_Edge", "SM_Sarcophagus",
-          "SM_Tile_Soft", "SM_Tile_Mimic_Dream", "SM_Cloud", "SM_Island",
+          "SM_Tile_Soft", "SM_Tile_Mimic_Dream", "SM_Cloud", "SM_Island", "SM_LevelMap",
           "Themes_Preview"]
 
 for name in ASSETS:

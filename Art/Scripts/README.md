@@ -46,6 +46,7 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 | `SM_Tile_Mimic_Dream.py` | `SM_Tile_Mimic_Dream_Eyelid` and `SM_Tile_Mimic_Dream_Maw`; retracting jelly lids with an amber iris or a gold-toothed mouth | 1394 / 1798 | 1–2k |
 | `SM_Cloud.py` | `SM_Cloud_01..04`: Parrish-style cumulus (8–16 m), flat base, smooth normals, `M_Cloud` (one FBX each) | ~1000 each | — |
 | `SM_Island.py` | `SM_Island_01..03`: low floating garden terraces, flat warm lawns, eroded rock shelves and cypress groves | 1334 each | 400–1500 |
+| `SM_LevelMap.py` | level map: `SM_LevelIsland` (+ `_Socket_Number`, `_Socket_Star_1..3` empties, 1 = left as the game camera sees it) and `SM_LevelIsland_Boss`; `SM_LevelPath` (1 m glowing segment, pivot at its start, scale along length); `SM_Star` (faceted gold) | 668 / 948 / 30 / 40 | ≤ 1k |
 | `Themes_Preview.py` | preview only: the whole set in every theme → `Art/Source/Themes_preview.png` | | |
 
 `horse_art.py` is the shared toolkit (themes/materials, mesh primitives, export, preview).

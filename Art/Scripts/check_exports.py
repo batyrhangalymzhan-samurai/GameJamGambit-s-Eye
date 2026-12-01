@@ -46,6 +46,11 @@ EXPECT = {
     "SM_Island_01.fbx": ((400, 1500), ["SM_Island_01"], "centre"),
     "SM_Island_02.fbx": ((400, 1500), ["SM_Island_02"], "centre"),
     "SM_Island_03.fbx": ((400, 1500), ["SM_Island_03"], "centre"),
+    # level map
+    "SM_LevelIsland.fbx": ((300, 1000), ["SM_LevelIsland", "SM_LevelIsland_Socket_Number", "SM_LevelIsland_Socket_Star_1", "SM_LevelIsland_Socket_Star_2", "SM_LevelIsland_Socket_Star_3"], "base"),
+    "SM_LevelIsland_Boss.fbx": ((300, 1000), ["SM_LevelIsland_Boss", "SM_LevelIsland_Boss_Socket_Number", "SM_LevelIsland_Boss_Socket_Star_1", "SM_LevelIsland_Boss_Socket_Star_2", "SM_LevelIsland_Boss_Socket_Star_3"], "base"),
+    "SM_LevelPath.fbx": ((10, 200), ["SM_LevelPath"], "path"),
+    "SM_Star.fbx": ((20, 200), ["SM_Star"], "centre"),
 }
 # Animated files: source .blend, take, objects that must carry keys, clip length, frames to compare.
 ANIMS = {
@@ -314,9 +319,17 @@ def main():
             cx = (min(p.x for p in foot) + max(p.x for p in foot)) / 2
             cy = (min(p.y for p in foot) + max(p.y for p in foot)) / 2
             check(abs(cx) < 0.005 and abs(cy) < 0.005, "pivot at the centre of the base (%.4f, %.4f)" % (cx, cy))
+        elif pivot == "path":  # path segment: pivot at its start, 1 m toward -Y (Unity +Z)
+            check(abs(lo.x + hi.x) < 0.02, "centred in X")
+            check(abs(hi.y) < 1e-3 and abs(lo.y + 1.0) < 1e-3, "runs from y = 0 to -1 m (%.3f..%.3f)" % (lo.y, hi.y))
         elif pivot == "wall":
             check(abs(lo.x + hi.x) < 0.02, "centred in X")
             check(abs(hi.y) < 1e-3, "back of the mounting plate on y = 0 (wall plane)")
+        if fname.startswith("SM_LevelIsland"):
+            sockets = sorted((o for o in objs if "_Socket_Star_" in o.name), key=lambda o: o.name)
+            xs = [o.matrix_world.translation.x for o in sockets]
+            check(len(xs) == 3 and xs[0] > xs[1] > xs[2],
+                  "star sockets 1-2-3 run left to right as the game camera sees them (+X is left)")
         if fname == "SM_Knight.fbx":
             check(abs(hi.z - 1.24) < 0.03, "height %.3f m (1.24 agreed)" % hi.z)
             check(hi.y > 0 > lo.y and abs(lo.y) > abs(hi.y) - 0.1,
