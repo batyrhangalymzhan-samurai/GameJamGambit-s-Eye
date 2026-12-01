@@ -10,11 +10,11 @@ namespace Horse.Gameplay
         const float TopZoneHeight = HeaderBottom + EyeDeckHeight + 8;
         const float FeedbackSeconds = .66f;
 
-        readonly RectTransform canvasRect, safe, topBackdrop, track, fill, exportButton, tutorial;
+        readonly RectTransform canvasRect, safe, topBackdrop, track, fill, exportButton, qualityButton, tutorial;
         readonly RectTransform[] sparks = new RectTransform[8];
         readonly Image[] eyeSegments = new Image[5];
-        readonly Image eyeRecess, eyeDivider, flash;
-        readonly Text counter, streak, result, total, guessed, bluffs, style, exportStatus;
+        readonly Image eyeRecess, eyeDivider, qualityBg, flash;
+        readonly Text counter, streak, qualityLabel, result, total, guessed, bluffs, style, exportStatus;
         readonly GameObject card;
         readonly ThemeData theme;
         readonly Font font;
@@ -112,6 +112,15 @@ namespace Horse.Gameplay
             Place(pupil.rectTransform, Vector2.one * .5f, Vector2.zero, new Vector2(14f, 14f), Vector2.one * .5f);
             pupil.rectTransform.localRotation = Quaternion.Euler(0, 0, 45f);
             eyeSegments[seg] = pupil;
+
+            // Compact Quality toggle pill (High / Fast mode) neatly docked right of the Mimic Eye, above the ribbon
+            qualityBg = Panel(safe, "Quality toggle", new Color(.065f, .14f, .175f, 1f));
+            qualityButton = qualityBg.rectTransform;
+            Place(qualityButton, new Vector2(1, 1), new Vector2(-12, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
+                new Vector2(94, 28), new Vector2(1, .5f));
+            qualityLabel = Label(qualityButton, "FX: МАКС", 11, theme.mint, TextAnchor.MiddleCenter);
+            qualityLabel.fontStyle = FontStyle.Bold;
+            Stretch(qualityLabel.rectTransform);
 
             tutorial = Panel(canvasRect, "First moves", new Color(.035f, .09f, .13f, 1f)).rectTransform;
             Place(tutorial, new Vector2(.5f, .60f), Vector2.zero, new Vector2(354, 46), Vector2.one * .5f);
@@ -355,6 +364,33 @@ namespace Horse.Gameplay
 
         public bool IsExportTap(Vector2 position) =>
             exportButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(exportButton, position);
+
+        public bool IsQualityTap(Vector2 position) =>
+            qualityButton.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(qualityButton, position);
+
+        public void SetQualityMode(bool fastMode)
+        {
+            if (fastMode)
+            {
+                qualityBg.color = new Color(.14f, .13f, .09f, 1f);
+                qualityLabel.color = theme.amber;
+                qualityLabel.text = "FX: БЫСТР";
+            }
+            else
+            {
+                qualityBg.color = new Color(.065f, .14f, .175f, 1f);
+                qualityLabel.color = theme.mint;
+                qualityLabel.text = "FX: МАКС";
+            }
+        }
+
+#if DEVELOPMENT_BUILD
+        public Vector2 QualityButtonScreenCenter()
+        {
+            Vector3 world = qualityButton.TransformPoint(qualityButton.rect.center);
+            return new Vector2(world.x, Screen.height - world.y);
+        }
+#endif
 
         public void ShowStatsSaveError() => exportStatus.text = "Статистику пока не удалось записать";
 

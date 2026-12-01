@@ -25,7 +25,10 @@ internal static class ConfigureArtAssets
         "SM_Tile_Floor_03.fbx",
         "SM_Tile_Rune.fbx",
         "SM_Wall.fbx",
-        "SM_Torch.fbx"
+        "SM_Torch.fbx",
+        "SM_Column.fbx",
+        "SM_Bridge_Edge.fbx",
+        "SM_Sarcophagus.fbx"
     };
 
     public static void ConfigureAndWire()
@@ -65,6 +68,9 @@ internal static class ConfigureArtAssets
         dusk.mimicTileModel = RequireModel(mimicPath);
         dusk.wallModel = RequireModel($"{ModelsRoot}/SM_Wall.fbx");
         dusk.torchModel = RequireModel($"{ModelsRoot}/SM_Torch.fbx");
+        dusk.columnModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Column.fbx");
+        dusk.bridgeEdgeModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Bridge_Edge.fbx");
+        dusk.sarcophagusModel = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsRoot}/SM_Sarcophagus.fbx");
         dusk.mimicBiteClip = FindAnimationClip(mimicPath, "A_Mimic_Bite");
         dusk.postProcessProfile = postProfile;
         dusk.lightPoolShader = AssetDatabase.LoadAssetAtPath<Shader>(LightPoolShaderPath);
@@ -82,7 +88,7 @@ internal static class ConfigureArtAssets
                 throw new Exception($"AnimationClip 'A_Knight_Land' not found inside {knightPath}");
         }
 
-        // Concept-faithful dark teal dungeon palette with warm amber & cyan-mint accents
+        // Concept-faithful dark teal dungeon palette + exact PBR targets from Art/Scripts/README.md
         dusk.background = new Color32(10, 22, 29, 255);
         dusk.fogColor = new Color32(11, 27, 36, 255);
         dusk.fogMimicColor = new Color32(28, 13, 28, 255);
@@ -92,30 +98,36 @@ internal static class ConfigureArtAssets
         dusk.stoneDarkColor = new Color32(10, 19, 24, 255);
         dusk.ivory = new Color32(246, 232, 200, 255);
         dusk.mint = new Color32(108, 255, 214, 255);
-        dusk.amber = new Color32(255, 184, 72, 255);
+        dusk.amber = new Color32(255, 177, 70, 255);          // M_Rune #FFB146
         dusk.danger = new Color32(255, 72, 76, 255);
         dusk.bluffGlow = new Color32(209, 164, 255, 255);
         dusk.fleshColor = new Color32(184, 46, 59, 255);
         dusk.throatColor = new Color32(28, 7, 14, 255);
-        dusk.eyeColor = new Color32(255, 222, 92, 255);
+        dusk.eyeColor = new Color32(255, 169, 58, 255);       // M_Eye #FFA93A
         dusk.woodColor = new Color32(94, 62, 38, 255);
         dusk.metalColor = new Color32(66, 74, 79, 255);
         dusk.clothColor = new Color32(46, 33, 24, 255);
-        dusk.flameColor = new Color32(115, 255, 224, 255);
-        dusk.torchWarmGlow = new Color32(255, 162, 68, 255);
-        dusk.torchCoolGlow = new Color32(82, 238, 208, 255);
-        dusk.knightBodyColor = new Color32(242, 230, 206, 255);
-        dusk.knightAccentColor = new Color32(238, 174, 62, 255);
+        dusk.flameColor = new Color32(63, 224, 196, 255);     // M_Flame #3FE0C4
+        dusk.flameCoreColor = new Color32(239, 255, 252, 255);// M_FlameCore #EFFFFC
+        dusk.glowColor = new Color32(63, 224, 196, 255);      // M_Glow #3FE0C4
+        dusk.trimColor = new Color32(217, 164, 65, 255);      // M_Trim #D9A441
+        dusk.waxColor = new Color32(236, 224, 200, 255);      // M_Wax
+        dusk.candleFlameColor = new Color32(255, 177, 59, 255);// M_CandleFlame #FFB13B
+        dusk.torchWarmGlow = new Color32(255, 168, 68, 255);
+        dusk.torchCoolGlow = new Color32(63, 224, 196, 255);
+        dusk.knightBodyColor = new Color32(243, 233, 214, 255);// M_Knight_Body #F3E9D6
+        dusk.knightAccentColor = new Color32(233, 180, 76, 255);// M_Knight_Accent #E9B44C
         dusk.knightRimColor = new Color32(170, 255, 238, 255);
-        dusk.sunlight = new Color32(206, 232, 244, 255);
-        dusk.intensity = 1.15f;
+        dusk.sunlight = new Color32(212, 234, 244, 255);
+        dusk.intensity = 1.18f;
         dusk.lightAngles = new Vector3(54, -28, 0);
 
         EditorUtility.SetDirty(dusk);
         AssetDatabase.SaveAssets();
 
         Debug.Log($"[ConfigureArtAssets] URP + PostProcess + Dusk.asset wired! Pipeline='{GraphicsSettings.defaultRenderPipeline?.name}', " +
-                  $"Mimic='{dusk.mimicBiteClip.name}', Knight='{(dusk.knightLandClip ? dusk.knightLandClip.name : "none")}', Floor00={(dusk.intactFloorTileModel != null)}");
+                  $"Mimic='{dusk.mimicBiteClip.name}', Knight='{(dusk.knightLandClip ? dusk.knightLandClip.name : "none")}', " +
+                  $"Floor00={(dusk.intactFloorTileModel != null)}, Column={(dusk.columnModel != null)}, Bridge={(dusk.bridgeEdgeModel != null)}, Sarcophagus={(dusk.sarcophagusModel != null)}");
     }
 
     static void EnsureUrpPipeline(VolumeProfile postProfile)

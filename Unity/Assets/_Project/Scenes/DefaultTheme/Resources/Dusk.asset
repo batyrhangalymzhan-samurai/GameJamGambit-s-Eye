@@ -26,6 +26,9 @@ MonoBehaviour:
   knightLandClip: {fileID: 2082636327407961724, guid: 28d460b1a1e934109aa479db8a8087a3, type: 3}
   wallModel: {fileID: 919132149155446097, guid: 327f0110f138a415bbd296006652454b, type: 3}
   torchModel: {fileID: 919132149155446097, guid: e75d849a7e03b456f9c960443174292a, type: 3}
+  columnModel: {fileID: 919132149155446097, guid: 4a1c1e0f649bb4a1e8165ba04af26364, type: 3}
+  bridgeEdgeModel: {fileID: 919132149155446097, guid: 97f3b45cb9488405bacb1c8016111de7, type: 3}
+  sarcophagusModel: {fileID: 919132149155446097, guid: 8a0f29626f353498db840a5814eb69ab, type: 3}
   postProcessProfile: {fileID: 11400000, guid: c932a9c655936453c82208cd0febbcc8, type: 2}
   lightPoolShader: {fileID: 4800000, guid: 25eae4c4e01d64b45a3a8de499e1d66a, type: 3}
   tileDark: {fileID: 2100000, guid: aa859fe09c2b4cfba3ab3b1a101d9724, type: 2}
@@ -44,23 +47,28 @@ MonoBehaviour:
   stoneDarkColor: {r: 0.039215688, g: 0.07450981, b: 0.09411765, a: 1}
   ivory: {r: 0.9647059, g: 0.9098039, b: 0.78431374, a: 1}
   mint: {r: 0.42352942, g: 1, b: 0.8392157, a: 1}
-  amber: {r: 1, g: 0.72156864, b: 0.28235295, a: 1}
+  amber: {r: 1, g: 0.69411767, b: 0.27450982, a: 1}
   danger: {r: 1, g: 0.28235295, b: 0.29803923, a: 1}
   bluffGlow: {r: 0.81960785, g: 0.6431373, b: 1, a: 1}
   fleshColor: {r: 0.72156864, g: 0.18039216, b: 0.23137255, a: 1}
   throatColor: {r: 0.10980392, g: 0.02745098, b: 0.05490196, a: 1}
-  eyeColor: {r: 1, g: 0.87058824, b: 0.36078432, a: 1}
+  eyeColor: {r: 1, g: 0.6627451, b: 0.22745098, a: 1}
   woodColor: {r: 0.36862746, g: 0.24313726, b: 0.14901961, a: 1}
   metalColor: {r: 0.25882354, g: 0.2901961, b: 0.30980393, a: 1}
   clothColor: {r: 0.18039216, g: 0.12941177, b: 0.09411765, a: 1}
-  flameColor: {r: 0.4509804, g: 1, b: 0.8784314, a: 1}
-  torchWarmGlow: {r: 1, g: 0.63529414, b: 0.26666668, a: 1}
-  torchCoolGlow: {r: 0.32156864, g: 0.93333334, b: 0.8156863, a: 1}
-  knightBodyColor: {r: 0.9490196, g: 0.9019608, b: 0.80784315, a: 1}
-  knightAccentColor: {r: 0.93333334, g: 0.68235296, b: 0.24313726, a: 1}
+  flameColor: {r: 0.24705882, g: 0.8784314, b: 0.76862746, a: 1}
+  flameCoreColor: {r: 0.9372549, g: 1, b: 0.9882353, a: 1}
+  glowColor: {r: 0.24705882, g: 0.8784314, b: 0.76862746, a: 1}
+  trimColor: {r: 0.8509804, g: 0.6431373, b: 0.25490198, a: 1}
+  waxColor: {r: 0.9254902, g: 0.8784314, b: 0.78431374, a: 1}
+  candleFlameColor: {r: 1, g: 0.69411767, b: 0.23137255, a: 1}
+  torchWarmGlow: {r: 1, g: 0.65882355, b: 0.26666668, a: 1}
+  torchCoolGlow: {r: 0.24705882, g: 0.8784314, b: 0.76862746, a: 1}
+  knightBodyColor: {r: 0.9529412, g: 0.9137255, b: 0.8392157, a: 1}
+  knightAccentColor: {r: 0.9137255, g: 0.7058824, b: 0.29803923, a: 1}
   knightRimColor: {r: 0.6666667, g: 1, b: 0.93333334, a: 1}
-  sunlight: {r: 0.80784315, g: 0.9098039, b: 0.95686275, a: 1}
-  intensity: 1.15
+  sunlight: {r: 0.83137256, g: 0.91764706, b: 0.95686275, a: 1}
+  intensity: 1.18
   lightAngles: {x: 54, y: -28, z: 0}
   jump: {fileID: 8300000, guid: acf7a9e2b707e488d8f92b4b49afd1ae, type: 3}
   land: {fileID: 8300000, guid: f53367f622507459f8a88e108cf583c7, type: 3}

@@ -23,6 +23,11 @@ namespace Horse.Gameplay
         const float DramaticSlowDuration = .25f;
         const float DramaticSlowScale = .35f;
         const float DeathOrbitDuration = 1.05f;
+        const float QualityProbeWarmup = .60f;
+        const float QualityProbeDuration = 10.0f;
+        const float QualityAutoThresholdFps = 45f;
+        const string PrefQualityManual = "HorseQualityManual";
+        const string PrefFastMode = "HorseFastMode";
 
         readonly GameParams rules = GameParams.CreateDefault();
         PlayerProfile profile;
@@ -32,6 +37,9 @@ namespace Horse.Gameplay
         RibbonView ribbon;
         RideHud hud;
         Camera view;
+        UniversalAdditionalCameraData urpCam;
+        Volume postVolume;
+        Light keyLight;
         AudioSource voice;
         AudioClip fallbackMimicEnter;
         InputAction press;
@@ -47,6 +55,11 @@ namespace Horse.Gameplay
         bool inIntro, inDeathOrbit;
         float introTime, deathOrbitTime;
         float dramaticSlowRemaining, dramaticPushBlend, courageZoomBlend;
+
+        // Adaptive / manual quality mode (High URP Bloom + 3 point lights vs Fast emission + light pools)
+        bool fastMode, qualityUserManual, qualityAutoChecked;
+        float qualityWarmupSeconds, qualityProbeSeconds;
+        int qualityProbeFrames;
 
         bool jumping, buffered, pendingEnd, summary, courageArmed;
         bool sawClosedMimicFork, inMimicPhase;
@@ -73,9 +86,51 @@ namespace Horse.Gameplay
             stats = new RunStatsStore(Application.persistentDataPath);
             profilePath = Path.Combine(Application.persistentDataPath, "player-profile.json");
             profile = LoadProfile();
+            InitQualityMode();
             press = new InputAction("Landing", InputActionType.Button, "<Pointer>/press");
             press.performed += Tap;
             Restart();
+        }
+
+        void InitQualityMode()
+        {
+            qualityUserManual = PlayerPrefs.GetInt(PrefQualityManual, 0) == 1;
+            bool savedFast = qualityUserManual && PlayerPrefs.GetInt(PrefFastMode, 0) == 1;
+            qualityAutoChecked = qualityUserManual;
+            ApplyQualityMode(savedFast, qualityUserManual ? "saved" : "init", 0f);
+        }
+
+        void ApplyQualityMode(bool fast, string reason, float measuredFps)
+        {
+            fastMode = fast;
+            if (urpCam) urpCam.renderPostProcessing = !fast;
+            if (view) view.allowHDR = !fast;
+            if (postVolume) postVolume.enabled = !fast;
+            if (keyLight) keyLight.intensity = fast ? theme.intensity * 1.18f : theme.intensity;
+            ribbon?.SetFastMode(fast);
+            hud?.SetQualityMode(fast);
+#if DEVELOPMENT_BUILD
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            Debug.Log($"RideQuality mode={(fast ? "Fast" : "High")} reason={reason} avgFps={measuredFps.ToString("0.0", culture)}");
+#endif
+        }
+
+        void SampleQualityAutoGuard(float unscaledDt)
+        {
+            if (fastMode || qualityAutoChecked || qualityUserManual) return;
+            if (qualityWarmupSeconds < QualityProbeWarmup)
+            {
+                qualityWarmupSeconds += unscaledDt;
+                return;
+            }
+            qualityProbeSeconds += unscaledDt;
+            qualityProbeFrames++;
+            if (qualityProbeSeconds < QualityProbeDuration) return;
+
+            qualityAutoChecked = true;
+            float avgFps = qualityProbeFrames / Mathf.Max(.1f, qualityProbeSeconds);
+            if (avgFps < QualityAutoThresholdFps)
+                ApplyQualityMode(true, "auto", avgFps);
         }
 
         PlayerProfile LoadProfile()
@@ -159,7 +214,7 @@ namespace Horse.Gameplay
             view.farClipPlane = 64f;
 
             // Enable URP Post-Processing (Bloom, ACES Tonemapping, Color Grading, Vignette) + fast mobile FXAA
-            var urpCam = rig.AddComponent<UniversalAdditionalCameraData>();
+            urpCam = rig.AddComponent<UniversalAdditionalCameraData>();
             urpCam.renderPostProcessing = true;
             urpCam.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
             urpCam.requiresColorOption = CameraOverrideOption.Off;
@@ -172,10 +227,10 @@ namespace Horse.Gameplay
             {
                 var volGo = new GameObject("PostProcessVolume");
                 volGo.transform.SetParent(transform, false);
-                var vol = volGo.AddComponent<Volume>();
-                vol.isGlobal = true;
-                vol.priority = 1f;
-                vol.sharedProfile = postProfile;
+                postVolume = volGo.AddComponent<Volume>();
+                postVolume.isGlobal = true;
+                postVolume.priority = 1f;
+                postVolume.sharedProfile = postProfile;
             }
 
             cameraHomeRot = Quaternion.Euler(CameraPitchDeg, 0, 0);
@@ -183,13 +238,13 @@ namespace Horse.Gameplay
             FitCamera();
 
             // Key directional light (cool-teal moonlight tint matching dungeon art direction)
-            var sun = new GameObject("Key light").AddComponent<Light>();
-            sun.transform.SetParent(transform, false);
-            sun.type = LightType.Directional;
-            sun.color = theme.sunlight;
-            sun.intensity = theme.intensity;
-            sun.shadows = LightShadows.None;
-            sun.transform.rotation = Quaternion.Euler(theme.lightAngles);
+            keyLight = new GameObject("Key light").AddComponent<Light>();
+            keyLight.transform.SetParent(transform, false);
+            keyLight.type = LightType.Directional;
+            keyLight.color = theme.sunlight;
+            keyLight.intensity = theme.intensity;
+            keyLight.shadows = LightShadows.None;
+            keyLight.transform.rotation = Quaternion.Euler(theme.lightAngles);
 
             // Subtle atmospheric dungeon distance fog
             RenderSettings.ambientMode = AmbientMode.Flat;
@@ -197,8 +252,8 @@ namespace Horse.Gameplay
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = fogCalm;
-            RenderSettings.fogStartDistance = 23.5f;
-            RenderSettings.fogEndDistance = 33.5f;
+            RenderSettings.fogStartDistance = 22.5f;
+            RenderSettings.fogEndDistance = 32.5f;
         }
 
         void FitCamera()
@@ -340,6 +395,17 @@ namespace Horse.Gameplay
         {
             if (context.control.device is not Pointer pointer) return;
             Vector2 position = pointer.position.ReadValue();
+            if (hud.IsQualityTap(position))
+            {
+                qualityUserManual = true;
+                qualityAutoChecked = true;
+                bool nextFast = !fastMode;
+                PlayerPrefs.SetInt(PrefQualityManual, 1);
+                PlayerPrefs.SetInt(PrefFastMode, nextFast ? 1 : 0);
+                PlayerPrefs.Save();
+                ApplyQualityMode(nextFast, "manual", 0f);
+                return;
+            }
             if (summary)
             {
                 if (hud.IsExportTap(position))
@@ -394,6 +460,7 @@ namespace Horse.Gameplay
             jumping = true;
             courageArmed |= result.CourageTriggered;
             ribbon.ShowMoves(session.GetLegalMoves(), false);
+            ribbon.SetKnightHeading(result.From, result.To);
             ribbon.ShowJumpTrajectory(result.From, result.To);
             currentMimicConfidence = 0;
             SyncPhaseBackdrop();
@@ -484,6 +551,7 @@ namespace Horse.Gameplay
         {
             float rawDt = Time.deltaTime;
             float unscaledDt = Time.unscaledDeltaTime;
+            SampleQualityAutoGuard(unscaledDt);
             FitCamera();
 
             // Micro slow-motion timer (0.25s real-time on BLUFF or Mimic bite)
@@ -507,7 +575,8 @@ namespace Horse.Gameplay
                     ribbon.SetStartPulse(true);
                     PlaceTutorial();
 #if DEVELOPMENT_BUILD
-                    Debug.Log("RideIntroDone");
+                    Vector2 qPos = hud.QualityButtonScreenCenter();
+                    Debug.Log($"RideIntroDone qualityBtn={Mathf.RoundToInt(qPos.x)},{Mathf.RoundToInt(qPos.y)}");
 #endif
                 }
             }

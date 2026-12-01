@@ -3,7 +3,7 @@ Shader "Horse/Ride Light Pool"
     Properties
     {
         [HDR] _Color ("Pool Color", Color) = (0.4, 0.9, 0.8, 1)
-        _Falloff ("Radial Falloff", Range(0.5, 6.0)) = 2.2
+        _Falloff ("Radial Falloff", Range(0.5, 6.0)) = 2.8
     }
 
     SubShader
@@ -69,8 +69,10 @@ Shader "Horse/Ride Light Pool"
                 UNITY_SETUP_INSTANCE_ID(input);
                 float2 centered = input.uv * 2.0 - 1.0;
                 half dist = length(centered);
-                half mask = pow(saturate(1.0h - dist), _Falloff);
-                half3 col = _Color.rgb * (mask * _Color.a);
+                // Focused sconce hotspot + crisp bounded halo (avoids muddy blobs on floor tiles)
+                half outer = pow(saturate(1.0h - dist), _Falloff);
+                half core = pow(saturate(1.0h - dist * 1.45h), _Falloff * 1.4h) * 0.55h;
+                half3 col = _Color.rgb * ((outer + core) * _Color.a);
                 // Attenuate additive glow with fog so distant pools dissolve softly into mist
                 col = MixFogColor(col, half3(0.0h, 0.0h, 0.0h), input.fogFactor);
                 return half4(col, 1.0h);

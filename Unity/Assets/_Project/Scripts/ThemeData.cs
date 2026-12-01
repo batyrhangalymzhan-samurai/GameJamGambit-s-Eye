@@ -18,6 +18,9 @@ namespace Horse.Gameplay
         public AnimationClip knightLandClip;    // A_Knight_Land for SM_Knight
         public GameObject wallModel;
         public GameObject torchModel;
+        public GameObject columnModel;          // SM_Column (Hall / Crypt pillars)
+        public GameObject bridgeEdgeModel;      // SM_Bridge_Edge (Chasm bridge parapets)
+        public GameObject sarcophagusModel;     // SM_Sarcophagus (Crypt decor with candles)
 
         [Header("URP Post-Processing & Shaders")]
         public VolumeProfile postProcessProfile;
@@ -46,11 +49,16 @@ namespace Horse.Gameplay
         public Color woodColor = new Color32(94, 62, 38, 255);         // M_Wood
         public Color metalColor = new Color32(66, 74, 79, 255);        // M_Metal
         public Color clothColor = new Color32(46, 33, 24, 255);        // M_Cloth
-        public Color flameColor = new Color32(115, 255, 224, 255);     // Concept cyan-mint torch flame (#73FFE0)
-        public Color torchWarmGlow = new Color32(255, 162, 68, 255);   // Warm amber floor/trim light accent
-        public Color torchCoolGlow = new Color32(82, 238, 208, 255);   // Cool turquoise torch light pool
-        public Color knightBodyColor = new Color32(242, 230, 206, 255);// M_Knight_Body
-        public Color knightAccentColor = new Color32(238, 174, 62, 255);// M_Knight_Accent
+        public Color flameColor = new Color32(63, 224, 196, 255);      // M_Flame (#3FE0C4)
+        public Color flameCoreColor = new Color32(239, 255, 252, 255); // M_FlameCore (#EFFFFC)
+        public Color glowColor = new Color32(63, 224, 196, 255);       // M_Glow (#3FE0C4 column slits)
+        public Color trimColor = new Color32(217, 164, 65, 255);       // M_Trim (#D9A441 gold bands/sconces)
+        public Color waxColor = new Color32(236, 224, 200, 255);       // M_Wax (#ECE0C8 candles)
+        public Color candleFlameColor = new Color32(255, 177, 59, 255);// M_CandleFlame (#FFB13B)
+        public Color torchWarmGlow = new Color32(255, 168, 68, 255);   // Warm amber floor/trim light accent
+        public Color torchCoolGlow = new Color32(63, 224, 196, 255);   // Cool turquoise torch light pool
+        public Color knightBodyColor = new Color32(243, 233, 214, 255);// M_Knight_Body (#F3E9D6 glossy ivory)
+        public Color knightAccentColor = new Color32(233, 180, 76, 255);// M_Knight_Accent (#E9B44C polished gold)
         public Color knightRimColor = new Color32(170, 255, 238, 255); // Crisp cyan-ivory backlit rim
 
         [Header("Lighting")]
