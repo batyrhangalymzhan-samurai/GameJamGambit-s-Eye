@@ -56,15 +56,15 @@ def main():
     # The camera looks toward -Y, so screen-right is -X; the wall is turned to face the camera.
     floor = F.build_variant(2, coll, location=(2.6, 0, 0))
     plate, glyph = R.build_rune(coll, location=(1.3, 0, 0))
-    base, far, near, tongue = M.build_mimic(coll)
-    M.animate(far, near, tongue)
+    base, far, near = M.build_mimic(coll)
+    M.animate(far, near)
     wall = W.build_wall(coll, location=(-1.5, -0.1, 0))
     wall.rotation_euler.z = math.pi
     torch, flame = T.build_torch(coll, location=(-1.5, -0.1 + 0.246, 0.66))
     torch.rotation_euler.z = math.pi
     k_root, knight = K.build_knight(coll, location=(3.9, 0, 0))
     column = C.build_column(coll, location=(-2.9, 0, 0))
-    objs = [knight, floor, plate, glyph, base, far, near, tongue, wall, torch, flame, column]
+    objs = [knight, floor, plate, glyph, base, far, near, wall, torch, flame, column]
 
     rig = H.preview_rig(opt.theme)
     bpy.context.view_layer.update()

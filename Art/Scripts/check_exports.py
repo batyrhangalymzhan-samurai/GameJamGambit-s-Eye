@@ -4,7 +4,7 @@ against the art standard: hierarchy, triangle budget, materials, pivot (bottom c
 identity root transforms, and for the animated files (mimic, knight) that the take has the
 right name and length, keys only the intended children and matches the source .blend
 frame by frame. It also checks the closed mimic against the rune tile's plate and looks
-for interpenetration (teeth, tongue, jaws) over the whole bite.
+for interpenetration (teeth, jaws, throat, eye) over the whole bite.
 
   blender -b -P Art/Scripts/check_exports.py
 Exit code 1 if any check fails.
@@ -30,7 +30,7 @@ EXPECT = {
     "SM_Tile_Floor_03.fbx": ((200, 500), ["SM_Tile_Floor_03"], "centre"),
     "SM_Tile_Rune.fbx": ((200, 500), ["SM_Tile_Rune", "SM_Tile_Rune_Glyph"], "centre"),
     "SM_Tile_Mimic.fbx": ((1000, 2000), ["SM_Tile_Mimic", "SM_Tile_Mimic_JawFar",
-                                         "SM_Tile_Mimic_JawNear", "SM_Tile_Mimic_Tongue"], "centre"),
+                                         "SM_Tile_Mimic_JawNear"], "centre"),
     "SM_Wall.fbx": ((0, 1000), ["SM_Wall"], "centre"),
     "SM_Torch.fbx": ((0, 1000), ["SM_Torch", "SM_Torch_Flame"], "wall"),
     "SM_Knight.fbx": ((3000, 5000), ["SM_Knight", "SM_Knight_Body"], "base"),
@@ -41,7 +41,7 @@ EXPECT = {
 # Animated files: source .blend, take, objects that must carry keys, clip length, frames to compare.
 ANIMS = {
     "SM_Tile_Mimic.fbx": ("SM_Tile_Mimic.blend", "A_Mimic_Bite",
-                          ["SM_Tile_Mimic_JawFar", "SM_Tile_Mimic_JawNear", "SM_Tile_Mimic_Tongue"],
+                          ["SM_Tile_Mimic_JawFar", "SM_Tile_Mimic_JawNear"],
                           0.4, (0, 4, 9, 12, 15, 24)),
     "SM_Knight.fbx": ("SM_Knight.blend", "A_Knight_Land", ["SM_Knight_Body"], 0.15, (0, 1, 2, 4, 5, 7, 9)),
 }
@@ -179,9 +179,12 @@ def mimic_design_checks():
     bpy.ops.wm.open_mainfile(filepath=os.path.join(H.SOURCE_DIR, "SM_Tile_Mimic.blend"))
     sc = bpy.context.scene
     O = bpy.data.objects
-    base, far, near, tongue = (O["SM_Tile_Mimic"], O["SM_Tile_Mimic_JawFar"],
-                               O["SM_Tile_Mimic_JawNear"], O["SM_Tile_Mimic_Tongue"])
-    parts = [base, far, near, tongue]
+    base, far, near = O["SM_Tile_Mimic"], O["SM_Tile_Mimic_JawFar"], O["SM_Tile_Mimic_JawNear"]
+    parts = [base, far, near]
+    eye_verts, eye_polys = mesh_world([base], "Eye")
+    eye_top = max(eye_verts[i].z for poly in eye_polys for i in poly)
+    check(eye_polys and eye_top < 0.22 - 0.02,
+          "the single amber eye sits inside the throat, under the closed jaws (top %.3f m)" % eye_top)
     for f in (sc.frame_start, sc.frame_end):
         sc.frame_set(f)
         bpy.context.view_layer.update()
@@ -202,10 +205,8 @@ def mimic_design_checks():
     check(raised and min(raised) == 1, "jaws rise above the plate only while open (frames %d-%d)"
           % (min(raised), max(raised)) if raised else "jaws never open")
 
-    pairs = [("teeth vs frame/throat", (far, near), "Teeth", [base]),
-             ("tongue vs frame/throat (root attachment excluded)", (tongue,), None, [base]),
-             ("far teeth vs tongue", (far,), "Teeth", [tongue]),
-             ("near teeth vs tongue", (near,), "Teeth", [tongue]),
+    pairs = [("teeth vs frame/throat/eye", (far, near), "Teeth", [base]),
+             ("gums vs frame/throat/eye", (far, near), "Flesh", [base]),
              ("far teeth vs near jaw", (far,), "Teeth", [near]),
              ("near teeth vs far jaw", (near,), "Teeth", [far])]
     worst = {name: (0.0, None) for name, *_ in pairs}
@@ -213,12 +214,8 @@ def mimic_design_checks():
         sc.frame_set(f)
         bpy.context.view_layer.update()
         for name, movers, role, solid in pairs:
-            if movers == (tongue,):  # skip the root ring: it is sunk into the throat wall on purpose
-                mw = tongue.matrix_world
-                pts = [mw @ v.co for v in tongue.data.vertices if v.co.y > 0.02]
-            else:
-                verts, polys = mesh_world(movers, role)
-                pts = [verts[i] for i in {i for poly in polys for i in poly}]
+            verts, polys = mesh_world(movers, role)
+            pts = [verts[i] for i in {i for poly in polys for i in poly}]
             d = deepest(pts, solid)
             if d < worst[name][0]:
                 worst[name] = (d, f)

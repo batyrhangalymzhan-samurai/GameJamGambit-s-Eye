@@ -9,7 +9,6 @@ Output:
       SM_Tile_Mimic              frame + throat pit (pivot bottom centre, never animated)
       +- SM_Tile_Mimic_JawFar    stone lid + gums + teeth, pivot on its outer hinge edge
       +- SM_Tile_Mimic_JawNear   same, opposite side
-      +- SM_Tile_Mimic_Tongue    pivot at the tongue root
   Art/Source/SM_Tile_Mimic.blend, Art/Source/SM_Tile_Mimic_preview.png
 
 Far/near are relative to the in-game camera, which looks toward Blender -Y (Unity +Z):
@@ -58,7 +57,10 @@ SEAM = 0.006             # half gap between the jaws
 BEVEL, BEVEL_SEAM, DROP, SEG = 0.030, 0.012, 0.022, 0.1
 GUM_Z = 0.196            # underside of the gum ridge
 N_LOOP = 32              # points round the mouth loops
-EYE_R = 0.045            # glowing eyes in the back of the throat
+# The single amber eye in the throat: a wide almond like the HUD "Oko", with a slit pupil.
+EYE_HALF_W, EYE_HALF_H = 0.17, 0.075     # almond half-width / half-height
+EYE_CENTER = (0.0, -0.30, 0.108)        # back half of the throat: what the 60-degree camera sees
+EYE_LOOK = (0.0, 0.5, 0.866)            # faces up toward the camera behind the player
 
 # Jaw opening angles (degrees) per frame. Interpolation applies to the segment after the key.
 JAW_KEYS = {
@@ -67,9 +69,6 @@ JAW_KEYS = {
     "near": [(0, 0, 'BEZIER'), (8, 70, 'BEZIER'), (10, 73, 'LINEAR'), (13, 3, 'BEZIER'),
              (15, 10, 'BEZIER'), (18, 2, 'BEZIER'), (24, 0, 'BEZIER')],
 }
-TONGUE_KEYS = [(0, 0, 'BEZIER'), (7, 22, 'BEZIER'), (9, 26, 'LINEAR'), (11, 0, 'BEZIER'),
-               (16, 7, 'BEZIER'), (20, 0, 'BEZIER'), (24, 0, 'BEZIER')]
-
 
 # ----------------------------------------------------------------------------- frame + pit
 def square_loop(half, n, corner_pull=0.0):
@@ -112,7 +111,7 @@ def build_base(coll):
     for i in range(n):
         mb.face((R[-1][i], R[-1][(i + 1) % n], centre), "Throat")   # throat floor
     mb.face(list(reversed(Bo)), "Stone")
-    add_eyes(mb)
+    add_eye(mb)
     return mb.build(NAME, coll)
 
 
@@ -159,7 +158,7 @@ def build_jaw(coll, parent, side, seed):
 
     # Teeth hang from the gum and lean toward the seam; the two rows interleave.
     # Closed, they hang inside the throat: outer fangs stay clear of the throat walls,
-    # middle teeth clear the tongue.
+    # middle teeth clear the eye.
     count, x0 = (7, -0.36) if side < 0 else (6, -0.30)
     for k in range(count):
         x = x0 + k * 0.12
@@ -175,55 +174,63 @@ def build_jaw(coll, parent, side, seed):
     return mb.build(name, coll, parent=parent, location=hinge)
 
 
-def build_tongue(coll, parent):
-    mb = H.MeshBuilder()
-    # The throat floor is a funnel (z = 0.03 at the centre, 0.085 at r = 0.39), so the tongue
-    # sags from its root in the far wall down the slope and curls up at the tip, resting
-    # ~4 mm above the floor (check_exports.py verifies there is no overlap).
-    root = Vector((0, -0.40, 0.11))
-    spine = [root, Vector((0, -0.28, 0.101)), Vector((0.006, -0.17, 0.084)),
-             Vector((0.012, -0.06, 0.067)), Vector((0.020, 0.04, 0.062)),
-             Vector((0.028, 0.12, 0.068)), Vector((0.034, 0.185, 0.088))]
-    radii = [(0.028, 0.088), (0.027, 0.086), (0.026, 0.080), (0.024, 0.072),
-             (0.021, 0.060), (0.016, 0.040)]   # (thickness, half-width)
-    H.add_tube(mb, spine, radii, 8, "Flesh", tip=True, cap_start="Flesh", ref=(0, 0, 1))
-    for i in range(len(mb.verts)):
-        mb.verts[i] = mb.verts[i] - root
-    return mb.build(NAME + "_Tongue", coll, parent=parent, location=root)
+def almond(half_w, half_h, n=12):
+    """Pointed almond made of two circular arcs, CCW, centred on the origin."""
+    if half_w < half_h:  # a tall almond (the pupil) is a wide one turned 90 degrees
+        return [(-y, x) for x, y in almond(half_h, half_w, n)]
+    r = (half_w * half_w + half_h * half_h) / (2 * half_h)   # arc through (+-w, 0), (0, -h)
+    a0 = math.asin(half_w / r)
+    lower = [(r * math.sin(a), (r - half_h) - r * math.cos(a))
+             for a in (-a0 + 2 * a0 * k / n for k in range(n))]   # left to right
+    return lower + [(-x, -y) for x, y in lower]                   # then the upper arc back
 
 
-def add_eyes(mb):
-    """Two glowing domes with slit pupils on the back wall of the throat, looking up at
-    the camera. Hidden under the far jaw while the tile is closed."""
-    look = Vector((0, 0.55, 0.835)).normalized()
-    up = Vector((0, -look.z, look.y))            # "up" on the eye, perpendicular to look
-    for x in (-0.15, 0.15):
-        c = Vector((x, -0.365, 0.118))
-        spine = [c + look * (EYE_R * math.cos(math.radians(a))) for a in (90, 60, 30)]
-        spine.append(c + look * EYE_R)
-        radii = [EYE_R * math.sin(math.radians(a)) for a in (90, 60, 30)]
-        H.add_tube(mb, spine, radii, 8, "Eye", tip=True, ref=up)
-        slit = [c + (look * math.cos(t) + up * math.sin(t)) * (EYE_R + 0.002)
-                for t in (math.radians(-38), 0.0, math.radians(38))]
-        H.add_tube(mb, slit, [(0.010, 0.006)] * 3, 4, "Throat", cap_start="Throat",
-                   end_cap="Throat", ref=look, phase=math.pi / 4)
+def add_eye(mb):
+    """One large amber eye in the throat (M_Eye), in a flesh lid rim, with a vertical slit
+    pupil (M_Throat). Built in its own plane, then turned to face the camera."""
+    look = Vector(EYE_LOOK).normalized()
+    up = Vector((0, -look.z, look.y))                  # eye's "up", across the throat
+    side = up.cross(look)                              # completes a right-handed frame
+    to_world = Matrix((side.to_4d(), up.to_4d(), look.to_4d(), (0, 0, 0, 1))).transposed()
+    to_world.translation = EYE_CENTER
+    first = len(mb.verts)
+    H.add_profile_solid(mb, almond(EYE_HALF_W + 0.035, EYE_HALF_H + 0.03), lambda u, v: 0.012,
+                        bevel=0.008, rim_in=0.006, role="Flesh")              # lid rim
+    first_eye = len(mb.verts)
+    H.add_profile_solid(mb, almond(EYE_HALF_W, EYE_HALF_H, 14), lambda u, v: 0.016, bevel=0.006,
+                        rim_in=0.004, role="Eye", spacing=0.035, bulge=0.02, reach=0.06)
+    # push the lens forward so it sits on the rim
+    for i in range(first_eye, len(mb.verts)):
+        mb.verts[i].z += 0.012
+    # Slit pupil, bent over the domed lens so it stays one unbroken slit.
+    lens_cap = H.offset_polygon(almond(EYE_HALF_W, EYE_HALF_H, 14), [0.006] * 28)
+
+    def lens_surface(x, y):
+        d = H.dist_to_polygon((x, y), lens_cap) if H.point_in_polygon((x, y), lens_cap) else 0.0
+        return 0.012 + 0.016 + 0.02 * H.smoothstep(0.0, 0.06, d)
+
+    first_pupil = len(mb.verts)
+    H.add_profile_solid(mb, almond(0.020, EYE_HALF_H * 0.92, 8), lambda u, v: 0.004, bevel=0.002,
+                        rim_in=0.0015, role="Throat")
+    for i in range(first_pupil, len(mb.verts)):
+        v = mb.verts[i]
+        v.z += lens_surface(v.x, v.y) + 0.002
+    mb.transform(range(first, len(mb.verts)), to_world)
 
 
 def build_mimic(coll=None):
     base = build_base(coll)
     far = build_jaw(coll, base, -1, 101)
     near = build_jaw(coll, base, +1, 202)
-    tongue = build_tongue(coll, base)
-    return base, far, near, tongue
+    return base, far, near
 
 
-def animate(far, near, tongue):
+def animate(far, near):
     sc = bpy.context.scene
     sc.render.fps = FPS
     sc.frame_start, sc.frame_end = 0, 24
     H.key_rotation(far, 0, JAW_KEYS["far"], ANIM + "_JawFar")
     H.key_rotation(near, 0, [(f, -a, i) for f, a, i in JAW_KEYS["near"]], ANIM + "_JawNear")
-    H.key_rotation(tongue, 0, TONGUE_KEYS, ANIM + "_Tongue")
     sc.frame_set(0)
 
 
@@ -231,14 +238,14 @@ def main():
     opt = H.options()
     H.reset_scene(NAME, opt.theme, fps=FPS)
     coll = H.collection("Export")
-    base, far, near, tongue = build_mimic(coll)
-    parts = [base, far, near, tongue]
+    base, far, near = build_mimic(coll)
+    parts = [base, far, near]
     for o in parts:
         H.report(o.name, [o])
         if H.flipped_faces(o):
             print("[horse_art] WARNING: %s has %d inconsistent normals" % (o.name, H.flipped_faces(o)))
     H.report(NAME + " total", parts, BUDGET)
-    animate(far, near, tongue)
+    animate(far, near)
 
     if opt.export:
         H.export_fbx([base], NAME + ".fbx", animated=True, take_name=ANIM)

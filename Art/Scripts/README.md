@@ -35,7 +35,7 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 |---|---|---|---|
 | `SM_Tile_Floor.py` | `SM_Tile_Floor_00` whole, soft chips only, single material: the main tile (~70% of the floor); rarer cracked `_01` worn corner, `_02` split, `_03` shattered (one FBX each) | 240 / 210 / 240 / 316 | 200–500 |
 | `SM_Tile_Rune.py` | `SM_Tile_Rune` (plate) → `SM_Tile_Rune_Glyph` (raised rune, own mesh + `M_Rune`) | 188 + 112 | 200–500 |
-| `SM_Tile_Mimic.py` | `SM_Tile_Mimic` (frame + throat) → `_JawFar`, `_JawNear`, `_Tongue`; take `A_Mimic_Bite` | 1210 | 1–2k |
+| `SM_Tile_Mimic.py` | `SM_Tile_Mimic` (frame + throat + one amber eye) → `_JawFar`, `_JawNear`; take `A_Mimic_Bite` | 1600 | 1–2k |
 | `SM_Wall.py` | `SM_Wall`: 1 m modular segment, 1.6 m tall, tiles seamlessly in X | 782 | ≤ 1k |
 | `SM_Torch.py` | `SM_Torch` (gold sconce) → `SM_Torch_Flame` (cold turquoise round a white core, pivot at the flame base) | 318 + 172 | ≤ 1k |
 | `SM_Knight.py` | `SM_Knight` (empty root) → `SM_Knight_Body` (whole piece); take `A_Knight_Land` | 3344 | 3–5k |
@@ -100,14 +100,17 @@ project-wide (Model importer → Materials → Search and Remap) to per-theme `.
 ## Mimic animation
 
 `A_Mimic_Bite`: 60 fps, frames 0–24 = 0.4 s: closed → jaws open (f0–8) → hold (f8–10) →
-bite snap (f10–13) → rebound (f13–15) → settle closed (f15–24). The tongue lifts and
-drops back before the teeth meet. Rigid transform animation on the three children only;
+bite snap (f10–13) → rebound (f13–15) → settle closed (f15–24). Rigid transform animation
+on the two jaws only;
 the root is never keyed, so the clip doesn't move the tile. In Unity: Rig → Generic (or
 Legacy), Loop Time off.
 
 Closed (first and last frame) the mimic is exactly the rune tile's plate: top 0.300 m,
 same outer bevel, inside 1 × 1 × 0.3 m. The jaws rise above it only in frames 1–21.
-`check_exports.py` verifies that, and that teeth, tongue and jaws never pass through each
+The throat holds one large amber eye (`M_Eye`), a wide almond with a slit pupil in a flesh
+lid rim, the same shape as the HUD "Oko". It sits in the back half of the throat, tilted
+toward the 60° camera, and is hidden under the jaws when the tile is closed.
+`check_exports.py` verifies all that, and that teeth, gums and jaws never pass through each
 other or the throat over the whole bite.
 
 ## Knight
