@@ -43,6 +43,7 @@ MonoBehaviour:
   postProcessProfile: {fileID: 11400000, guid: c932a9c655936453c82208cd0febbcc8, type: 2}
   lightPoolShader: {fileID: 4800000, guid: 25eae4c4e01d64b45a3a8de499e1d66a, type: 3}
   jellyTileShader: {fileID: 4800000, guid: d2fe6320b06ba4308918bb846839bd1b, type: 3}
+  dreamMimicEyeShader: {fileID: 0}
   tileDark: {fileID: 2100000, guid: aa859fe09c2b4cfba3ab3b1a101d9724, type: 2}
   tileLight: {fileID: 2100000, guid: 46a5c24654aa4b9eb75986bc529ab525, type: 2}
   riderMaterial: {fileID: 2100000, guid: f7fab303a49748378def8a296f4530d8, type: 2}

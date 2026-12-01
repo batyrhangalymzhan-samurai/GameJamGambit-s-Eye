@@ -65,6 +65,8 @@ namespace Horse.Gameplay
         float scroll, jumpProgress;
         bool landBouncing;
         float landBounceElapsed;
+        float readRecoilElapsed, readRecoilDuration;
+        Vector2 readRecoilOffset;
         float shakeRemaining, shakeDuration, shakeAmplitude, shakeRollDeg, shakeFrequency, shakePhase;
         int runFpsFrames, fpsBucketFrames;
         float runFpsSeconds, fpsBucketSeconds, runMinFps;
@@ -100,6 +102,13 @@ namespace Horse.Gameplay
         public bool IsInMimicPhase => inMimicPhase;
         public bool HasOpenMimic => hasLastWindow && lastWindow.IsOpenPrediction && !pendingEnd;
         public bool HasWideOpenMimic => ribbon != null && ribbon.TryGetOpenMimicWorldPosition(out _);
+        public bool TryGetActiveMimicRead(out float readElapsed)
+        {
+            if (ribbon != null && ribbon.TryGetActiveMimicReadState(out readElapsed, out _)) return true;
+            readElapsed = -1f;
+            return false;
+        }
+        public JumpDir? OpenMimicDir => hasLastWindow && lastWindow.IsOpenPrediction && !pendingEnd ? lastWindow.OpenPrediction : null;
         public bool IsSettingsOpen => hud != null && hud.IsSettingsOpen;
 
         public void SetDemoCloseUp(float targetBlend, bool focusMimic = false)
@@ -546,6 +555,8 @@ namespace Horse.Gameplay
             jumpProgress = 0;
             landBouncing = false;
             landBounceElapsed = 0f;
+            readRecoilDuration = 0f;
+            readRecoilElapsed = 0f;
             shakeRemaining = 0f;
             waitingSeconds = 0;
             firstMoveMs = -1;
@@ -786,6 +797,8 @@ namespace Horse.Gameplay
             jumpProgress = 0;
             landBouncing = false;
             landBounceElapsed = 0f;
+            readRecoilDuration = 0f;
+            readRecoilElapsed = 0f;
             jumping = true;
             courageArmed |= result.CourageTriggered;
             ribbon.ShowMoves(session.GetLegalMoves(), false);
@@ -998,7 +1011,33 @@ namespace Horse.Gameplay
                         landHop = juice.landReboundHop * wave;
                     }
                 }
-                ribbon.Pose(session.Horse.Col, session.Horse.Row, landHop, landSquash, scroll, 0f);
+                float poseCol = session.Horse.Col;
+                float poseRow = session.Horse.Row;
+                float poseTilt = 0f;
+                if (readRecoilDuration > 0f)
+                {
+                    readRecoilElapsed += simDt;
+                    float rt = Mathf.Clamp01(readRecoilElapsed / readRecoilDuration);
+                    if (rt >= 1f)
+                    {
+                        readRecoilDuration = 0f;
+                    }
+                    else
+                    {
+                        // Snappy knockback off the opening eyelid so eye + narrowed pupil + spark suction stay unobstructed,
+                        // then smooth settle back onto the sealed tile as the eyelid blinks & closes!
+                        float env = rt < .16f
+                            ? Mathf.SmoothStep(0f, 1f, rt / .16f)
+                            : rt < .70f
+                                ? 1f
+                                : Mathf.SmoothStep(1f, 0f, (rt - .70f) / .30f);
+                        poseCol += readRecoilOffset.x * env;
+                        poseRow += readRecoilOffset.y * env;
+                        landHop = Mathf.Max(landHop, .16f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(rt * 1.15f)) * env);
+                        poseTilt = -12f * env;
+                    }
+                }
+                ribbon.Pose(poseCol, poseRow, landHop, landSquash, scroll, poseTilt);
             }
 
             // Death orbit (runs after any final bite slow-mo finishes, then opens Dossier)
@@ -1081,10 +1120,10 @@ namespace Horse.Gameplay
                     float ce = demoCloseUpBlend * demoCloseUpBlend * (3f - 2f * demoCloseUpBlend);
                     Vector3 focus;
                     Vector3 closePos;
-                    if (demoFocusMimic && ribbon.TryGetOpenMimicWorldPosition(out Vector3 mimicPos))
+                    if (demoFocusMimic && (ribbon.TryGetActiveMimicReadState(out _, out Vector3 readPos) || ribbon.TryGetOpenMimicWorldPosition(out readPos)))
                     {
-                        focus = mimicPos + new Vector3(0f, .24f, -.08f);
-                        closePos = focus + new Vector3(0.32f, 4.45f, -3.75f);
+                        focus = readPos + new Vector3(0f, .22f, -.08f);
+                        closePos = focus + new Vector3(0.32f, 4.35f, -3.55f);
                     }
                     else
                     {
@@ -1189,8 +1228,22 @@ namespace Horse.Gameplay
             {
                 TriggerShake(juice.biteShakeDuration, juice.biteShakeAmplitude, juice.biteShakeRollDeg, juice.biteShakeFrequency);
                 TriggerSlowMo(juice.biteSlowDuration, juice.biteSlowScale);
-                ribbon.TriggerMimicBite(flight.To);
-                ribbon.TriggerTileImpact(flight.To, isMark: false, isStrong: false, juice, theme.danger);
+                Vector2 drainOffset = Vector2.zero;
+                if (ribbon.IsDreamEyelidMimic)
+                {
+                    // Gentle cosmetic recoil to the tile shoulder so the opening eyelid, narrowed pupil & spark suction
+                    // stay 100% unobstructed from our 51-deg portrait camera!
+                    float sideX = flight.From.Col != flight.To.Col
+                        ? Mathf.Sign(flight.From.Col - flight.To.Col)
+                        : (flight.To.Col >= rules.Columns / 2 ? -1f : 1f);
+                    drainOffset = new Vector2(sideX * .58f, .18f);
+                    readRecoilOffset = drainOffset;
+                    readRecoilDuration = .64f;
+                    readRecoilElapsed = 0f;
+                }
+                ribbon.TriggerMimicBite(flight.To, drainOffset);
+                ribbon.TriggerTileImpact(flight.To, isMark: false, isStrong: false, juice,
+                    ribbon.IsDreamEyelidMimic ? theme.amber : theme.danger);
                 PlaySfx(juice.useProceduralPlaceholders ? audioSynth.MimicBite : theme.read, juice.biteVolume, 1f);
             }
             else if (flight.Hit)

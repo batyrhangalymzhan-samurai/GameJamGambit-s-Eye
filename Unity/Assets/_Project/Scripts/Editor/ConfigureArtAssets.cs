@@ -30,6 +30,7 @@ internal static class ConfigureArtAssets
     const string ParrishSkyShaderPath = MaterialsDir + "/ParrishSky.shader";
     const string PainterlyCloudShaderPath = MaterialsDir + "/PainterlyCloud.shader";
     const string DreamIslandShaderPath = MaterialsDir + "/DreamIsland.shader";
+    const string DreamMimicEyeShaderPath = MaterialsDir + "/DreamMimicEye.shader";
     const string SurfaceShaderPath = MaterialsDir + "/RideSurface.shader";
 
     static readonly string[] StaticModels =
@@ -83,9 +84,10 @@ internal static class ConfigureArtAssets
         Shader parrishSkyShader = RequireShader(ParrishSkyShaderPath);
         Shader cloudShader = RequireShader(PainterlyCloudShaderPath);
         Shader islandShader = RequireShader(DreamIslandShaderPath);
+        Shader dreamEyeShader = RequireShader(DreamMimicEyeShaderPath);
         Shader surfaceShader = RequireShader(SurfaceShaderPath);
 
-        EnsureAlwaysIncludedShaders(surfaceShader, lightPoolShader, jellyShader, parrishSkyShader, cloudShader, islandShader);
+        EnsureAlwaysIncludedShaders(surfaceShader, lightPoolShader, jellyShader, parrishSkyShader, cloudShader, islandShader, dreamEyeShader);
 
         // 1. Ensure Backgrounds/Parrish.asset (switchable BackgroundTheme with Blender clouds & floating islands)
         BackgroundTheme parrishBg = EnsureParrishBackground(parrishSkyShader, cloudShader, islandShader);
@@ -94,7 +96,7 @@ internal static class ConfigureArtAssets
         ThemeData dungeon = EnsureDungeonTheme(dungeonPostProfile, lightPoolShader, jellyShader, mimicPath, knightPath, hasKnight);
 
         // 3. Create & wire the new primary Dream theme ("Surreal Chess Dream")
-        ThemeData dream = EnsureDreamTheme(dungeon, parrishBg, dreamPostProfile, lightPoolShader, jellyShader);
+        ThemeData dream = EnsureDreamTheme(dungeon, parrishBg, dreamPostProfile, lightPoolShader, jellyShader, dreamEyeShader);
 
         // 4. Wire Ride.unity so Dream is the active default theme and Dungeon is the second theme
         WireRideScene(dream, dungeon);
@@ -309,7 +311,7 @@ internal static class ConfigureArtAssets
     }
 
     static ThemeData EnsureDreamTheme(ThemeData sharedSource, BackgroundTheme parrishBg,
-        VolumeProfile dreamPostProfile, Shader lightPoolShader, Shader jellyShader)
+        VolumeProfile dreamPostProfile, Shader lightPoolShader, Shader jellyShader, Shader dreamEyeShader)
     {
         var dream = AssetDatabase.LoadAssetAtPath<ThemeData>(DreamPath);
         if (!dream)
@@ -364,6 +366,7 @@ internal static class ConfigureArtAssets
         dream.postProcessProfile = dreamPostProfile;
         dream.lightPoolShader = lightPoolShader;
         dream.jellyTileShader = jellyShader;
+        dream.dreamMimicEyeShader = dreamEyeShader;
 
         dream.jump = sharedSource.jump;
         dream.land = sharedSource.land;
@@ -386,9 +389,9 @@ internal static class ConfigureArtAssets
         dream.amber = new Color32(255, 186, 62, 255);          // Radiant golden diamond marks & fooled feedback
         dream.danger = new Color32(255, 76, 86, 255);
         dream.bluffGlow = new Color32(220, 174, 255, 255);
-        dream.fleshColor = new Color32(14, 16, 24, 255);       // Dream Mimic: glossy piano-black lacquer interior (no red box!)
-        dream.throatColor = new Color32(6, 7, 14, 255);        // Dream Mimic: deep obsidian lacquer pit
-        dream.eyeColor = new Color32(255, 136, 12, 255);       // Dream Mimic: rich glowing jewel-amber single eye
+        dream.fleshColor = new Color32(160, 68, 86, 255);      // Dream Eyelid Mimic: velvety dusty rose-mulberry eyelid lip (#A04456)
+        dream.throatColor = new Color32(56, 21, 38, 255);      // Dream Eyelid Mimic: deep oxblood-plum limbal ring & inner lid (#381526)
+        dream.eyeColor = new Color32(238, 146, 36, 255);       // Dream Eyelid Mimic: luminous jewel-amber iris (#EA902A)
         dream.woodColor = new Color32(94, 62, 38, 255);
         dream.metalColor = new Color32(66, 74, 79, 255);
         dream.clothColor = new Color32(46, 33, 24, 255);

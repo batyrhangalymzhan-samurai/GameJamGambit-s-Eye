@@ -189,6 +189,7 @@ namespace Horse.Gameplay
         public VolumeProfile postProcessProfile;
         public Shader lightPoolShader;
         public Shader jellyTileShader;
+        public Shader dreamMimicEyeShader;
 
         [Header("Base Materials")]
         public Material tileDark, tileLight, riderMaterial, highlightMaterial, forkMaterial;

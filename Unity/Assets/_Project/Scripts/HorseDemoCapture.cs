@@ -20,6 +20,7 @@ namespace Horse.Gameplay
         string outDir;
         string framesDir;
         bool shotsOnly062;
+        bool shotsOnly063;
         HorseGame game;
         int recordedFrames;
         bool savedFullView, savedJellyClose, savedComparePair, savedHoneyClose;
@@ -36,10 +37,16 @@ namespace Horse.Gameplay
         {
             string argDir = FindArg("--horse-capture=");
             bool is062 = false;
+            bool is063 = false;
             if (string.IsNullOrEmpty(argDir))
             {
                 argDir = FindArg("--horse-shots-062=");
                 is062 = !string.IsNullOrEmpty(argDir);
+            }
+            if (string.IsNullOrEmpty(argDir))
+            {
+                argDir = FindArg("--horse-shots-063=");
+                is063 = !string.IsNullOrEmpty(argDir);
             }
             if (string.IsNullOrEmpty(argDir)) return;
             var go = new GameObject("HorseDemoCapture");
@@ -47,6 +54,7 @@ namespace Horse.Gameplay
             var runner = go.AddComponent<HorseDemoCapture>();
             runner.outDir = argDir;
             runner.shotsOnly062 = is062;
+            runner.shotsOnly063 = is063;
         }
 
         static string FindArg(string prefix)
@@ -90,6 +98,12 @@ namespace Horse.Gameplay
             if (shotsOnly062)
             {
                 yield return Capture062Triplet();
+                Application.Quit(0);
+                yield break;
+            }
+            if (shotsOnly063)
+            {
+                yield return Capture063EyelidSequence();
                 Application.Quit(0);
                 yield break;
             }
@@ -273,6 +287,86 @@ namespace Horse.Gameplay
                 Debug.LogWarning("[HorseDemoCapture] Did not encounter HasWideOpenMimic within 28 hops; saving fallback frame.");
                 yield return CaptureEndOfFrameTga(Path.Combine(outDir, "03-Dream-Mimic.tga"));
             }
+        }
+
+        IEnumerator Capture063EyelidSequence()
+        {
+            Debug.Log($"[HorseDemoCapture] Started 0.6.3 Eyelid Mimic sequence capture screen={Screen.width}x{Screen.height} out={outDir}");
+            game.SetTilePreset(0);
+            game.SetDemoCloseUp(0f, focusMimic: false);
+
+            // Hop predictably until an open Eyelid Mimic opens ahead, capture Shot 1 (open watching),
+            // then jump RIGHT ONTO the open Mimic cell to trigger "ПРОЧИТАН!" and capture Shot 2 (narrowed pupil + spark drain)
+            // and Shot 3 (blink/close)!
+            bool gotOpen = false;
+            bool gotDrain = false;
+            bool gotBlink = false;
+
+            for (int hop = 0; hop < 32 && !gotDrain; hop++)
+            {
+                if (game.IsSummary)
+                {
+                    game.SetBoardWidth(5);
+                    for (int f = 0; f < 30; f++) yield return null;
+                }
+
+                int g = 0;
+                while ((game.IsJumping || game.IsInIntro) && g < 120) { g++; yield return null; }
+
+                // Check if an open Mimic appeared on one of the legal moves
+                for (int settle = 0; settle < 12; settle++)
+                {
+                    yield return null;
+                    if (game.HasWideOpenMimic && game.OpenMimicDir.HasValue)
+                    {
+                        JumpDir mimicDir = game.OpenMimicDir.Value;
+                        if (!gotOpen)
+                        {
+                            game.SetDemoCloseUp(1f, focusMimic: true);
+                            for (int z = 0; z < 24; z++) yield return null;
+                            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "01-Eyelid-Open.tga"));
+                            Debug.Log($"[HorseDemoCapture] Saved 01-Eyelid-Open.tga on hop {hop}");
+                            gotOpen = true;
+                        }
+
+                        // Jump directly onto the open Eyelid Mimic -> triggers "ПРОЧИТАН!"
+                        game.ExecuteLegalMove(mimicDir);
+                        for (int f = 0; f < 160; f++)
+                        {
+                            yield return null;
+                            if (game.TryGetActiveMimicRead(out float readT))
+                            {
+                                if (!gotDrain && readT >= 0.20f)
+                                {
+                                    yield return CaptureEndOfFrameTga(Path.Combine(outDir, "02-Eyelid-Read-Drain.tga"));
+                                    Debug.Log($"[HorseDemoCapture] Saved 02-Eyelid-Read-Drain.tga at readT={readT:F3}s");
+                                    gotDrain = true;
+                                }
+                                else if (gotDrain && !gotBlink && readT >= 0.55f)
+                                {
+                                    yield return CaptureEndOfFrameTga(Path.Combine(outDir, "03-Eyelid-Blink-Close.tga"));
+                                    Debug.Log($"[HorseDemoCapture] Saved 03-Eyelid-Blink-Close.tga at readT={readT:F3}s");
+                                    gotBlink = true;
+                                    break;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+                if (gotDrain) break;
+
+                var moves = game.GetCurrentLegalMoves();
+                if (moves.Count > 0)
+                {
+                    LegalMove pick = moves[0];
+                    for (int i = 0; i < moves.Count; i++)
+                        if (moves[i].HasMark) { pick = moves[i]; break; }
+                    game.ExecuteLegalMove(pick.Dir);
+                }
+            }
+
+            Debug.Log($"[HorseDemoCapture] 0.6.3 Eyelid done: open={gotOpen} drain={gotDrain} blink={gotBlink}");
         }
 
         IEnumerator AdvanceMovesCleanly(int moveCount)

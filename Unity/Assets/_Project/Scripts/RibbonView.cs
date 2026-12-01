@@ -21,6 +21,8 @@ namespace Horse.Gameplay
         const float MarkFadeSeconds = .24f;
         const float CaptureFlashSeconds = .16f;
         const float MimicOpenHoldTime = .155f;
+        const float EyelidOpenPeakTime = .1667f; // Frame 10 / 60fps of SM_Tile_Mimic_Dream_Eyelid A_Mimic_Bite
+        const float EyelidReadDuration = .86f;   // Reveal -> pupil narrow & spark drain -> blink -> close & seal
         const float TrailHoldSeconds = .28f;
         const float TrailFadeSeconds = .32f;
 
@@ -30,8 +32,11 @@ namespace Horse.Gameplay
             public readonly Transform jawFar;
             public readonly Transform mouthPool;
             public readonly MeshRenderer mouthPoolRenderer;
+            readonly bool isEyelidMimic;
             readonly MeshRenderer closedTile;
             readonly MeshRenderer[] animatedRenderers;
+            readonly MeshRenderer eyeRootRenderer;
+            readonly MaterialPropertyBlock eyePropBlock;
             readonly List<(MeshRenderer renderer, int matIndex)> shellSlots = new List<(MeshRenderer, int)>(4);
             public readonly PlayableGraph graph;
             public readonly AnimationClipPlayable clipPlayable;
@@ -41,20 +46,34 @@ namespace Horse.Gameplay
             public bool holdingOpen;
             public bool closingDown;
             public bool playingBite;
+            public bool playingReadSequence;
             public bool loggedPeak;
             public float animTime;
             public float breathClock;
+            public float readElapsed;
+            float readStartOpen;
+            float pupilContract;
+            float drainFlash;
+            Vector2 gazeDir;
+
+            public float DrainFlash => drainFlash;
+            public bool IsEyelidMimic => isEyelidMimic;
 
             public MimicSlot(Transform parent, GameObject prefab, AnimationClip clip,
-                Action<Transform> applyMaterials, Material jellyRole, Mesh softTile, Mesh quadMesh, Material poolMat, int index)
+                Action<Transform> applyMaterials, Material jellyRole, Mesh softTile, Material dreamEyeMat,
+                Mesh quadMesh, Material poolMat, int index)
             {
                 var inst = Object.Instantiate(prefab, parent);
                 inst.name = $"SM_Tile_Mimic_{index}";
                 root = inst.transform;
                 root.localRotation = Quaternion.identity;
                 applyMaterials(root);
+
+                isEyelidMimic = jellyRole && softTile && prefab.name.IndexOf("Eyelid", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (jellyRole && softTile)
                 {
+                    // Match floating Dream SM_Tile_Soft 4.5cm gap so closed & open eyelid tiles align cleanly on the grid
+                    root.localScale = new Vector3(.955f, 1f, .955f);
                     animatedRenderers = root.GetComponentsInChildren<MeshRenderer>(true);
                     foreach (var r in animatedRenderers)
                     {
@@ -73,16 +92,44 @@ namespace Horse.Gameplay
                         shellSlots.Add((closedTile, 0));
                     }
                 }
+
+                if (isEyelidMimic && dreamEyeMat)
+                {
+                    eyeRootRenderer = root.GetComponent<MeshRenderer>();
+                    if (eyeRootRenderer)
+                    {
+                        var mats = eyeRootRenderer.sharedMaterials;
+                        bool replaced = false;
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            string mn = mats[m] ? mats[m].name : "";
+                            if (mn.Equals("M_Eye", StringComparison.OrdinalIgnoreCase) ||
+                                mn.Equals("M_StoneDark", StringComparison.OrdinalIgnoreCase) ||
+                                mn.Equals("M_Trim", StringComparison.OrdinalIgnoreCase) ||
+                                mn.Equals("M_Knight_Accent", StringComparison.OrdinalIgnoreCase))
+                            {
+                                mats[m] = dreamEyeMat;
+                                replaced = true;
+                            }
+                        }
+                        if (replaced)
+                        {
+                            eyeRootRenderer.sharedMaterials = mats;
+                            eyePropBlock = new MaterialPropertyBlock();
+                        }
+                    }
+                }
+
                 jawFar = FindChildRecursive(root, prefab.name + "_LidFar") ?? FindChildRecursive(root, "SM_Tile_Mimic_JawFar");
 
-                // Warm amber-crimson mouth glow pool spilling onto the stone in front of the jaws
+                // Warm amber mouth/eye glow pool spilling softly around the active Mimic tile
                 if (quadMesh && poolMat)
                 {
                     var poolGo = new GameObject("MimicMouthPool");
                     poolGo.transform.SetParent(root, false);
-                    poolGo.transform.localPosition = new Vector3(0f, .312f, -.18f);
+                    poolGo.transform.localPosition = new Vector3(0f, .312f, isEyelidMimic ? .02f : -.18f);
                     poolGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                    poolGo.transform.localScale = new Vector3(1.55f, 1.45f, 1f);
+                    poolGo.transform.localScale = isEyelidMimic ? new Vector3(1.45f, 1.35f, 1f) : new Vector3(1.55f, 1.45f, 1f);
                     poolGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
                     mouthPoolRenderer = AddRenderer(poolGo.transform);
                     mouthPoolRenderer.sharedMaterial = poolMat;
@@ -134,12 +181,18 @@ namespace Horse.Gameplay
                 holdingOpen = true;
                 closingDown = false;
                 playingBite = false;
+                playingReadSequence = false;
                 loggedPeak = false;
                 animTime = 0f;
                 breathClock = 0f;
+                readElapsed = 0f;
+                pupilContract = 0f;
+                drainFlash = 0f;
+                gazeDir = new Vector2(0f, -0.25f);
                 root.localPosition = new Vector3(targetCell.Col - centerColumn, TileYOffset, targetCell.Row);
                 root.gameObject.SetActive(true);
                 if (mouthPool) mouthPool.gameObject.SetActive(true);
+                PushEyeParams();
                 Evaluate(0f);
             }
 
@@ -149,12 +202,26 @@ namespace Horse.Gameplay
                 active = true;
                 holdingOpen = false;
                 closingDown = false;
-                playingBite = true;
                 loggedPeak = false;
                 animTime = 0f;
                 root.localPosition = new Vector3(targetCell.Col - centerColumn, TileYOffset, targetCell.Row);
                 root.gameObject.SetActive(true);
                 if (mouthPool) mouthPool.gameObject.SetActive(true);
+                if (isEyelidMimic)
+                {
+                    playingBite = false;
+                    playingReadSequence = true;
+                    readElapsed = 0f;
+                    readStartOpen = 0f;
+                    pupilContract = 0f;
+                    drainFlash = 0f;
+                    PushEyeParams();
+                }
+                else
+                {
+                    playingReadSequence = false;
+                    playingBite = true;
+                }
                 Evaluate(0f);
             }
 
@@ -162,8 +229,19 @@ namespace Horse.Gameplay
             {
                 holdingOpen = false;
                 closingDown = false;
-                playingBite = true;
-                animTime = Mathf.Clamp(animTime, 0f, MimicOpenHoldTime);
+                if (isEyelidMimic)
+                {
+                    playingBite = false;
+                    playingReadSequence = true;
+                    readElapsed = 0f;
+                    readStartOpen = Mathf.Clamp(animTime, 0f, EyelidOpenPeakTime);
+                }
+                else
+                {
+                    playingReadSequence = false;
+                    playingBite = true;
+                    animTime = Mathf.Clamp(animTime, 0f, MimicOpenHoldTime);
+                }
                 if (mouthPool) mouthPool.gameObject.SetActive(true);
             }
 
@@ -180,28 +258,53 @@ namespace Horse.Gameplay
                 holdingOpen = false;
                 closingDown = false;
                 playingBite = false;
+                playingReadSequence = false;
                 animTime = 0f;
+                readElapsed = 0f;
+                pupilContract = 0f;
+                drainFlash = 0f;
+                PushEyeParams();
                 if (mouthPool) mouthPool.gameObject.SetActive(false);
                 root.gameObject.SetActive(false);
             }
 
-            public float OpenAmount => active ? Mathf.Clamp01(animTime / MimicOpenHoldTime) : 0f;
+            public float OpenAmount => active ? Mathf.Clamp01(animTime / (isEyelidMimic ? EyelidOpenPeakTime : MimicOpenHoldTime)) : 0f;
 
-            public void Tick(float dt)
+            public void Tick(float dt, Vector3 heroLocalPos)
             {
                 if (!active) return;
+
+                if (isEyelidMimic)
+                {
+                    Vector3 delta = heroLocalPos - root.localPosition;
+                    Vector2 desiredGaze = new Vector2(delta.x, delta.z);
+                    float dist = desiredGaze.magnitude;
+                    desiredGaze = dist > .04f
+                        ? (desiredGaze / dist) * Mathf.Clamp01(dist / 1.35f)
+                        : new Vector2(0f, -.35f);
+                    float trackSpeed = playingReadSequence ? 18f : 5.5f;
+                    gazeDir = Vector2.MoveTowards(gazeDir, desiredGaze, dt * trackSpeed);
+                }
+
                 if (holdingOpen)
                 {
-                    if (animTime < MimicOpenHoldTime)
+                    float peak = isEyelidMimic ? EyelidOpenPeakTime : MimicOpenHoldTime;
+                    if (animTime < peak)
                     {
-                        animTime = Mathf.Min(MimicOpenHoldTime, animTime + dt);
+                        animTime = Mathf.Min(peak, animTime + dt);
                         Evaluate(animTime);
                     }
                     else
                     {
                         breathClock += dt;
-                        float breath = MimicOpenHoldTime - .007f + .009f * Mathf.Sin(breathClock * 4.5f);
-                        Evaluate(Mathf.Clamp(breath, .11f, .165f));
+                        float breath = peak - .007f + .008f * Mathf.Sin(breathClock * 4.2f);
+                        Evaluate(Mathf.Clamp(breath, .11f, peak));
+                    }
+                    if (isEyelidMimic)
+                    {
+                        pupilContract = Mathf.MoveTowards(pupilContract, .06f, dt * 4f);
+                        drainFlash = Mathf.MoveTowards(drainFlash, 0f, dt * 4f);
+                        PushEyeParams();
                     }
 #if DEVELOPMENT_BUILD
                     if (!loggedPeak && animTime >= .14f)
@@ -214,12 +317,80 @@ namespace Horse.Gameplay
                 else if (closingDown)
                 {
                     animTime = Mathf.Max(0f, animTime - dt * 1.4f);
+                    if (isEyelidMimic)
+                    {
+                        pupilContract = Mathf.MoveTowards(pupilContract, 0f, dt * 5f);
+                        drainFlash = Mathf.MoveTowards(drainFlash, 0f, dt * 5f);
+                        PushEyeParams();
+                    }
                     Evaluate(animTime);
                     if (animTime <= 0f)
                     {
                         closingDown = false;
                         if (mouthPool) mouthPool.gameObject.SetActive(false);
                     }
+                }
+                else if (playingReadSequence)
+                {
+                    // Dream Variant A "Веко" 4-beat sequence on "ПРОЧИТАН!":
+                    //  0.00 - 0.10s: Eyelid snaps wide open
+                    //  0.10 - 0.50s: Pupil sharply contracts onto the Knight + golden energy sparks drain into the eye
+                    //  0.50 - 0.68s: Satisfied quick blink (close -> half reopen)
+                    //  0.68 - 0.86s: Eyelid closes and seals seamlessly back into a jelly/honey tile
+                    readElapsed += dt;
+                    if (readElapsed < .10f)
+                    {
+                        float u = Mathf.SmoothStep(0f, 1f, readElapsed / .10f);
+                        animTime = Mathf.Lerp(readStartOpen, EyelidOpenPeakTime, u);
+                        pupilContract = Mathf.Lerp(.06f, .38f, u);
+                        drainFlash = Mathf.Lerp(0f, .35f, u);
+                    }
+                    else if (readElapsed < .50f)
+                    {
+                        animTime = EyelidOpenPeakTime;
+                        float cT = Mathf.Clamp01((readElapsed - .10f) / .07f);
+                        pupilContract = Mathf.SmoothStep(.38f, 1f, cT);
+                        float dT = Mathf.Clamp01((readElapsed - .10f) / .40f);
+                        drainFlash = .38f + .62f * Mathf.Sin(dT * Mathf.PI);
+                    }
+                    else if (readElapsed < .58f)
+                    {
+                        float b1 = Mathf.SmoothStep(0f, 1f, (readElapsed - .50f) / .08f);
+                        animTime = Mathf.Lerp(EyelidOpenPeakTime, .012f, b1);
+                        pupilContract = Mathf.Lerp(1f, .55f, b1);
+                        drainFlash = Mathf.Lerp(.38f, .10f, b1);
+                    }
+                    else if (readElapsed < .68f)
+                    {
+                        float b2 = Mathf.SmoothStep(0f, 1f, (readElapsed - .58f) / .10f);
+                        animTime = Mathf.Lerp(.012f, .125f, b2);
+                        pupilContract = Mathf.Lerp(.55f, .24f, b2);
+                        drainFlash = Mathf.Lerp(.10f, 0f, b2);
+                    }
+                    else if (readElapsed < EyelidReadDuration)
+                    {
+                        float seal = Mathf.SmoothStep(0f, 1f, (readElapsed - .68f) / (EyelidReadDuration - .68f));
+                        animTime = Mathf.Lerp(.125f, 0f, seal);
+                        pupilContract = Mathf.Lerp(.24f, 0f, seal);
+                        drainFlash = 0f;
+                    }
+                    else
+                    {
+                        animTime = 0f;
+                        pupilContract = 0f;
+                        drainFlash = 0f;
+                        playingReadSequence = false;
+                        if (mouthPool) mouthPool.gameObject.SetActive(false);
+                    }
+                    PushEyeParams();
+                    Evaluate(animTime);
+#if DEVELOPMENT_BUILD
+                    if (!loggedPeak && readElapsed >= .14f)
+                    {
+                        loggedPeak = true;
+                        LogMimicState("eyelid_read_peak", this);
+                    }
+#endif
                 }
                 else if (playingBite)
                 {
@@ -241,11 +412,18 @@ namespace Horse.Gameplay
                 }
             }
 
+            void PushEyeParams()
+            {
+                if (!eyeRootRenderer || eyePropBlock == null) return;
+                eyePropBlock.SetVector(EyeParamsProp, new Vector4(pupilContract, gazeDir.x, gazeDir.y, drainFlash));
+                eyeRootRenderer.SetPropertyBlock(eyePropBlock);
+            }
+
             void Evaluate(float timeSec)
             {
                 if (closedTile)
                 {
-                    bool closed = timeSec <= 0f || timeSec >= clipLength;
+                    bool closed = timeSec <= .0005f || timeSec >= clipLength;
                     if (mouthPool && mouthPool.gameObject.activeSelf == closed) mouthPool.gameObject.SetActive(!closed);
                     if (closedTile.enabled != closed)
                     {
@@ -293,7 +471,8 @@ namespace Horse.Gameplay
 
         // Dream theme: smooth pillowed jelly/honey tile mesh, golden diamond mark meshes & live-switchable presets
         readonly Mesh jellyTileMesh, diamondBaseMesh, diamondGoldMesh;
-        readonly Material jellyDarkMat, jellyLightMat, dreamDiamondBaseMat, dreamDiamondGoldMat;
+        readonly Material jellyDarkMat, jellyLightMat, dreamDiamondBaseMat, dreamDiamondGoldMat, dreamMimicEyeMat;
+        readonly bool isDreamEyelidMimic;
         readonly TileMaterialPreset[] tilePresets;
         int activePresetIndex;
         TileSurfaceStyle activeDarkStyle, activeLightStyle;
@@ -323,10 +502,18 @@ namespace Horse.Gameplay
             public Vector3 spin;
             public Color color;
             public float elapsed;
+            public float delay;
             public float lifetime;
             public float gravity;
             public float baseScale;
             public bool active;
+            // Homing vortex mode: energy sparks sucked out of the Knight directly into the Dream Eyelid Mimic eye
+            public bool homing;
+            public Vector3 startPos;
+            public Vector3 targetPos;
+            public float swirlDir;
+            public float swirlRadius;
+            public float arcHeight;
         }
 
         // 3D Knight visual rotation & landing squash animation (A_Knight_Land on child SM_Knight_Body)
@@ -343,9 +530,9 @@ namespace Horse.Gameplay
         bool knightLandLogged;
 #endif
 
-        // Per-cell tile depression, spring bounce & neighbor ripple wave + pooled 3D impact sparks (zero GC)
+        // Per-cell tile depression, spring bounce & neighbor ripple wave + pooled 3D impact/drain sparks (zero GC)
         readonly TileSpring[,] tileSprings;
-        readonly Spark3D[] worldSparks = new Spark3D[16];
+        readonly Spark3D[] worldSparks = new Spark3D[32];
         readonly MaterialPropertyBlock sparkTint = new MaterialPropertyBlock();
         int nextSparkIdx;
         uint sparkRng = 0xCAFEBABEu;
@@ -422,6 +609,7 @@ namespace Horse.Gameplay
         static readonly int HeroFalloffProp = Shader.PropertyToID("_HeroFalloff");
         static readonly int BevelGlintProp = Shader.PropertyToID("_BevelGlint");
         static readonly int LacquerPatternProp = Shader.PropertyToID("_LacquerPattern");
+        static readonly int EyeParamsProp = Shader.PropertyToID("_EyeParams");
         static readonly int HeroPosGlobalProp = Shader.PropertyToID("_HorseHeroPos");
         static readonly int FalloffProp = Shader.PropertyToID("_Falloff");
         static readonly int SSSColorProp = Shader.PropertyToID("_SSSColor");
@@ -500,6 +688,8 @@ namespace Horse.Gameplay
                 : (defaults && defaults.lightPoolShader ? defaults.lightPoolShader : Shader.Find("Horse/Ride Light Pool"));
             Shader jellyShader = theme.jellyTileShader ? theme.jellyTileShader
                 : (defaults && defaults.jellyTileShader ? defaults.jellyTileShader : Shader.Find("Horse/Ride Jelly"));
+            Shader dreamEyeShader = theme.dreamMimicEyeShader ? theme.dreamMimicEyeShader
+                : (defaults && defaults.dreamMimicEyeShader ? defaults.dreamMimicEyeShader : Shader.Find("Horse/Dream Mimic Eye"));
 
             // Concept-faithful dark teal dungeon palette + PBR values from Art/Scripts/README.md (Smoothness = 1 - roughness)
             tileCalmColor = theme.stoneColor.a > 0 ? theme.stoneColor : new Color32(43, 66, 75, 255);
@@ -528,7 +718,7 @@ namespace Horse.Gameplay
             torchCoolColor = theme.torchCoolGlow.a > 0 ? theme.torchCoolGlow : new Color32(63, 224, 196, 255);
             torchWarmColor = theme.torchWarmGlow.a > 0 ? theme.torchWarmGlow : new Color32(255, 168, 68, 255);
             mimicMouthGlowColor = floatingBoard
-                ? new Color(1.0f, .96f, .88f, 1f)   // Dream: crisp neutral-warm lacquer specular light (keeps white lacquer pure white!)
+                ? new Color(1.0f, .72f, .24f, 1f)   // Dream Eyelid: warm golden-amber iris glow
                 : new Color(1.0f, .58f, .22f, 1f);
 
             Color stoneRim = new Color(.38f, .56f, .62f, 1f);
@@ -543,17 +733,23 @@ namespace Horse.Gameplay
             RegisterRole("M_Rune", surfaceShader, runeCol, .85f, markGoldHdr, Color.black, 3f, 0f, 0f, .65f);
             if (floatingBoard)
             {
-                // Dark socket and warm highlights around the Dream Mimic’s amber iris.
-                var dreamInnerMat = RegisterRole("M_Flesh", surfaceShader, new Color32(14, 16, 24, 255),
-                    .34f, Color.black, new Color32(255, 224, 148, 255), 3.0f, .32f, 0f, .94f);
-                dreamInnerMat.SetFloat(LacquerPatternProp, 2f);
-                RegisterRole("M_Throat", surfaceShader, new Color32(6, 8, 15, 255),
-                    .22f, Color.black, Color.black, 3f, 0f, 0f, .88f);
-                Color dreamToothGold = new Color32(255, 186, 44, 255);
-                RegisterRole("M_Teeth", surfaceShader, dreamToothGold,
-                    .44f, ScaleHdr(dreamToothGold, .22f), ScaleHdr(new Color(1f, .80f, .34f, 1f), 1.05f), 2.8f, .52f, .88f, .90f);
+                // Dream Variant A "Веко" (SM_Tile_Mimic_Dream_Eyelid): velvety rose-mulberry lid rim, oxblood limbal ring,
+                // creamy porcelain-ivory sclera (M_Teeth), luminous amber iris (DreamMimicEye.shader).
+                Color lidRose = theme.fleshColor.a > 0 ? theme.fleshColor : new Color32(160, 68, 86, 255);
+                Color lidThroat = theme.throatColor.a > 0 ? theme.throatColor : new Color32(56, 21, 38, 255);
+                RegisterRole("M_Flesh", surfaceShader, lidRose,
+                    .46f, Color.black, new Color32(255, 212, 168, 255), 3.2f, .28f, 0f, .68f);
+                RegisterRole("M_Throat", surfaceShader, lidThroat,
+                    .34f, Color.black, Color.black, 3f, 0f, 0f, .58f);
+                RegisterRole("M_Teeth", surfaceShader, theme.ivory,
+                    .64f, ScaleHdr(theme.ivory, .10f), new Color32(255, 244, 218, 255), 3.0f, .20f, 0f, .78f);
                 RegisterRole("M_Eye", surfaceShader, eyeCol,
-                    1f, ScaleHdr(eyeCol, 1.42f), ScaleHdr(new Color(1f, .64f, .12f, 1f), 1.0f), 2.4f, .30f, 0f, .92f);
+                    1f, ScaleHdr(eyeCol, 1.35f), ScaleHdr(new Color(1f, .72f, .20f, 1f), .95f), 2.4f, .28f, 0f, .92f);
+                if (dreamEyeShader)
+                {
+                    dreamMimicEyeMat = new Material(dreamEyeShader) { name = "DreamMimicEye", enableInstancing = true };
+                    owned.Add(dreamMimicEyeMat);
+                }
             }
             else
             {
@@ -611,8 +807,8 @@ namespace Horse.Gameplay
             Material warmTorchPoolMat = MakePoolMaterial("TorchWarmPool", poolShader, torchWarmColor, .36f, 3.05f);
             Material candlePoolMat = MakePoolMaterial("CandleWarmPool", poolShader, candleCol, .38f, 2.95f);
             mouthPoolMat = MakePoolMaterial("MimicMouthPool", poolShader,
-                floatingBoard ? new Color(1.0f, .74f, .24f, 1f) : mimicMouthGlowColor,
-                floatingBoard ? .08f : .56f, floatingBoard ? 3.50f : 2.25f);
+                floatingBoard ? new Color(1.0f, .70f, .18f, 1f) : mimicMouthGlowColor,
+                floatingBoard ? .24f : .56f, floatingBoard ? 2.85f : 2.25f);
             trailPoolMat = MakePoolMaterial("TrailMintPool", poolShader, theme.mint, .36f, 2.55f);
             Material knightFloorPoolMat = MakePoolMaterial("KnightFloorPool", poolShader,
                 floatingBoard ? theme.amber : torchCoolColor, floatingBoard ? .16f : .14f, 2.85f);
@@ -974,11 +1170,14 @@ namespace Horse.Gameplay
                 };
             }
 
-            // Pooled 3D SM_Tile_Mimic instances with A_Mimic_Bite PlayableGraph + mouth glow pool
+            // Pooled 3D SM_Tile_Mimic instances with A_Mimic_Bite PlayableGraph + mouth/eye glow pool
             if (useArtMimic)
             {
+                isDreamEyelidMimic = floatingBoard && useJellyTiles &&
+                    mimicPrefab.name.IndexOf("Eyelid", StringComparison.OrdinalIgnoreCase) >= 0;
                 for (int i = 0; i < mimicSlots.Length; i++)
-                    mimicSlots[i] = new MimicSlot(belt, mimicPrefab, biteClip, ApplyRoleMaterials, jellyDarkMat, jellyTileMesh, quad, mouthPoolMat, i);
+                    mimicSlots[i] = new MimicSlot(belt, mimicPrefab, biteClip, ApplyRoleMaterials,
+                        jellyDarkMat, jellyTileMesh, isDreamEyelidMimic ? dreamMimicEyeMat : null, quad, mouthPoolMat, i);
             }
             else
             {
@@ -1695,7 +1894,9 @@ namespace Horse.Gameplay
             captureFlash.gameObject.SetActive(true);
         }
 
-        public void TriggerMimicBite(Cell cell)
+        public bool IsDreamEyelidMimic => isDreamEyelidMimic;
+
+        public void TriggerMimicBite(Cell cell, Vector2 knightDrainOffset = default)
         {
             int slot = ModSlot(cell.Row);
             if (rowIndices[slot] == cell.Row && cell.Col >= 0 && cell.Col < columns)
@@ -1714,6 +1915,7 @@ namespace Horse.Gameplay
                 {
                     ApplyDreamMimicShell(existing, cell);
                     existing.TriggerBiteFromCurrent();
+                    if (isDreamEyelidMimic) EmitEyeDrainSparks(cell, knightDrainOffset);
 #if DEVELOPMENT_BUILD
                     LogMimicState("bite_from_open", existing);
 #endif
@@ -1723,6 +1925,7 @@ namespace Horse.Gameplay
                 MimicSlot m = AcquireMimicSlot();
                 ApplyDreamMimicShell(m, cell);
                 m.PlayFullBite(cell, centerColumn);
+                if (isDreamEyelidMimic) EmitEyeDrainSparks(cell, knightDrainOffset);
 #if DEVELOPMENT_BUILD
                 LogMimicState("reveal_bite", m);
 #endif
@@ -2078,7 +2281,9 @@ namespace Horse.Gameplay
                 float horiz = juice.sparkSpeed * (.42f + NextSparkUnit() * .55f);
                 float vert = juice.sparkSpeed * (.75f + NextSparkUnit() * .65f);
                 sp.active = true;
+                sp.homing = false;
                 sp.elapsed = 0f;
+                sp.delay = 0f;
                 sp.lifetime = juice.sparkLifetime * (.78f + NextSparkUnit() * .42f);
                 sp.gravity = juice.sparkGravity;
                 sp.baseScale = .065f + NextSparkUnit() * .055f;
@@ -2095,19 +2300,97 @@ namespace Horse.Gameplay
             }
         }
 
+        void EmitEyeDrainSparks(Cell mimicCell, Vector2 knightDrainOffset)
+        {
+            // Dream Eyelid "ПРОЧИТАН!": 22 delicate golden-amber energy sparks spiral out of the Knight right into the eye!
+            Vector3 eyeTarget = new Vector3(mimicCell.Col - centerColumn, .00f, mimicCell.Row + .025f);
+            Vector3 knightCenter = new Vector3(mimicCell.Col - centerColumn + knightDrainOffset.x, .58f, mimicCell.Row + knightDrainOffset.y);
+            const int count = 22;
+            Color goldCore = new Color32(255, 206, 74, 255);
+            Color amberEdge = new Color32(255, 144, 22, 255);
+            Color ivoryBright = new Color32(255, 238, 174, 255);
+
+            for (int i = 0; i < count; i++)
+            {
+                ref Spark3D sp = ref worldSparks[nextSparkIdx++ % worldSparks.Length];
+                float angle = (i / (float)count) * Mathf.PI * 2f + (NextSparkUnit() - .5f) * .42f;
+                float ringR = .22f + NextSparkUnit() * .54f;
+                float startY = .28f + NextSparkUnit() * .74f;
+                Vector3 start = knightCenter + new Vector3(Mathf.Cos(angle) * ringR, startY - .58f, Mathf.Sin(angle) * ringR);
+
+                sp.active = true;
+                sp.homing = true;
+                sp.elapsed = 0f;
+                sp.delay = (i / (float)count) * .15f;
+                sp.lifetime = .28f + NextSparkUnit() * .11f;
+                sp.gravity = 0f;
+                sp.baseScale = .034f + NextSparkUnit() * .026f;
+                sp.startPos = start;
+                sp.targetPos = eyeTarget;
+                sp.swirlDir = (i & 1) == 0 ? 1f : -1f;
+                sp.swirlRadius = .14f + NextSparkUnit() * .24f;
+                sp.arcHeight = .14f + NextSparkUnit() * .24f;
+                sp.color = (i % 4 == 0) ? ivoryBright : (i % 3 == 0) ? amberEdge : goldCore;
+                sp.velocity = Vector3.zero;
+                sp.spin = Vector3.zero;
+
+                sp.transform.localPosition = start;
+                sp.transform.localScale = Vector3.one * sp.baseScale;
+                sparkTint.SetColor(SurfaceColor, sp.color);
+                sparkTint.SetColor(EmissionProp, ScaleHdr(sp.color, 2.25f));
+                sp.renderer.SetPropertyBlock(sparkTint);
+                sp.transform.gameObject.SetActive(sp.delay <= .001f);
+            }
+        }
+
         void TickWorldSparks(float dt)
         {
             for (int i = 0; i < worldSparks.Length; i++)
             {
                 ref Spark3D sp = ref worldSparks[i];
                 if (!sp.active) continue;
+                if (sp.delay > 0f)
+                {
+                    sp.delay -= dt;
+                    if (sp.delay <= 0f) sp.transform.gameObject.SetActive(true);
+                    continue;
+                }
                 sp.elapsed += dt;
                 if (sp.elapsed >= sp.lifetime)
                 {
                     sp.active = false;
+                    sp.homing = false;
                     sp.transform.gameObject.SetActive(false);
                     continue;
                 }
+
+                if (sp.homing)
+                {
+                    float u = sp.elapsed / sp.lifetime;
+                    // Accelerating suction curve straight into the Mimic's narrowed pupil!
+                    float pull = Mathf.Pow(u, 1.85f);
+                    Vector3 prevPos = sp.transform.localPosition;
+                    Vector3 basePos = Vector3.LerpUnclamped(sp.startPos, sp.targetPos, pull);
+                    float swirlEnv = Mathf.Sin(Mathf.PI * u) * (1f - pull * .65f);
+                    float swirlAng = u * 4.4f * sp.swirlDir;
+                    Vector3 swirlOff = new Vector3(
+                        Mathf.Cos(swirlAng) * sp.swirlRadius * swirlEnv,
+                        Mathf.Sin(Mathf.PI * u) * sp.arcHeight * (1f - pull * .5f),
+                        Mathf.Sin(swirlAng) * sp.swirlRadius * swirlEnv);
+                    Vector3 nextPos = basePos + swirlOff;
+                    sp.transform.localPosition = nextPos;
+
+                    Vector3 vel = nextPos - prevPos;
+                    if (vel.sqrMagnitude > 1e-6f)
+                        sp.transform.localRotation = Quaternion.LookRotation(vel.normalized, Vector3.up);
+                    float fadeIn = Mathf.Clamp01(u * 6f);
+                    float fadeOut = Mathf.Clamp01((1f - u) * 3.8f);
+                    float sc = sp.baseScale * fadeIn * (.35f + .65f * fadeOut);
+                    float streak = Mathf.Lerp(1.35f, 3.0f, pull);
+                    sp.transform.localScale = new Vector3(sc * .52f, sc * .52f, sc * streak);
+                    continue;
+                }
+
                 sp.velocity.y -= sp.gravity * dt;
                 Vector3 p = sp.transform.localPosition + sp.velocity * dt;
                 if (p.y < .03f)
@@ -2120,8 +2403,8 @@ namespace Horse.Gameplay
                 sp.transform.localPosition = p;
                 sp.transform.Rotate(sp.spin * dt, Space.Self);
                 float remain = 1f - sp.elapsed / sp.lifetime;
-                float sc = sp.baseScale * Mathf.Clamp01(remain * 1.4f);
-                sp.transform.localScale = new Vector3(sc, sc * 1.35f, sc);
+                float sc2 = sp.baseScale * Mathf.Clamp01(remain * 1.4f);
+                sp.transform.localScale = new Vector3(sc2, sc2 * 1.35f, sc2);
             }
         }
 
@@ -2162,11 +2445,12 @@ namespace Horse.Gameplay
 #endif
             }
 
-            // 1. Animate 3D SM_Tile_Mimic PlayableGraphs
+            // 1. Animate 3D SM_Tile_Mimic PlayableGraphs & live Dream Eyelid gaze/contraction
             if (useArtMimic)
             {
+                Vector3 heroLocal = actor ? actor.localPosition : Vector3.zero;
                 for (int i = 0; i < mimicSlots.Length; i++)
-                    mimicSlots[i]?.Tick(dt);
+                    mimicSlots[i]?.Tick(dt, heroLocal);
             }
             else if (fallbackMimicTile && fallbackMimicTile.gameObject.activeSelf && fallbackMouthOpening < 1)
             {
@@ -2402,8 +2686,9 @@ namespace Horse.Gameplay
                     accentPointLight.enabled = true;
                     accentPointLight.color = mimicMouthGlowColor;
                     accentPointLight.transform.position = litMimic.root.position + new Vector3(0f, .78f, -.12f);
-                    accentPointLight.intensity = (floatingBoard ? .72f : 3.4f) * litMimic.OpenAmount * flickerA;
-                    accentPointLight.range = floatingBoard ? 2.6f : 4.5f;
+                    float dreamBoost = floatingBoard ? (.72f + .75f * litMimic.DrainFlash) : 3.4f;
+                    accentPointLight.intensity = dreamBoost * litMimic.OpenAmount * flickerA;
+                    accentPointLight.range = floatingBoard ? (2.8f + litMimic.DrainFlash * 1.4f) : 4.5f;
                 }
                 else
                 {
@@ -2422,13 +2707,32 @@ namespace Horse.Gameplay
             {
                 for (int i = 0; i < mimicSlots.Length; i++)
                 {
-                    if (mimicSlots[i] != null && mimicSlots[i].active && mimicSlots[i].OpenAmount > .5f)
+                    if (mimicSlots[i] != null && mimicSlots[i].active && mimicSlots[i].OpenAmount > .25f)
                     {
                         worldPos = mimicSlots[i].root.position;
                         return true;
                     }
                 }
             }
+            worldPos = Vector3.zero;
+            return false;
+        }
+
+        public bool TryGetActiveMimicReadState(out float readElapsed, out Vector3 worldPos)
+        {
+            if (useArtMimic)
+            {
+                for (int i = 0; i < mimicSlots.Length; i++)
+                {
+                    if (mimicSlots[i] != null && mimicSlots[i].active && mimicSlots[i].playingReadSequence)
+                    {
+                        readElapsed = mimicSlots[i].readElapsed;
+                        worldPos = mimicSlots[i].root.position;
+                        return true;
+                    }
+                }
+            }
+            readElapsed = -1f;
             worldPos = Vector3.zero;
             return false;
         }
