@@ -435,19 +435,19 @@ namespace Horse.Gameplay
                     float t = count > 1 ? i / (float)(count - 1) : 0.5f;
                     GameObject prefab = validIslands[i % validIslands.Count];
 
-                    float scale = Mathf.Lerp(0.17f, 0.27f, t) * Range(rng, 0.92f, 1.08f);
-                    float z = Mathf.Lerp(10.5f, 22.0f, t) + Range(rng, -0.6f, 0.6f);
+                    float scale = Mathf.Lerp(0.18f, 0.27f, t) * Range(rng, 0.92f, 1.08f);
+                    float z = Mathf.Lerp(13.0f, 23.0f, t) + Range(rng, -0.5f, 0.5f);
                     // Sits cleanly in the visible portrait sky strip outside the board edge (never overlaps track!)
-                    float x = side * (boardHalfW * 1.15f + 1.15f + t * 0.85f);
-                    // Bottom tip at y = -9.0..-12.5 so golden plateau top floats visibly at y = -7.0..-10.0 (below HUD!)
-                    float y = Mathf.Lerp(-8.6f, -11.6f, t) + Range(rng, -0.35f, 0.35f);
+                    float x = side * (boardHalfW * 1.15f + 1.35f + t * 0.85f);
+                    // Elevated distant garden terraces tilted gently so cliff shelves & cypresses read in profile!
+                    float y = Mathf.Lerp(-5.8f, -8.4f, t) + Range(rng, -0.35f, 0.35f);
 
                     SpawnIslandPrefab(prefab, $"SM_Island_{i}",
                         new Vector3(x, y, z),
                         Vector3.one * scale,
-                        Range(rng, 0f, 360f),
+                        Range(rng, -35f, 35f),
                         parallaxZ: bg.islandParallax * Mathf.Lerp(1.1f, 0.65f, t),
-                        zMin: 7.5f, zMax: 24.5f,
+                        zMin: 9.5f, zMax: 25.5f,
                         bobPhase: Range(rng, 0f, 6.28f),
                         bobAmp: Range(rng, 0.08f, 0.16f));
                 }
@@ -499,7 +499,7 @@ namespace Horse.Gameplay
             inst.name = name;
             var t = inst.transform;
             t.localPosition = pos;
-            t.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+            t.localRotation = Quaternion.Euler(22f, yawDeg, 0f);
             t.localScale = scale;
 
             foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true))

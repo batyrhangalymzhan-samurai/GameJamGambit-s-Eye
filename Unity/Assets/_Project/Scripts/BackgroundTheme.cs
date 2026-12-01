@@ -31,7 +31,7 @@ namespace Horse.Gameplay
         public Color sunCoreColor = new Color32(255, 242, 184, 255);    // Soft sunlit cream-gold core
         public Color abyssSkyColor = new Color32(8, 24, 82, 255);       // Dreamy deep cobalt below board
         public Color mimicTintColor = new Color32(44, 16, 60, 255);     // Surreal twilight plum shift in Mimic phase
-        public Color horizonFogColor = new Color32(226, 184, 126, 255); // Warm sunlit horizon haze for seamless board dissolve
+        public Color horizonFogColor = new Color32(238, 202, 138, 255); // Luminous warm sunlit horizon haze for seamless board dissolve
 
         [Header("Sky Composition & Seamless Board Horizon Dissolve")]
         [Range(0.25f, 0.88f)] public float horizonHeight = 0.56f;
@@ -39,26 +39,26 @@ namespace Horse.Gameplay
         public Vector2 sunPosition = new Vector2(0.56f, 0.59f);
         [Range(0.15f, 0.85f)] public float sunRadius = 0.34f;
         [Range(0f, 0.05f)]    public float painterlyGrain = 0.012f;
-        [Range(4f, 12f)]      public float horizonFadeStartRow = 6.2f;
-        [Range(6f, 13f)]      public float horizonAlphaStartRow = 9.0f;
+        [Range(4f, 12f)]      public float horizonFadeStartRow = 7.4f;
+        [Range(6f, 13f)]      public float horizonAlphaStartRow = 9.4f;
         [Range(10f, 15f)]     public float horizonFadeEndRow = 13.5f;
 
         [Header("Painterly Clouds (SM_Cloud_01..04 + Shader)")]
-        public Color cloudLitColor = new Color32(255, 232, 174, 255);   // Warm golden-cream sunlit tops
-        public Color cloudMidColor = new Color32(204, 146, 140, 255);   // Rose-peach painterly midtone
-        public Color cloudShadowColor = new Color32(26, 54, 140, 255);  // Rich Parrish cobalt shadow bases
-        public Color cloudRimColor = new Color32(255, 224, 140, 255);   // Warm backlit golden lining
-        [Range(0.2f, 1f)]     public float cloudOpacity = 0.90f;
+        public Color cloudLitColor = new Color32(255, 224, 134, 255);   // Warm sunlit golden crowns
+        public Color cloudMidColor = new Color32(156, 178, 228, 255);   // Clean cool periwinkle-sky transition (zero muddy beige!)
+        public Color cloudShadowColor = new Color32(34, 72, 166, 255);  // Rich cool Parrish bluish-cobalt undersides
+        public Color cloudRimColor = new Color32(255, 232, 146, 255);   // Warm backlit golden crest rim
+        [Range(0.2f, 1f)]     public float cloudOpacity = 0.88f;
         [Range(0f, 1.5f)]     public float cloudDriftSpeed = 0.18f;
         [Range(0f, 0.4f)]     public float cloudParallax = 0.14f;
         [Range(4, 24)]        public int cloudClusterCount = 12;
         public int cloudSeed = 1922;
 
         [Header("Floating Islands (SM_Island_01..03 for Depth & Parallax)")]
-        public Color islandTopColor = new Color32(236, 186, 102, 255);  // Sunlit golden-ochre plateau (M_IslandTop)
-        public Color islandRockColor = new Color32(42, 64, 132, 255);   // Parrish cobalt rock cone (M_IslandRock)
-        public Color islandShadowColor = new Color32(14, 26, 76, 255);  // Deep ultramarine rock shadow
-        public Color islandRimColor = new Color32(255, 214, 130, 255);  // Warm golden horizon rim light
+        public Color islandTopColor = new Color32(174, 168, 132, 255);  // Sunlit atmospheric Parrish terrace lawn (M_IslandTop)
+        public Color islandRockColor = new Color32(34, 58, 126, 255);   // Parrish cobalt cliff & cypresses (M_IslandRock)
+        public Color islandShadowColor = new Color32(14, 28, 82, 255);  // Deep ultramarine cliff shadow
+        public Color islandRimColor = new Color32(255, 216, 134, 255);  // Warm golden horizon rim light
         [Range(0f, 0.3f)]     public float islandParallax = 0.08f;
         [Range(0, 12)]        public int islandCount = 6;
 

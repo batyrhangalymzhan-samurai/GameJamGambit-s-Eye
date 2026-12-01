@@ -12,6 +12,7 @@ Shader "Horse/Ride Surface"
         _Smoothness ("Smoothness", Range(0, 1)) = 0.35
         _HeroFalloff ("Hero Light Falloff", Range(0, 1)) = 0.0
         _BevelGlint ("Warm Bevel Glint", Range(0, 1)) = 0.0
+        _LacquerPattern ("Dream Mimic Lacquer Mode", Range(0, 2)) = 0.0
     }
 
     SubShader
@@ -58,6 +59,7 @@ Shader "Horse/Ride Surface"
                 half _Smoothness;
                 half _HeroFalloff;
                 half _BevelGlint;
+                half _LacquerPattern;
             CBUFFER_END
 
             struct Attributes
@@ -73,6 +75,8 @@ Shader "Horse/Ride Surface"
                 float3 positionWS : TEXCOORD0;
                 half3  normalWS   : TEXCOORD1;
                 half   fogFactor  : TEXCOORD2;
+                float3 positionOS : TEXCOORD3;
+                half3  normalOS   : TEXCOORD4;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -89,16 +93,29 @@ Shader "Horse/Ride Surface"
                 output.positionWS = posInputs.positionWS;
                 output.normalWS = half3(normInputs.normalWS);
                 output.fogFactor = ComputeFogFactor(posInputs.positionCS.z);
+                output.positionOS = input.positionOS.xyz;
+                output.normalOS = half3(normalize(input.normalOS));
                 return output;
             }
 
             // Lightweight procedural studio/dungeon/sky reflection gradient so polished gold & glossy ivory gleam on mobile
-            half3 SampleDungeonEnv(half3 R, half smoothness)
+            half3 SampleDungeonEnv(half3 R, half smoothness, half metallic)
             {
                 half up = saturate(R.y * 0.5h + 0.5h);
                 half3 nadir   = _HorseEnvNadir.w   > 0.5 ? half3(_HorseEnvNadir.rgb)   : half3(0.03h, 0.08h, 0.11h);
                 half3 horizon = _HorseEnvHorizon.w > 0.5 ? half3(_HorseEnvHorizon.rgb) : half3(0.76h, 0.54h, 0.28h);
                 half3 zenith  = _HorseEnvZenith.w  > 0.5 ? half3(_HorseEnvZenith.rgb)  : half3(0.18h, 0.36h, 0.44h);
+
+                // Avoid blue zenith x yellow gold = olive green cast!
+                // In Dream sky, polished metals reflect sunlit warm clouds & golden horizon bounce.
+                if (_HorseEnvZenith.w > 0.5 && metallic > 0.01h)
+                {
+                    half warmM = saturate(metallic * 1.15h);
+                    zenith  = lerp(zenith,  half3(1.00h, 0.84h, 0.54h), warmM * 0.90h);
+                    horizon = lerp(horizon, half3(1.00h, 0.80h, 0.40h), warmM * 0.60h);
+                    nadir   = lerp(nadir,   half3(0.38h, 0.22h, 0.07h), warmM * 0.92h);
+                }
+
                 half horizonBand = exp(-abs(R.y - 0.08h) * (4.5h + smoothness * 5.0h));
                 half3 grad = lerp(nadir, zenith, up);
                 return grad + horizon * (horizonBand * (0.45h + smoothness * 0.65h));
@@ -114,10 +131,58 @@ Shader "Horse/Ride Surface"
 
                 // PBR-like diffuse/specular split from Metallic & Smoothness (Smoothness = 1 - roughness)
                 half3 albedo = _Color.rgb;
-                half3 diffuseColor = albedo * (1.0h - _Metallic * 0.88h);
-                half3 f0 = lerp(half3(0.04h, 0.04h, 0.04h), albedo, _Metallic);
-                half specPower = exp2(2.2h + _Smoothness * 6.8h);
-                half specScale = (0.06h + _Smoothness * _Smoothness * 0.88h);
+                half metallic = _Metallic;
+                half smoothness = _Smoothness;
+
+                // Optional Dream Mimic lacquered black-and-white chess casket pattern (0 = off on all other meshes!)
+                if (_LacquerPattern > 0.5h)
+                {
+                    float3 pOS = input.positionOS;
+                    half3 aN = abs(input.normalOS);
+                    float2 triUV = (aN.y >= aN.x && aN.y >= aN.z) ? pOS.xz
+                                 : (aN.z >= aN.x)                 ? pOS.xy
+                                                                  : pOS.zy;
+                    if (_LacquerPattern < 1.5h)
+                    {
+                        // Mode 1: High-gloss black-and-white checkered lacquer casket exterior with thin 24k gold inlay
+                        float2 cell = floor(triUV * 4.0 + 0.001);
+                        float checker = fmod(abs(cell.x + cell.y), 2.0);
+                        half3 pianoBlack = half3(0.012h, 0.014h, 0.024h);
+                        half3 ivoryPorcelain = half3(0.96h, 0.97h, 0.99h);
+                        albedo = checker > 0.5 ? ivoryPorcelain : pianoBlack;
+                        smoothness = 0.96h;
+
+                        // Subtle 24k gold inlay trim framing the lacquered lid/box outer edges
+                        float edgeBorder = step(0.462, abs(pOS.x));
+                        if (edgeBorder > 0.5)
+                        {
+                            albedo = half3(1.0h, 0.72h, 0.20h);
+                            metallic = 0.88h;
+                            smoothness = 0.88h;
+                        }
+                    }
+                    else
+                    {
+                        // Mode 2: Glossy porcelain-white lacquer rim framing a jet-black lacquered interior (golden teeth POP!)
+                        float isFrame = step(0.41, abs(pOS.x));
+                        float isGoldLine = step(0.388, abs(pOS.x)) * (1.0 - isFrame);
+                        half3 pianoBlack = half3(0.010h, 0.012h, 0.020h);
+                        half3 ivoryPorcelain = half3(0.96h, 0.97h, 0.99h);
+                        albedo = isFrame > 0.5 ? ivoryPorcelain : pianoBlack;
+                        smoothness = 0.94h;
+                        if (isGoldLine > 0.5)
+                        {
+                            albedo = half3(1.0h, 0.72h, 0.20h);
+                            metallic = 0.88h;
+                            smoothness = 0.88h;
+                        }
+                    }
+                }
+
+                half3 diffuseColor = albedo * (1.0h - metallic * 0.88h);
+                half3 f0 = lerp(half3(0.04h, 0.04h, 0.04h), albedo, metallic);
+                half specPower = exp2(2.2h + smoothness * 6.8h);
+                half specScale = (0.06h + smoothness * smoothness * 0.88h);
 
                 // Near-knight illumination lift + gentle distant corridor darkening (concept focal depth)
                 float2 heroDelta = input.positionWS.xz - _HorseHeroPos.xz;
@@ -137,14 +202,14 @@ Shader "Horse/Ride Surface"
                 // Crisp metallic/glossy direct specular
                 half3 H = normalize(L + V);
                 half spec = pow(saturate(dot(N, H)), specPower) * specScale * (0.25h + 0.75h * ndotl);
-                lit += lerp(half3(1.0h, 1.0h, 1.0h), albedo, _Metallic) * half3(mainLight.color) * spec;
+                lit += lerp(half3(1.0h, 1.0h, 1.0h), albedo, metallic) * half3(mainLight.color) * spec;
 
                 // Soft studio/dungeon specular reflection (crucial for polished gold & glossy ivory)
                 half fresnel5 = pow(1.0h - ndotv, 5.0h);
-                half3 F = f0 + (max(half3(_Smoothness, _Smoothness, _Smoothness), f0) - f0) * fresnel5;
+                half3 F = f0 + (max(half3(smoothness, smoothness, smoothness), f0) - f0) * fresnel5;
                 half3 R = reflect(-V, N);
-                half envStrength = _Smoothness * _Smoothness * (0.32h + _Metallic * 0.78h);
-                lit += SampleDungeonEnv(R, _Smoothness) * F * envStrength;
+                half envStrength = smoothness * smoothness * (0.32h + metallic * 0.78h);
+                lit += SampleDungeonEnv(R, smoothness, metallic) * F * envStrength;
 
                 // Crisp warm golden bevel glint strictly on 45-deg stone chamfers & tile edges (NOT flat vertical walls!)
                 half bevelBand = saturate(N.y * 2.3h) * saturate((1.0h - N.y) * 2.6h) * 2.2h;
@@ -164,7 +229,7 @@ Shader "Horse/Ride Surface"
                     lit += diffuseColor * addRadiance * (addNdotL * 0.85h + 0.15h);
                     half3 addH = normalize(addL + V);
                     half addSpec = pow(saturate(dot(N, addH)), specPower * 0.65h) * specScale * addNdotL;
-                    lit += lerp(half3(1.0h, 1.0h, 1.0h), albedo, _Metallic) * addRadiance * addSpec * 0.75h;
+                    lit += lerp(half3(1.0h, 1.0h, 1.0h), albedo, metallic) * addRadiance * addSpec * 0.75h;
                 }
                 #endif
 

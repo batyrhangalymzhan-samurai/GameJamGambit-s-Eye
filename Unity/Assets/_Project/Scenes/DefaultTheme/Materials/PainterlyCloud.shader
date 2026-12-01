@@ -30,7 +30,7 @@ Shader "Horse/Painterly Cloud"
             Name "UniversalForward"
             Tags { "LightMode" = "UniversalForward" }
             Blend SrcAlpha OneMinusSrcAlpha
-            ZWrite On
+            ZWrite Off
             Cull Back
 
             HLSLPROGRAM
@@ -72,6 +72,31 @@ Shader "Horse/Painterly Cloud"
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
+            float CloudHash(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float CloudNoise(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float a = CloudHash(i);
+                float b = CloudHash(i + float2(1.0, 0.0));
+                float c = CloudHash(i + float2(0.0, 1.0));
+                float d = CloudHash(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+            }
+
+            half CloudBrushFbm(float2 p)
+            {
+                float s = CloudNoise(p) * 0.62 + CloudNoise(p * 2.13 + float2(5.7, 9.2)) * 0.38;
+                return half(s);
+            }
+
             Varyings Vert(Attributes input)
             {
                 Varyings output;
@@ -98,29 +123,39 @@ Shader "Horse/Painterly Cloud"
                 half3 L = normalize(half3(_SunDir.xyz));
 
                 half ndotv = saturate(dot(N, V));
-                half halfLambert = saturate(dot(N, L) * 0.5h + 0.5h);
-                half upBias = saturate(N.y * 0.5h + 0.5h);
+                half sunDot = saturate(dot(N, L) * 0.5h + 0.5h);
 
-                // Painterly Maxfield Parrish cloud ramp: rich cobalt flat base -> warm peach midtone -> sunlit gold crown
-                half lightFactor = saturate(halfLambert * 0.52h + input.heightNorm * 0.32h + upBias * 0.22h);
-                half3 col = lerp(_ShadowColor.rgb, _MidColor.rgb, smoothstep(0.18h, 0.56h, lightFactor));
-                col = lerp(col, _LitColor.rgb, smoothstep(0.50h, 0.88h, lightFactor));
+                // Soft painterly brushstroke texture in world space (breaks up uniform CG shading & feathers silhouettes!)
+                float2 brushUv = input.positionWS.xz * 0.42 + float2(input.positionWS.y * 0.55, -input.positionWS.x * 0.15);
+                half brush = CloudBrushFbm(brushUv);
 
-                // Warm backlit golden silver-lining along sunlit cumulus edges
-                half backlit = saturate(dot(-V, L) * 0.45h + 0.55h);
-                half rim = pow(1.0h - ndotv, 2.2h) * (0.35h + 0.65h * lightFactor) * backlit;
-                col += _RimColor.rgb * (rim * 0.58h);
+                // Painterly Maxfield Parrish lighting tailored to our 51-deg camera:
+                //   - Sunlit upper crown (high heightNorm + upward/sun-facing normal) = warm golden light!
+                //   - Lower belly & shadow flank (low heightNorm / downward or camera-near slopes) = cool bluish shadow!
+                //   - Clean luminous blue-periwinkle midtone transition (NO muddy beige!)
+                half topFactor = saturate(input.heightNorm * 0.58h + saturate(N.y * 0.85h + 0.15h) * 0.42h);
+                half lightFactor = saturate(topFactor * 0.60h + sunDot * 0.40h + (brush - 0.5h) * 0.16h);
 
-                // Soft aerial perspective into the golden Parrish horizon for distant clouds
-                half distFog = half(saturate((input.positionWS.z - 22.0) / 26.0)) * 0.38h;
+                half3 col = lerp(_ShadowColor.rgb, _MidColor.rgb, smoothstep(0.22h, 0.58h, lightFactor));
+                col = lerp(col, _LitColor.rgb, smoothstep(0.52h, 0.82h, lightFactor));
+
+                // Warm golden sunlit crest rim strictly on the upper sunlit crown (keeps cool bluish undersides pure!)
+                half upperMask = smoothstep(0.38h, 0.82h, topFactor) * smoothstep(0.42h, 0.82h, lightFactor);
+                half rim = pow(1.0h - ndotv, 1.85h) * upperMask;
+                col += _RimColor.rgb * (rim * 0.52h);
+
+                // Gentle cool-gold atmospheric perspective for far horizon clouds (kept light so zero beige wash!)
+                half distFog = half(saturate((input.positionWS.z - 22.0) / 30.0)) * 0.22h;
                 col = lerp(col, _HorizonColor.rgb, distFog);
 
                 // Mimic phase dusk tint
                 col = lerp(col, lerp(col * 0.72h, _MimicTint.rgb, 0.42h), _MimicBlend);
 
-                // Soft painted silhouette edge
-                half edgeFade = smoothstep(0.05h, max(_Softness, 0.42h), ndotv);
-                half alpha = _Opacity * lerp(0.50h, 1.0h, edgeFade) * _FadeAlpha;
+                // Soft feathered/blurred painted silhouette edge (fades smoothly to 0.0 at grazing angles + soft base mist!)
+                half edgeN = ndotv + (brush - 0.5h) * 0.22h;
+                half edgeSoft = smoothstep(0.10h, max(_Softness, 0.68h), edgeN);
+                half baseSoft = smoothstep(0.01h, 0.18h, input.heightNorm);
+                half alpha = _Opacity * pow(edgeSoft, 1.30h) * lerp(0.55h, 1.0h, baseSoft) * _FadeAlpha;
 
                 return half4(col, saturate(alpha));
             }

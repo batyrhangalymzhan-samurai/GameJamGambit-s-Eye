@@ -147,33 +147,33 @@ internal static class ConfigureArtAssets
         bg.sunCoreColor = new Color32(255, 242, 184, 255);
         bg.abyssSkyColor = new Color32(8, 24, 82, 255);
         bg.mimicTintColor = new Color32(44, 16, 60, 255);
-        bg.horizonFogColor = new Color32(226, 184, 126, 255); // Warm horizon haze matching sky so far rows melt seamlessly!
+        bg.horizonFogColor = new Color32(238, 202, 138, 255); // Luminous warm horizon haze matching sky so far rows melt seamlessly!
 
         bg.horizonHeight = 0.60f;
         bg.horizonBandWidth = 0.20f;
         bg.sunPosition = new Vector2(0.56f, 0.63f);
         bg.sunRadius = 0.34f;
         bg.painterlyGrain = 0.012f;
-        bg.horizonFadeStartRow = 6.2f;
-        bg.horizonAlphaStartRow = 9.0f;
-        bg.horizonFadeEndRow = 13.4f;
+        bg.horizonFadeStartRow = 7.4f;
+        bg.horizonAlphaStartRow = 9.4f;
+        bg.horizonFadeEndRow = 13.5f;
 
-        // Painterly cumulus cloud palette: gilded cream-gold tops, soft rose-peach midtones, Parrish cobalt bellies
-        bg.cloudLitColor = new Color32(255, 232, 174, 255);
-        bg.cloudMidColor = new Color32(204, 146, 140, 255);
-        bg.cloudShadowColor = new Color32(26, 54, 140, 255);
-        bg.cloudRimColor = new Color32(255, 224, 140, 255);
-        bg.cloudOpacity = 0.90f;
+        // Painterly Maxfield Parrish cloud palette: warm golden sunlit tops, cool periwinkle midtone (less beige!), rich bluish-cobalt undersides
+        bg.cloudLitColor = new Color32(255, 224, 134, 255);
+        bg.cloudMidColor = new Color32(156, 178, 228, 255);
+        bg.cloudShadowColor = new Color32(34, 72, 166, 255);
+        bg.cloudRimColor = new Color32(255, 232, 146, 255);
+        bg.cloudOpacity = 0.88f;
         bg.cloudDriftSpeed = 0.18f;
         bg.cloudParallax = 0.14f;
         bg.cloudClusterCount = 12;
         bg.cloudSeed = 1922;
 
-        // Floating rock islands (SM_Island_01..03) for distant Parrish depth & gentle parallax
-        bg.islandTopColor = new Color32(236, 186, 102, 255);
-        bg.islandRockColor = new Color32(42, 64, 132, 255);
-        bg.islandShadowColor = new Color32(14, 26, 76, 255);
-        bg.islandRimColor = new Color32(255, 214, 130, 255);
+        // Floating garden terrace islands (SM_Island_01..03) for distant Parrish depth & gentle parallax
+        bg.islandTopColor = new Color32(174, 168, 132, 255);
+        bg.islandRockColor = new Color32(34, 58, 126, 255);
+        bg.islandShadowColor = new Color32(14, 28, 82, 255);
+        bg.islandRimColor = new Color32(255, 216, 134, 255);
         bg.islandParallax = 0.08f;
         bg.islandCount = 6;
 
@@ -383,9 +383,9 @@ internal static class ConfigureArtAssets
         dream.amber = new Color32(255, 186, 62, 255);          // Radiant golden diamond marks & fooled feedback
         dream.danger = new Color32(255, 76, 86, 255);
         dream.bluffGlow = new Color32(220, 174, 255, 255);
-        dream.fleshColor = new Color32(184, 46, 59, 255);      // Mimic flesh preserved
-        dream.throatColor = new Color32(28, 7, 14, 255);       // Mimic throat preserved
-        dream.eyeColor = new Color32(255, 174, 58, 255);       // Mimic single amber eye preserved
+        dream.fleshColor = new Color32(14, 16, 24, 255);       // Dream Mimic: glossy piano-black lacquer interior (no red box!)
+        dream.throatColor = new Color32(6, 7, 14, 255);        // Dream Mimic: deep obsidian lacquer pit
+        dream.eyeColor = new Color32(255, 136, 12, 255);       // Dream Mimic: rich glowing jewel-amber single eye
         dream.woodColor = new Color32(94, 62, 38, 255);
         dream.metalColor = new Color32(66, 74, 79, 255);
         dream.clothColor = new Color32(46, 33, 24, 255);
@@ -397,9 +397,9 @@ internal static class ConfigureArtAssets
         dream.candleFlameColor = new Color32(255, 188, 74, 255);
         dream.torchWarmGlow = new Color32(255, 188, 86, 255);
         dream.torchCoolGlow = new Color32(255, 224, 142, 255);
-        dream.knightBodyColor = new Color32(246, 239, 224, 255);   // Glossy ivory bone
-        dream.knightAccentColor = new Color32(238, 192, 82, 255);  // Polished gold
-        dream.knightRimColor = new Color32(255, 230, 168, 255);    // Warm Parrish sunlit rim
+        dream.knightBodyColor = new Color32(248, 241, 226, 255);   // Glossy warm ivory bone
+        dream.knightAccentColor = new Color32(255, 188, 56, 255);  // Warm 24k polished gold (zero green cast!)
+        dream.knightRimColor = new Color32(255, 226, 148, 255);    // Warm golden Parrish rim
 
         // Translucent Parrish cobalt-glass + gold HUD (zero turquoise!)
         dream.hudTopBackdrop = new Color(0.045f, 0.100f, 0.285f, 0.72f);

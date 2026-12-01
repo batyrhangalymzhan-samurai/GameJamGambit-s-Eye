@@ -19,6 +19,7 @@ namespace Horse.Gameplay
 
         string outDir;
         string framesDir;
+        bool shotsOnly062;
         HorseGame game;
         int recordedFrames;
         bool savedFullView, savedJellyClose, savedComparePair, savedHoneyClose;
@@ -34,11 +35,18 @@ namespace Horse.Gameplay
         static void BootstrapIfRequested()
         {
             string argDir = FindArg("--horse-capture=");
+            bool is062 = false;
+            if (string.IsNullOrEmpty(argDir))
+            {
+                argDir = FindArg("--horse-shots-062=");
+                is062 = !string.IsNullOrEmpty(argDir);
+            }
             if (string.IsNullOrEmpty(argDir)) return;
             var go = new GameObject("HorseDemoCapture");
             DontDestroyOnLoad(go);
             var runner = go.AddComponent<HorseDemoCapture>();
             runner.outDir = argDir;
+            runner.shotsOnly062 = is062;
         }
 
         static string FindArg(string prefix)
@@ -76,6 +84,13 @@ namespace Horse.Gameplay
             {
                 Debug.LogError("[HorseDemoCapture] HorseGame not found!");
                 Application.Quit(1);
+                yield break;
+            }
+
+            if (shotsOnly062)
+            {
+                yield return Capture062Triplet();
+                Application.Quit(0);
                 yield break;
             }
 
@@ -174,6 +189,90 @@ namespace Horse.Gameplay
 
             Debug.Log($"[HorseDemoCapture] Done 0.6.1! Recorded {recordedFrames} video frames ({recordedFrames / (float)VideoFps:F1}s), screen={Screen.width}x{Screen.height}");
             Application.Quit(0);
+        }
+
+        IEnumerator Capture062Triplet()
+        {
+            Debug.Log($"[HorseDemoCapture] Started 0.6.2 3-shot capture screen={Screen.width}x{Screen.height} out={outDir}");
+            game.SetTilePreset(0); // Default: obsidian black jelly + milky white jelly
+            game.SetDemoCloseUp(0f);
+
+            // Wait for intro to finish, then take 3 clean hops so tutorial banner dismisses & FPS stabilizes
+            yield return AdvanceMovesCleanly(3);
+            for (int f = 0; f < 16; f++) yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "01-Dream-Full.tga"));
+            Debug.Log("[HorseDemoCapture] Saved 01-Dream-Full.tga");
+
+            // Shot 2: Close-up Honey + obsidian black jelly + warm gold knight (no mimic popup!)
+            game.SetTilePreset(1); // "Чёрное желе + белый мёд"
+            game.SetDemoCloseUp(1f, focusMimic: false);
+            for (int f = 0; f < 22; f++) yield return null;
+
+            // Execute 1 hop onto a fresh tile and capture right after touchdown so honey wobble & knight gold are crisp
+            if (!game.IsSummary)
+            {
+                var moves = game.GetCurrentLegalMoves();
+                if (moves.Count > 0)
+                    game.ExecuteLegalMove(ChooseBestMove(moves, preferMarks: true));
+            }
+            int waitLand = 0;
+            while (game.IsJumping && waitLand < 90) { waitLand++; yield return null; }
+            yield return null;
+            yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "02-Dream-Honey-Closeup.tga"));
+            Debug.Log("[HorseDemoCapture] Saved 02-Dream-Honey-Closeup.tga");
+
+            // Shot 3: Trigger a real gameplay open Mimic (predictable pattern -> Mimic opens black-and-white lacquered box!)
+            game.SetTilePreset(0); // Obsidian/milky board contrasts super cleanly with golden teeth & amber eye!
+            game.SetDemoCloseUp(0f, focusMimic: false);
+            int maxHops = 28;
+            bool capturedMimic = false;
+            for (int hop = 0; hop < maxHops && !capturedMimic; hop++)
+            {
+                if (game.IsSummary)
+                {
+                    game.SetBoardWidth(5); // Clean restart if energy ran low
+                    for (int f = 0; f < 30; f++) yield return null;
+                }
+
+                // Wait for any current jump to complete
+                int g = 0;
+                while ((game.IsJumping || game.IsInIntro) && g < 120) { g++; yield return null; }
+
+                // Check if an open Mimic just opened wide ahead!
+                for (int settle = 0; settle < 14; settle++)
+                {
+                    yield return null;
+                    if (game.HasWideOpenMimic)
+                    {
+                        game.SetDemoCloseUp(1f, focusMimic: true);
+                        for (int z = 0; z < 24; z++) yield return null;
+                        yield return CaptureEndOfFrameTga(Path.Combine(outDir, "03-Dream-Mimic.tga"));
+                        Debug.Log($"[HorseDemoCapture] Saved 03-Dream-Mimic.tga on hop {hop}");
+                        capturedMimic = true;
+                        break;
+                    }
+                }
+                if (capturedMimic) break;
+
+                // Make a consistent pattern move (prefer mark / consistent direction) so Horse.Core Mimic locks on fast!
+                var moves = game.GetCurrentLegalMoves();
+                if (moves.Count > 0)
+                {
+                    LegalMove pick = moves[0];
+                    for (int i = 0; i < moves.Count; i++)
+                    {
+                        if (moves[i].HasMark) { pick = moves[i]; break; }
+                    }
+                    game.ExecuteLegalMove(pick.Dir);
+                }
+            }
+
+            if (!capturedMimic)
+            {
+                Debug.LogWarning("[HorseDemoCapture] Did not encounter HasWideOpenMimic within 28 hops; saving fallback frame.");
+                yield return CaptureEndOfFrameTga(Path.Combine(outDir, "03-Dream-Mimic.tga"));
+            }
         }
 
         IEnumerator AdvanceMovesCleanly(int moveCount)

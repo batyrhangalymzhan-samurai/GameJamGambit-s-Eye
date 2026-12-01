@@ -399,6 +399,7 @@ namespace Horse.Gameplay
         static readonly int SmoothnessProp = Shader.PropertyToID("_Smoothness");
         static readonly int HeroFalloffProp = Shader.PropertyToID("_HeroFalloff");
         static readonly int BevelGlintProp = Shader.PropertyToID("_BevelGlint");
+        static readonly int LacquerPatternProp = Shader.PropertyToID("_LacquerPattern");
         static readonly int HeroPosGlobalProp = Shader.PropertyToID("_HorseHeroPos");
         static readonly int FalloffProp = Shader.PropertyToID("_Falloff");
         static readonly int SSSColorProp = Shader.PropertyToID("_SSSColor");
@@ -504,7 +505,9 @@ namespace Horse.Gameplay
             hintGlowBrightHdr = ScaleHdr(Color.Lerp(theme.mint, Color.white, .35f), 2.40f);
             torchCoolColor = theme.torchCoolGlow.a > 0 ? theme.torchCoolGlow : new Color32(63, 224, 196, 255);
             torchWarmColor = theme.torchWarmGlow.a > 0 ? theme.torchWarmGlow : new Color32(255, 168, 68, 255);
-            mimicMouthGlowColor = new Color(1.0f, .58f, .22f, 1f);
+            mimicMouthGlowColor = floatingBoard
+                ? new Color(1.0f, .96f, .88f, 1f)   // Dream: crisp neutral-warm lacquer specular light (keeps white lacquer pure white!)
+                : new Color(1.0f, .58f, .22f, 1f);
 
             Color stoneRim = new Color(.38f, .56f, .62f, 1f);
             Color curbRim = new Color(1.0f, .70f, .30f, 1f); // Warm golden edge glints matching Art/Concept/
@@ -516,10 +519,27 @@ namespace Horse.Gameplay
 
             // Exact PBR table from Art/Scripts/README.md (Smoothness = 1 - roughness)
             RegisterRole("M_Rune", surfaceShader, runeCol, .85f, markGoldHdr, Color.black, 3f, 0f, 0f, .65f);
-            RegisterRole("M_Flesh", surfaceShader, theme.fleshColor, .52f, ScaleHdr(new Color(.95f, .20f, .26f, 1f), .55f), Color.black, 3f, 0f, 0f, .55f);
-            RegisterRole("M_Throat", surfaceShader, theme.throatColor, .60f, ScaleHdr(new Color(.55f, .14f, .08f, 1f), .32f), Color.black, 3f, 0f, 0f, .15f);
-            RegisterRole("M_Teeth", surfaceShader, theme.ivory, .62f, ScaleHdr(theme.ivory, .14f), Color.black, 3f, 0f, 0f, .60f);
-            RegisterRole("M_Eye", surfaceShader, eyeCol, 1f, ScaleHdr(eyeCol, 1.85f), Color.black, 3f, 0f, 0f, .75f);
+            if (floatingBoard)
+            {
+                // Dream temporary Mimic: black-and-white lacquered jewelry box with 24k golden teeth & glowing amber eye!
+                var dreamInnerMat = RegisterRole("M_Flesh", surfaceShader, new Color32(14, 16, 24, 255),
+                    .34f, Color.black, new Color32(255, 224, 148, 255), 3.0f, .32f, 0f, .94f);
+                dreamInnerMat.SetFloat(LacquerPatternProp, 2f);
+                RegisterRole("M_Throat", surfaceShader, new Color32(6, 8, 15, 255),
+                    .22f, Color.black, Color.black, 3f, 0f, 0f, .88f);
+                Color dreamToothGold = new Color32(255, 186, 44, 255);
+                RegisterRole("M_Teeth", surfaceShader, dreamToothGold,
+                    .44f, ScaleHdr(dreamToothGold, .22f), ScaleHdr(new Color(1f, .80f, .34f, 1f), 1.05f), 2.8f, .52f, .88f, .90f);
+                RegisterRole("M_Eye", surfaceShader, eyeCol,
+                    1f, ScaleHdr(eyeCol, 1.42f), ScaleHdr(new Color(1f, .64f, .12f, 1f), 1.0f), 2.4f, .30f, 0f, .92f);
+            }
+            else
+            {
+                RegisterRole("M_Flesh", surfaceShader, theme.fleshColor, .52f, ScaleHdr(new Color(.95f, .20f, .26f, 1f), .55f), Color.black, 3f, 0f, 0f, .55f);
+                RegisterRole("M_Throat", surfaceShader, theme.throatColor, .60f, ScaleHdr(new Color(.55f, .14f, .08f, 1f), .32f), Color.black, 3f, 0f, 0f, .15f);
+                RegisterRole("M_Teeth", surfaceShader, theme.ivory, .62f, ScaleHdr(theme.ivory, .14f), Color.black, 3f, 0f, 0f, .60f);
+                RegisterRole("M_Eye", surfaceShader, eyeCol, 1f, ScaleHdr(eyeCol, 1.85f), Color.black, 3f, 0f, 0f, .75f);
+            }
             RegisterRole("M_Wood", surfaceShader, theme.woodColor, .44f, Color.black, curbRim, 3f, .15f, 0f, .24f, heroFalloff: .6f, bevelGlint: .25f);
             RegisterRole("M_Metal", surfaceShader, theme.metalColor, .40f, Color.black, curbRim, 2.6f, .45f, .88f, .68f, heroFalloff: .5f, bevelGlint: .65f);
             RegisterRole("M_Cloth", surfaceShader, theme.clothColor, .44f, Color.black, Color.black, 3f, 0f, 0f, .15f, heroFalloff: .6f);
@@ -529,8 +549,8 @@ namespace Horse.Gameplay
             RegisterRole("M_Glow", surfaceShader, glowCol, 1f, ScaleHdr(glowCol, 2.00f), Color.black, 3f, 0f, 0f, .50f);
             RegisterRole("M_Wax", surfaceShader, waxCol, .52f, ScaleHdr(waxCol, .08f), curbRim, 3f, .22f, 0f, .35f, heroFalloff: .55f);
             RegisterRole("M_CandleFlame", surfaceShader, candleCol, 1f, ScaleHdr(candleCol, 3.00f), Color.black, 3f, 0f, 0f, 0f);
-            RegisterRole("M_Knight_Body", surfaceShader, knightBodyCol, .26f, Color.black, ScaleHdr(knightRim, 1.40f), 3.6f, .70f, 0f, .88f);
-            RegisterRole("M_Knight_Accent", surfaceShader, knightAccentCol, .34f, Color.black, ScaleHdr(new Color(1f, .86f, .48f, 1f), 1.15f), 3.2f, .48f, 1.0f, .82f);
+            RegisterRole("M_Knight_Body", surfaceShader, knightBodyCol, .28f, Color.black, ScaleHdr(knightRim, 1.25f), 3.6f, .65f, 0f, .88f);
+            RegisterRole("M_Knight_Accent", surfaceShader, knightAccentCol, .42f, ScaleHdr(knightAccentCol, .06f), ScaleHdr(new Color(1f, .78f, .34f, 1f), 1.15f), 3.0f, .52f, .86f, .84f);
 
             // Corridor side curb material (dark stone catching crisp warm golden bevel glints matching concept)
             curbMat = MakeRuntimeSurface("CurbStone", surfaceShader, Color.Lerp(wallCalmColor, theme.stoneDarkColor, .28f),
@@ -552,10 +572,13 @@ namespace Horse.Gameplay
                 owned.Add(jellyDarkMat);
                 owned.Add(jellyLightMat);
 
-                dreamMimicDarkMat = MakeRuntimeSurface("DreamMimicDark", surfaceShader, new Color32(22, 28, 46, 255),
-                    .34f, Color.black, new Color32(246, 206, 128, 255), 2.8f, .42f, .05f, .84f);
-                dreamMimicLightMat = MakeRuntimeSurface("DreamMimicLight", surfaceShader, new Color32(238, 234, 224, 255),
-                    .44f, Color.black, new Color32(255, 245, 215, 255), 2.8f, .32f, .05f, .82f);
+                // Dream Mimic outer shell: glossy black-and-white checkered piano-lacquer casket with gold inlay!
+                dreamMimicDarkMat = MakeRuntimeSurface("DreamMimicLacquerDark", surfaceShader, new Color32(12, 14, 22, 255),
+                    .34f, Color.black, new Color32(255, 222, 142, 255), 3.0f, .44f, 0f, .96f);
+                dreamMimicDarkMat.SetFloat(LacquerPatternProp, 1f);
+                dreamMimicLightMat = MakeRuntimeSurface("DreamMimicLacquerLight", surfaceShader, new Color32(246, 243, 236, 255),
+                    .38f, Color.black, new Color32(255, 234, 174, 255), 3.0f, .38f, 0f, .96f);
+                dreamMimicLightMat.SetFloat(LacquerPatternProp, 1f);
                 ApplyTilePreset(theme.defaultTilePresetIndex);
             }
 
@@ -571,7 +594,9 @@ namespace Horse.Gameplay
             Material coolTorchPoolMat = MakePoolMaterial("TorchCoolPool", poolShader, torchCoolColor, .32f, 3.25f);
             Material warmTorchPoolMat = MakePoolMaterial("TorchWarmPool", poolShader, torchWarmColor, .36f, 3.05f);
             Material candlePoolMat = MakePoolMaterial("CandleWarmPool", poolShader, candleCol, .38f, 2.95f);
-            mouthPoolMat = MakePoolMaterial("MimicMouthPool", poolShader, mimicMouthGlowColor, .56f, 2.25f);
+            mouthPoolMat = MakePoolMaterial("MimicMouthPool", poolShader,
+                floatingBoard ? new Color(1.0f, .74f, .24f, 1f) : mimicMouthGlowColor,
+                floatingBoard ? .08f : .56f, floatingBoard ? 3.50f : 2.25f);
             trailPoolMat = MakePoolMaterial("TrailMintPool", poolShader, theme.mint, .36f, 2.55f);
             Material knightFloorPoolMat = MakePoolMaterial("KnightFloorPool", poolShader,
                 floatingBoard ? theme.amber : torchCoolColor, floatingBoard ? .16f : .14f, 2.85f);
@@ -1316,18 +1341,6 @@ namespace Horse.Gameplay
 
             if (jellyDarkMat) WriteJellyStyle(jellyDarkMat, activeDarkStyle, mimicBlend);
             if (jellyLightMat) WriteJellyStyle(jellyLightMat, activeLightStyle, mimicBlend);
-            if (dreamMimicDarkMat)
-            {
-                dreamMimicDarkMat.SetColor(SurfaceColor, Color.Lerp(activeDarkStyle.baseColor, activeMimicShift, mimicBlend * .35f));
-                dreamMimicDarkMat.SetColor(RimColorProp, activeDarkStyle.rimColor);
-                dreamMimicDarkMat.SetFloat(SmoothnessProp, activeDarkStyle.smoothness);
-            }
-            if (dreamMimicLightMat)
-            {
-                dreamMimicLightMat.SetColor(SurfaceColor, Color.Lerp(activeLightStyle.baseColor, activeMimicShift, mimicBlend * .22f));
-                dreamMimicLightMat.SetColor(RimColorProp, activeLightStyle.rimColor);
-                dreamMimicLightMat.SetFloat(SmoothnessProp, activeLightStyle.smoothness);
-            }
 
             if (useJellyTiles && useArtMimic)
             {
@@ -2373,8 +2386,8 @@ namespace Horse.Gameplay
                     accentPointLight.enabled = true;
                     accentPointLight.color = mimicMouthGlowColor;
                     accentPointLight.transform.position = litMimic.root.position + new Vector3(0f, .78f, -.12f);
-                    accentPointLight.intensity = 3.4f * litMimic.OpenAmount * flickerA;
-                    accentPointLight.range = 4.5f;
+                    accentPointLight.intensity = (floatingBoard ? .72f : 3.4f) * litMimic.OpenAmount * flickerA;
+                    accentPointLight.range = floatingBoard ? 2.6f : 4.5f;
                 }
                 else
                 {
@@ -2387,16 +2400,29 @@ namespace Horse.Gameplay
             }
         }
 
+        public bool TryGetOpenMimicWorldPosition(out Vector3 worldPos)
+        {
+            if (useArtMimic)
+            {
+                for (int i = 0; i < mimicSlots.Length; i++)
+                {
+                    if (mimicSlots[i] != null && mimicSlots[i].active && mimicSlots[i].OpenAmount > .5f)
+                    {
+                        worldPos = mimicSlots[i].root.position;
+                        return true;
+                    }
+                }
+            }
+            worldPos = Vector3.zero;
+            return false;
+        }
+
         void ApplyTileTint()
         {
             if (useJellyTiles)
             {
                 if (jellyDarkMat) WriteJellyStyle(jellyDarkMat, activeDarkStyle, mimicBlend);
                 if (jellyLightMat) WriteJellyStyle(jellyLightMat, activeLightStyle, mimicBlend);
-                if (dreamMimicDarkMat)
-                    dreamMimicDarkMat.SetColor(SurfaceColor, Color.Lerp(activeDarkStyle.baseColor, activeMimicShift, mimicBlend * .35f));
-                if (dreamMimicLightMat)
-                    dreamMimicLightMat.SetColor(SurfaceColor, Color.Lerp(activeLightStyle.baseColor, activeMimicShift, mimicBlend * .22f));
                 return;
             }
             Color c = Color.Lerp(tileCalmColor, tileMimicColor, mimicBlend);

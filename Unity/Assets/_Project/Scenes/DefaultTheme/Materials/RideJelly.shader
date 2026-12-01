@@ -187,48 +187,51 @@ Shader "Horse/Ride Jelly"
                 half ndotl = saturate(ndotlRaw);
 
                 // 1. Optical thickness & Beer-Lambert depth absorption:
-                //    - Center core = thick & deep (_Color: obsidian black jelly / milky white jelly / dark burnt-amber honey)
-                //    - 10 cm rounded bevels & corners = thin & bright (_SSSColor: light passes straight through!)
-                half thickness = saturate((1.0h - edgeThin * 0.84h) * (0.40h + 0.60h * ndotv));
-                half depthCurve = pow(thickness, lerp(1.05h, 1.38h, _Viscosity));
+                //    - Flat center core = thick & pure (_Color: near-obsidian black / milky white / dark chestnut-amber honey)
+                //    - 10 cm rounded bevels & corners = thin & translucent (_SSSColor: light passes through along edges & rim!)
+                half bevelMask = smoothstep(0.24h, 0.96h, edgeThin);
+                half thickness = saturate(1.0h - bevelMask * 0.90h);
+                half depthCurve = pow(thickness, lerp(1.15h, 1.35h, _Viscosity));
                 half3 volumeColor = lerp(_SSSColor.rgb, _Color.rgb, depthCurve);
 
-                // 2. Low matte diffuse (plastic = high diffuse; real jelly/honey = Beer-Lambert depth + transmitted light + wet sheen!)
+                // 2. Core surface response (keeps obsidian truly deep dark, white jelly clean milky, honey rich dark amber!)
+                half coreLuma = dot(_Color.rgb, half3(0.299h, 0.587h, 0.114h));
                 half wrapNdotL = saturate((ndotlRaw + _SSSWrap) / (1.0h + _SSSWrap));
-                half diffuseWeight = lerp(0.32h, 0.56h, _Viscosity);
-                half3 lit = volumeColor * (lightCol * (0.22h + 0.78h * wrapNdotL) * diffuseWeight);
+                half diffuseWeight = lerp(lerp(0.30h, 0.74h, coreLuma), 0.56h, _Viscosity);
+                half3 lit = volumeColor * (lightCol * (0.28h + 0.72h * wrapNdotL) * diffuseWeight);
 
-                // 3. Light passing through the translucent volume (kept dark/deep in core, glowing vividly through thin edges!)
+                // 3. Light passing through the translucent volume:
+                //    - Jelly (_Viscosity ~ 0): strictly concentrated in the thin rounded edges & bevels (obsidian core stays deep!)
+                //    - Honey (_Viscosity ~ 0.88): warm amber light penetrates gently into the deep golden core too
                 half3 refrDir = normalize(-V * 0.78h - N * _SSSDistortion);
                 half3 refrSky = SampleSkyEnv(refrDir, 0.35h);
-                half edgeTrans = saturate(1.0h - depthCurve * lerp(0.84h, 0.82h, _Viscosity));
-                // Honey absorbs blue light in depth -> warm amber transmission; jelly transmits crisp sky/SSS light at edges
-                half3 transmittedTint = lerp(_SSSColor.rgb, volumeColor, depthCurve * 0.68h);
-                lit += refrSky * transmittedTint * (edgeTrans * _SSSStrength * lerp(0.55h, 0.30h, _Viscosity));
+                half edgeTrans = saturate(1.0h - depthCurve * lerp(0.97h, 0.80h, _Viscosity));
+                half3 transmittedTint = lerp(_SSSColor.rgb, volumeColor, depthCurve * 0.70h);
+                lit += refrSky * transmittedTint * (edgeTrans * _SSSStrength * lerp(0.64h, 0.30h, _Viscosity));
 
                 // Direct forward-scattered sunlight passing through thin bevels & honey edges
                 half3 backVec = normalize(-L + N * _SSSDistortion);
                 half backScatter = pow(saturate(dot(V, backVec)), _SSSPower);
-                half internalCaustic = (backScatter * (0.28h + 0.72h * edgeTrans) * 0.62h + (0.24h + 0.76h * wrapNdotL) * edgeTrans * 0.68h) * _SSSStrength;
-                lit += _SSSColor.rgb * lightCol * (internalCaustic * lerp(0.46h, 0.54h, _Viscosity));
+                half internalCaustic = (backScatter * edgeTrans * 0.78h + (0.24h + 0.76h * wrapNdotL) * edgeTrans * 0.72h) * _SSSStrength;
+                lit += _SSSColor.rgb * lightCol * (internalCaustic * lerp(0.56h, 0.56h, _Viscosity));
 
-                // 4. Wet liquid specular (crisp glassy wet highlight + broad syrupy sheen on honey without washing out dark amber!)
+                // 4. Wet liquid specular (crisp glassy wet highlight + broad syrupy sheen on honey without washing out dark core!)
                 half3 H = normalize(L + V);
                 half ndoth = saturate(dot(N, H));
-                half tightPower = exp2(5.0h + _Smoothness * 4.4h);
-                half broadPower = lerp(24.0h, 7.8h, _Viscosity);
-                half specTight = pow(ndoth, tightPower) * _SpecStrength * (0.40h + 0.60h * ndotl);
-                half specBroad = pow(ndoth, broadPower) * _BroadSpecStrength * (0.40h + 0.60h * wrapNdotL) * lerp(0.85h, 0.62h, _Viscosity);
+                half tightPower = exp2(5.2h + _Smoothness * 4.4h);
+                half broadPower = lerp(26.0h, 7.8h, _Viscosity);
+                half specTight = pow(ndoth, tightPower) * _SpecStrength * (0.42h + 0.58h * ndotl);
+                half specBroad = pow(ndoth, broadPower) * _BroadSpecStrength * (0.40h + 0.60h * wrapNdotL) * lerp(0.75h, 0.65h, _Viscosity);
 
-                // Secondary horizon liquid sheen across the curved 10cm bevel shoulder
+                // Secondary horizon liquid sheen strictly across the curved 10cm bevel shoulder
                 half3 horizonL = normalize(half3(0.28h, 0.48h, 0.82h));
                 half3 H2 = normalize(horizonL + V);
-                half bevelSheen = pow(saturate(dot(N, H2)), lerp(28.0h, 10.0h, _Viscosity)) * (0.22h + 0.78h * edgeThin);
-                lit += _SpecColor.rgb * lightCol * (specTight + specBroad) + _RimColor.rgb * (bevelSheen * (_BroadSpecStrength * 0.40h + 0.22h));
+                half bevelSheen = pow(saturate(dot(N, H2)), lerp(30.0h, 10.0h, _Viscosity)) * bevelMask;
+                lit += _SpecColor.rgb * lightCol * (specTight + specBroad) + _RimColor.rgb * (bevelSheen * (_BroadSpecStrength * 0.42h + 0.24h));
 
-                // 5. Crisp glossy sky reflection (liquid surface coat, strictly Fresnel-grazing so dark core stays deep!)
+                // 5. Crisp glossy sky reflection (strictly Fresnel-grazing & bevel-weighted so dark obsidian core stays deep!)
                 half3 R = reflect(-V, N);
-                half envCoat = (0.04h + 0.96h * fresnel5) * _EnvReflectStrength * lerp(1.0h, 0.65h, _Viscosity);
+                half envCoat = (0.014h + 0.986h * fresnel5 + bevelMask * 0.08h) * _EnvReflectStrength * lerp(0.82h, 0.65h, _Viscosity);
                 lit += SampleSkyEnv(R, _Smoothness) * envCoat;
 
                 // 6. Optional realtime point lights (disabled automatically in Fast mode)
@@ -248,14 +251,14 @@ Shader "Horse/Ride Jelly"
                 }
                 #endif
 
-                // 7. Bright luminous liquid edge rim ("яркая кромка") & landing impact shimmer
-                half bevelContour = smoothstep(0.58h, 0.96h, edgeThin) * (0.35h + 0.65h * (1.0h - N.y * 0.65h));
-                half rimMask = fresnel * (0.48h + 0.52h * edgeThin) + bevelContour * 0.55h;
+                // 7. Bright luminous liquid edge rim ("яркая кромка") concentrated on the rounded bevel & silhouette
+                half bevelContour = smoothstep(0.56h, 0.97h, edgeThin) * (0.38h + 0.62h * (1.0h - N.y * 0.65h));
+                half rimMask = fresnel * (0.12h + 0.88h * bevelMask) + bevelContour * 0.62h;
                 lit += _RimColor.rgb * (rimMask * _RimStrength);
                 lit += _ImpactColor.rgb * (_ImpactColor.a * (0.35h + 0.65h * (1.0h - radial * 0.35h)));
 
-                // 8. True translucent alpha: deeper in optical core, clearly translucent along edges so sky glows through!
-                half edgeAlphaMix = saturate(smoothstep(0.24h, 0.98h, edgeThin) * 0.76h + pow(1.0h - ndotv, 1.55h) * 0.42h);
+                // 8. Optical alpha: solid deep core (near-obsidian / milky white / thick amber), translucent along edges!
+                half edgeAlphaMix = saturate(smoothstep(0.32h, 0.98h, edgeThin) * 0.88h + pow(1.0h - ndotv, 3.0h) * 0.14h);
                 half alpha = lerp(_CenterAlpha, _EdgeAlpha, edgeAlphaMix);
 
                 // 9. Seamless horizon dissolve (Requirement 2: far rows melt smoothly into the glowing sky/clouds!)

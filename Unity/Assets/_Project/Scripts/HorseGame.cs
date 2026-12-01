@@ -75,6 +75,7 @@ namespace Horse.Gameplay
         float dramaticSlowRemaining, dramaticSlowScale = .35f, dramaticPushBlend, courageZoomBlend;
         float courageBoostRemaining;
         float demoCloseUpTarget, demoCloseUpBlend;
+        bool demoFocusMimic;
 
         // Adaptive / manual quality mode (High URP Bloom + 3 point lights vs Fast emission + light pools)
         bool fastMode, qualityUserManual, qualityAutoChecked;
@@ -98,9 +99,14 @@ namespace Horse.Gameplay
         public bool IsSummary => summary;
         public bool IsInMimicPhase => inMimicPhase;
         public bool HasOpenMimic => hasLastWindow && lastWindow.IsOpenPrediction && !pendingEnd;
+        public bool HasWideOpenMimic => ribbon != null && ribbon.TryGetOpenMimicWorldPosition(out _);
         public bool IsSettingsOpen => hud != null && hud.IsSettingsOpen;
 
-        public void SetDemoCloseUp(float targetBlend) => demoCloseUpTarget = Mathf.Clamp01(targetBlend);
+        public void SetDemoCloseUp(float targetBlend, bool focusMimic = false)
+        {
+            demoCloseUpTarget = Mathf.Clamp01(targetBlend);
+            demoFocusMimic = focusMimic;
+        }
 
         public void OpenSettings(bool open)
         {
@@ -1068,14 +1074,24 @@ namespace Horse.Gameplay
                 pos += homeForward * (1.85f * pushEase - 1.45f * courageEase);
                 fov += -3.5f * pushEase + 2.5f * courageEase;
 
-                // Optional demo showcase close-up (active ONLY when HorseDemoCapture requests close-up jelly/honey wobble view!)
-                demoCloseUpBlend = Mathf.MoveTowards(demoCloseUpBlend, demoCloseUpTarget, unscaledDt / .55f);
+                // Optional demo showcase close-up (active ONLY when HorseDemoCapture requests close-up jelly/honey/mimic view!)
+                demoCloseUpBlend = Mathf.MoveTowards(demoCloseUpBlend, demoCloseUpTarget, unscaledDt / .45f);
                 if (demoCloseUpBlend > .001f)
                 {
                     float ce = demoCloseUpBlend * demoCloseUpBlend * (3f - 2f * demoCloseUpBlend);
-                    Vector3 heroFocus = ribbon.ActorWorldPosition + new Vector3(0f, .18f, 1.15f);
-                    Vector3 closePos = heroFocus + new Vector3(0.55f, 7.6f, -8.0f);
-                    Quaternion closeRot = Quaternion.LookRotation((heroFocus - closePos).normalized, Vector3.up);
+                    Vector3 focus;
+                    Vector3 closePos;
+                    if (demoFocusMimic && ribbon.TryGetOpenMimicWorldPosition(out Vector3 mimicPos))
+                    {
+                        focus = mimicPos + new Vector3(0f, .24f, -.08f);
+                        closePos = focus + new Vector3(0.32f, 4.45f, -3.75f);
+                    }
+                    else
+                    {
+                        focus = ribbon.ActorWorldPosition + new Vector3(0f, .18f, 1.15f);
+                        closePos = focus + new Vector3(0.55f, 7.6f, -8.0f);
+                    }
+                    Quaternion closeRot = Quaternion.LookRotation((focus - closePos).normalized, Vector3.up);
                     pos = Vector3.Lerp(pos, closePos, ce);
                     rot = Quaternion.Slerp(rot, closeRot, ce);
                     fov = Mathf.Lerp(fov, CameraFovDeg - 3.0f, ce);
