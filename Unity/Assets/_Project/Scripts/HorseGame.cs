@@ -153,7 +153,8 @@ namespace Horse.Gameplay
 
         void FitCamera()
         {
-            float size = Mathf.Max(3.9f, (rules.Columns * .5f + .44f) / Mathf.Max(.1f, view.aspect));
+            // Frame 5 tile columns + left/right sculpted stone walls and torches cleanly in portrait view
+            float size = Mathf.Max(3.9f, (rules.Columns * .5f + .56f) / Mathf.Max(.1f, view.aspect));
             view.orthographicSize = size;
             // Place knight squarely in the bottom quarter with at most 1 passed row visible below him
             float sinPitch = Mathf.Sin(60f * Mathf.Deg2Rad);
@@ -183,12 +184,13 @@ namespace Horse.Gameplay
             runFpsSeconds = fpsBucketSeconds = 0;
             runMinFps = float.PositiveInfinity;
             hud.Reset();
-            ribbon.ResetRows();
+            int runSeed = Random.Range(0, int.MaxValue);
+            ribbon.ResetRows(runSeed);
             scroll = 0;
             FitCamera();
             view.transform.position = cameraHome;
             ribbon.Pose(rules.Columns / 2, 0, 0, 0, 0);
-            session = new GameSession(Random.Range(0, int.MaxValue), profile, rules);
+            session = new GameSession(runSeed, profile, rules);
             session.OnRowSpawned += ribbon.SpawnRow;
             session.OnWindowStarted += ShowMoves;
             session.OnMoved += BeginJump;
@@ -458,11 +460,14 @@ namespace Horse.Gameplay
             ribbon.SweepBefore(Mathf.Max(session.SweepRow, flight.To.Row - 1));
             ribbon.Pose(flight.To.Col, flight.To.Row, 0, 0, scroll);
             impact = .09f;
-            if (flight.Predicted) shake = .18f;
-            if (flight.Hit)
+            if (flight.Predicted)
             {
-                Color flashCol = flight.Predicted ? theme.danger
-                    : flight.IsBluff ? theme.bluffGlow
+                shake = .18f;
+                ribbon.TriggerMimicBite(flight.To);
+            }
+            else if (flight.Hit)
+            {
+                Color flashCol = flight.IsBluff ? theme.bluffGlow
                     : flight.Fooled ? theme.amber
                     : theme.mint;
                 ribbon.ConsumeMark(flight.To, flashCol);

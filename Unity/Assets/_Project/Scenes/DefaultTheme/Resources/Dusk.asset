@@ -15,6 +15,15 @@ MonoBehaviour:
   tileModel: {fileID: 0}
   horseModel: {fileID: 0}
   forkModel: {fileID: 0}
+  floorTileModels:
+  - {fileID: 919132149155446097, guid: 97f234cc9b3864421b58c339ac83e14f, type: 3}
+  - {fileID: 919132149155446097, guid: 18ce511b653f6452ba390891fff8c4fc, type: 3}
+  - {fileID: 919132149155446097, guid: c6e1ff34183e941faab5ae74d16ca923, type: 3}
+  runeTileModel: {fileID: 919132149155446097, guid: 58ff0e585f185403e87a9f337b492ba6, type: 3}
+  mimicTileModel: {fileID: 919132149155446097, guid: bd39c966c86224e2aa5f6055340edafd, type: 3}
+  mimicBiteClip: {fileID: 7082125954720451149, guid: bd39c966c86224e2aa5f6055340edafd, type: 3}
+  wallModel: {fileID: 919132149155446097, guid: 327f0110f138a415bbd296006652454b, type: 3}
+  torchModel: {fileID: 919132149155446097, guid: e75d849a7e03b456f9c960443174292a, type: 3}
   tileDark: {fileID: 2100000, guid: aa859fe09c2b4cfba3ab3b1a101d9724, type: 2}
   tileLight: {fileID: 2100000, guid: 46a5c24654aa4b9eb75986bc529ab525, type: 2}
   riderMaterial: {fileID: 2100000, guid: f7fab303a49748378def8a296f4530d8, type: 2}
@@ -23,13 +32,24 @@ MonoBehaviour:
   inkMaterial: {fileID: 2100000, guid: d1749afd208e478d99ef579ce00552e9, type: 2}
   runeMaterial: {fileID: 2100000, guid: dfecc0d8dc2949e68ef9625393df54a6, type: 2}
   background: {r: 0.04705882, g: 0.09411765, b: 0.12941176, a: 1}
-  dark: {r: 0.09411765, g: 0.20000000, b: 0.26666667, a: 1}
-  lightTile: {r: 0.23137255, g: 0.35686275, b: 0.41960784, a: 1}
-  ivory: {r: 1.00000000, g: 0.97647059, b: 0.90980392, a: 1}
-  mint: {r: 0.37254902, g: 0.98823529, b: 0.68235294, a: 1}
-  amber: {r: 1.00000000, g: 0.72941176, b: 0.16862745, a: 1}
+  dark: {r: 0.09411765, g: 0.2, b: 0.26666668, a: 1}
+  lightTile: {r: 0.23137255, g: 0.35686275, b: 0.41960785, a: 1}
+  stoneColor: {r: 0.34117648, g: 0.45490196, b: 0.4745098, a: 1}
+  stoneDarkColor: {r: 0.07450981, g: 0.12941177, b: 0.16470589, a: 1}
+  ivory: {r: 1, g: 0.9764706, b: 0.9098039, a: 1}
+  mint: {r: 0.37254903, g: 0.9882353, b: 0.68235296, a: 1}
+  amber: {r: 1, g: 0.7294118, b: 0.16862746, a: 1}
   danger: {r: 1, g: 0.27058825, b: 0.2901961, a: 1}
   bluffGlow: {r: 0.81960785, g: 0.6431373, b: 1, a: 1}
+  fleshColor: {r: 0.70980394, g: 0.2, b: 0.24705882, a: 1}
+  throatColor: {r: 0.18039216, g: 0.039215688, b: 0.078431375, a: 1}
+  eyeColor: {r: 1, g: 0.8509804, b: 0.4, a: 1}
+  woodColor: {r: 0.42352942, g: 0.2901961, b: 0.18039216, a: 1}
+  metalColor: {r: 0.29803923, g: 0.32941177, b: 0.34901962, a: 1}
+  clothColor: {r: 0.22745098, g: 0.16470589, b: 0.1254902, a: 1}
+  flameColor: {r: 1, g: 0.5411765, b: 0.16470589, a: 1}
+  knightBodyColor: {r: 0.93333334, g: 0.8745098, b: 0.7529412, a: 1}
+  knightAccentColor: {r: 0.8901961, g: 0.6509804, b: 0.2509804, a: 1}
   sunlight: {r: 1, g: 0.9490196, b: 0.84705883, a: 1}
   intensity: 1.25
   lightAngles: {x: 51, y: -32, z: 0}
@@ -39,6 +59,7 @@ MonoBehaviour:
   fooledSound: {fileID: 8300000, guid: 594bb30257e6a49ffabfc6eb8023b092, type: 3}
   bluffSound: {fileID: 8300000, guid: 7641d46e1fcc42e592a92c0567892338, type: 3}
   end: {fileID: 8300000, guid: b1f1e6c9067c346988b52b107b437f02, type: 3}
+  mimicEnter: {fileID: 0}
   energy: "\u042D\u041D\u0415\u0420\u0413\u0418\u042F"
   score: "\u0421\u0427\u0401\u0422"
   summary: "\u0414\u041E\u0421\u042C\u0415"
