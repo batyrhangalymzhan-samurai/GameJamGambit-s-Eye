@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using Random = UnityEngine.Random;
 
 namespace Horse.Gameplay
@@ -18,6 +19,11 @@ namespace Horse.Gameplay
         const float FpsBucketSeconds = .5f;
         const float CameraPitchDeg = 56f;
         const float CameraFovDeg = 38f;
+        const float IntroDuration = 1.25f;
+        const float DramaticSlowDuration = .25f;
+        const float DramaticSlowScale = .35f;
+        const float DeathOrbitDuration = 1.05f;
+
         readonly GameParams rules = GameParams.CreateDefault();
         PlayerProfile profile;
         string profilePath;
@@ -36,11 +42,18 @@ namespace Horse.Gameplay
         float scroll, jumpProgress, impact, shake;
         int runFpsFrames, fpsBucketFrames;
         float runFpsSeconds, fpsBucketSeconds, runMinFps;
+
+        // Cinematic camera moments (stable during regular hops!)
+        bool inIntro, inDeathOrbit;
+        float introTime, deathOrbitTime;
+        float dramaticSlowRemaining, dramaticPushBlend, courageZoomBlend;
+
         bool jumping, buffered, pendingEnd, summary, courageArmed;
         bool sawClosedMimicFork, inMimicPhase;
         int currentMimicConfidence;
-        Color backgroundMimic;
+        Color backgroundMimic, fogCalm, fogMimic;
         Vector3 cameraHome;
+        Quaternion cameraHomeRot;
 
         void Awake()
         {
@@ -48,9 +61,11 @@ namespace Horse.Gameplay
             Screen.orientation = ScreenOrientation.Portrait;
             var defaults = Resources.Load<ThemeData>("Dusk");
             if (!theme) theme = defaults;
-            backgroundMimic = Color.Lerp(theme.background, new Color(.13f, .05f, .11f, 1f), .58f);
+            backgroundMimic = Color.Lerp(theme.background, new Color(.14f, .04f, .12f, 1f), .62f);
+            fogCalm = theme.fogColor.a > 0 ? theme.fogColor : new Color32(11, 27, 36, 255);
+            fogMimic = theme.fogMimicColor.a > 0 ? theme.fogMimicColor : new Color32(28, 13, 28, 255);
             fallbackMimicEnter = BuildMimicEnterClip();
-            BuildCamera();
+            BuildCamera(defaults);
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
             ribbon = new RibbonView(transform, theme, defaults, rules.Columns);
@@ -127,7 +142,7 @@ namespace Horse.Gameplay
             return clip;
         }
 
-        void BuildCamera()
+        void BuildCamera(ThemeData defaults)
         {
             var rig = new GameObject("Ride camera");
             rig.transform.SetParent(transform, false);
@@ -138,11 +153,36 @@ namespace Horse.Gameplay
             view.backgroundColor = theme.background;
             view.orthographic = false;
             view.fieldOfView = CameraFovDeg;
-            view.allowHDR = view.allowMSAA = false;
+            view.allowHDR = true;
+            view.allowMSAA = false;
             view.nearClipPlane = 1f;
             view.farClipPlane = 64f;
-            rig.transform.rotation = Quaternion.Euler(CameraPitchDeg, 0, 0);
+
+            // Enable URP Post-Processing (Bloom, ACES Tonemapping, Color Grading, Vignette) + fast mobile FXAA
+            var urpCam = rig.AddComponent<UniversalAdditionalCameraData>();
+            urpCam.renderPostProcessing = true;
+            urpCam.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+            urpCam.requiresColorOption = CameraOverrideOption.Off;
+            urpCam.requiresDepthOption = CameraOverrideOption.Off;
+
+            VolumeProfile postProfile = theme.postProcessProfile
+                ? theme.postProcessProfile
+                : (defaults ? defaults.postProcessProfile : null);
+            if (postProfile)
+            {
+                var volGo = new GameObject("PostProcessVolume");
+                volGo.transform.SetParent(transform, false);
+                var vol = volGo.AddComponent<Volume>();
+                vol.isGlobal = true;
+                vol.priority = 1f;
+                vol.sharedProfile = postProfile;
+            }
+
+            cameraHomeRot = Quaternion.Euler(CameraPitchDeg, 0, 0);
+            rig.transform.rotation = cameraHomeRot;
             FitCamera();
+
+            // Key directional light (cool-teal moonlight tint matching dungeon art direction)
             var sun = new GameObject("Key light").AddComponent<Light>();
             sun.transform.SetParent(transform, false);
             sun.type = LightType.Directional;
@@ -150,28 +190,35 @@ namespace Horse.Gameplay
             sun.intensity = theme.intensity;
             sun.shadows = LightShadows.None;
             sun.transform.rotation = Quaternion.Euler(theme.lightAngles);
+
+            // Subtle atmospheric dungeon distance fog
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(.65f, .68f, .7f);
+            RenderSettings.ambientLight = new Color(.22f, .34f, .40f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = fogCalm;
+            RenderSettings.fogStartDistance = 23.5f;
+            RenderSettings.fogEndDistance = 33.5f;
         }
 
         void FitCamera()
         {
             // Perspective 56 deg behind-above camera: volumetric walls/torches/jaws/knight,
-            // knight locked in the bottom quarter with at most 1 passed row below him,
-            // and rows +1 / +2 clearly separated for effortless tap readability.
+            // knight locked in the bottom quarter with at most 1 passed row below him.
             float aspect = Mathf.Max(.1f, view.aspect);
             float tanHalfFov = Mathf.Tan(CameraFovDeg * .5f * Mathf.Deg2Rad);
             float sinPitch = Mathf.Sin(CameraPitchDeg * Mathf.Deg2Rad);
             float cosPitch = Mathf.Cos(CameraPitchDeg * Mathf.Deg2Rad);
 
-            float halfWidthAtKnight = rules.Columns * .5f + .62f; // 5 tiles + left/right walls & torches
+            float halfWidthAtKnight = rules.Columns * .5f + .82f; // 5 tiles + curbs + walls + torches
             float depthAtKnight = halfWidthAtKnight / (tanHalfFov * aspect);
             float rowViewportHeight = sinPitch / (2f * depthAtKnight * tanHalfFov);
             float knightViewportY = Mathf.Clamp(.055f + 1.55f * rowViewportHeight, .14f, .21f);
 
             float focusZ = (.5f - knightViewportY) * (2f * depthAtKnight * tanHalfFov) / sinPitch;
             float camDistance = depthAtKnight + focusZ * cosPitch;
-            cameraHome = new Vector3(0f, 0f, focusZ) - view.transform.forward * camDistance;
+            Vector3 homeForward = cameraHomeRot * Vector3.forward;
+            cameraHome = new Vector3(0f, 0f, focusZ) - homeForward * camDistance;
         }
 
         void OnEnable() => press?.Enable();
@@ -193,14 +240,28 @@ namespace Horse.Gameplay
             runFpsFrames = fpsBucketFrames = 0;
             runFpsSeconds = fpsBucketSeconds = 0;
             runMinFps = float.PositiveInfinity;
+
+            // Start cinematic fly-in (1.25s, gameplay taps locked until complete!)
+            inIntro = true;
+            introTime = 0f;
+            inDeathOrbit = false;
+            deathOrbitTime = 0f;
+            dramaticSlowRemaining = 0f;
+            dramaticPushBlend = 0f;
+            courageZoomBlend = 0f;
+
             hud.Reset();
+            hud.ShowTutorial(false); // Shown right after intro fly-in finishes
             int runSeed = Random.Range(0, int.MaxValue);
             ribbon.ResetRows(runSeed);
             scroll = 0;
             FitCamera();
-            view.transform.position = cameraHome;
+            view.transform.SetPositionAndRotation(cameraHome, cameraHomeRot);
+            view.fieldOfView = CameraFovDeg;
             ribbon.Pose(rules.Columns / 2, 0, 0, 0, 0);
-            session = new GameSession(runSeed, profile, rules);
+
+            // Core 0.4.1: explicitly pass profile.RunsPlayed for soft-start / newbie forgiveness
+            session = new GameSession(runSeed, profile, rules, runsPlayed: profile.RunsPlayed);
             session.OnRowSpawned += ribbon.SpawnRow;
             session.OnWindowStarted += ShowMoves;
             session.OnMoved += BeginJump;
@@ -209,9 +270,12 @@ namespace Horse.Gameplay
             scroll = Mathf.Max(session.Horse.Row, session.TapePosition + rules.StartLead);
             ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, 0, scroll);
             ribbon.UpdateMarkVisibility(session.Horse, snapReveal: true);
-            ribbon.SetStartPulse(true);
+            ribbon.SetStartPulse(false);
+            ApplyCameraPose(0f); // Position immediately at intro start frame
             UpdateStatus();
-            PlaceTutorial();
+#if DEVELOPMENT_BUILD
+            Debug.Log($"RideSession seed={runSeed} runsPlayed={profile.RunsPlayed} newbie={session.IsNewbieRun}");
+#endif
         }
 
         void ShowMoves(WindowInfo window)
@@ -231,7 +295,7 @@ namespace Horse.Gameplay
             if (window.IsMimic && !window.IsOpenPrediction && !sawClosedMimicFork)
             {
                 sawClosedMimicFork = true;
-                ribbon.ShowClosedFork(moves, view.transform.rotation);
+                ribbon.ShowClosedFork(moves, cameraHomeRot);
             }
             currentMimicConfidence = window.MimicConfidencePercent;
             SyncPhaseBackdrop();
@@ -243,6 +307,15 @@ namespace Horse.Gameplay
 #if DEVELOPMENT_BUILD
         void LogWindowMoves(WindowInfo window, System.Collections.Generic.IReadOnlyList<LegalMove> moves)
         {
+            // Temporarily evaluate against home camera pose if intro is still playing (window 0)
+            Vector3 savedPos = view.transform.position;
+            Quaternion savedRot = view.transform.rotation;
+            float savedFov = view.fieldOfView;
+            if (inIntro)
+            {
+                view.transform.SetPositionAndRotation(cameraHome, cameraHomeRot);
+                view.fieldOfView = CameraFovDeg;
+            }
             var sb = new System.Text.StringBuilder();
             sb.Append($"RideWin idx={window.Index} phase={window.Phase} fork={window.IsFork} mimic={window.IsMimic} open={window.IsOpenPrediction} openDir={(window.IsOpenPrediction ? window.OpenPrediction.Value.ToString() : "None")} conf={window.MimicConfidencePercent} moves=");
             for (int i = 0; i < moves.Count; i++)
@@ -253,6 +326,11 @@ namespace Horse.Gameplay
                 int sy = Mathf.RoundToInt(Screen.height - sp.y);
                 if (i > 0) sb.Append(';');
                 sb.Append($"{m.Dir}:{(m.HasMark ? 1 : 0)}:{sx},{sy}");
+            }
+            if (inIntro)
+            {
+                view.transform.SetPositionAndRotation(savedPos, savedRot);
+                view.fieldOfView = savedFov;
             }
             Debug.Log(sb.ToString());
         }
@@ -272,7 +350,8 @@ namespace Horse.Gameplay
                 else Restart();
                 return;
             }
-            if (pendingEnd) return;
+            // Input locked during start cinematic fly-in and during death orbit!
+            if (inIntro || pendingEnd) return;
             if (jumping)
             {
                 queuedTap = position;
@@ -315,6 +394,7 @@ namespace Horse.Gameplay
             jumping = true;
             courageArmed |= result.CourageTriggered;
             ribbon.ShowMoves(session.GetLegalMoves(), false);
+            ribbon.ShowJumpTrajectory(result.From, result.To);
             currentMimicConfidence = 0;
             SyncPhaseBackdrop();
             Sound(theme.jump);
@@ -337,7 +417,14 @@ namespace Horse.Gameplay
             ribbon.HideClosedFork();
             ribbon.ShowMoves(session.GetLegalMoves(), false);
             SyncPhaseBackdrop();
-            if (!jumping) ShowSummary();
+            if (!jumping) BeginDeathOrbit();
+        }
+
+        void BeginDeathOrbit()
+        {
+            if (inDeathOrbit || summary) return;
+            inDeathOrbit = true;
+            deathOrbitTime = 0f;
         }
 
         void SampleRunFps(float unscaledDt)
@@ -369,6 +456,7 @@ namespace Horse.Gameplay
 
         void ShowSummary()
         {
+            inDeathOrbit = false;
             summary = true;
             hud.End(session.Summary);
             Sound(theme.end);
@@ -384,31 +472,61 @@ namespace Horse.Gameplay
 
         void SyncPhaseBackdrop()
         {
-            Color bg = Color.Lerp(theme.background, backgroundMimic, ribbon.MimicTintBlend);
-            view.backgroundColor = bg;
+            float blend = ribbon.MimicTintBlend;
+            Color bg = Color.Lerp(theme.background, backgroundMimic, blend);
+            Color fog = Color.Lerp(fogCalm, fogMimic, blend);
+            view.backgroundColor = fog;
+            RenderSettings.fogColor = fog;
             hud.SetMimicEye(currentMimicConfidence, inMimicPhase, bg);
         }
 
         void Update()
         {
-            float dt = Time.deltaTime;
+            float rawDt = Time.deltaTime;
             float unscaledDt = Time.unscaledDeltaTime;
             FitCamera();
-            if (!pendingEnd)
+
+            // Micro slow-motion timer (0.25s real-time on BLUFF or Mimic bite)
+            float simScale = 1f;
+            if (dramaticSlowRemaining > 0f)
+            {
+                dramaticSlowRemaining = Mathf.Max(0f, dramaticSlowRemaining - unscaledDt);
+                simScale = DramaticSlowScale;
+            }
+            float simDt = rawDt * simScale;
+
+            // 1. Start cinematic fly-in (1.25s)
+            if (inIntro)
+            {
+                introTime += unscaledDt;
+                if (introTime >= IntroDuration)
+                {
+                    inIntro = false;
+                    introTime = IntroDuration;
+                    hud.ShowTutorial(true);
+                    ribbon.SetStartPulse(true);
+                    PlaceTutorial();
+#if DEVELOPMENT_BUILD
+                    Debug.Log("RideIntroDone");
+#endif
+                }
+            }
+            else if (!pendingEnd)
             {
                 if (firstMoveMs < 0)
                     waitingSeconds += unscaledDt;
                 else
                 {
                     SampleRunFps(unscaledDt);
-                    session.Tick(dt);
+                    session.Tick(simDt);
                 }
             }
+
             if (jumping)
             {
                 float duration = rules.JumpDurationMs / 1000f;
                 jumpProgress = pendingEnd && duration > 0
-                    ? Mathf.Min(1, jumpProgress + dt / duration)
+                    ? Mathf.Min(1, jumpProgress + simDt / duration)
                     : session.IsJumping ? session.JumpProgress : 1;
                 AnimateJump();
             }
@@ -419,26 +537,92 @@ namespace Horse.Gameplay
                     scroll = Mathf.Max(session.Horse.Row, session.TapePosition + rules.StartLead);
                     ribbon.SweepBefore(Mathf.Max(session.SweepRow, session.Horse.Row - 1));
                 }
-                impact = Mathf.Max(0, impact - dt);
+                impact = Mathf.Max(0, impact - simDt);
                 float squash = .21f * Mathf.Sin(Mathf.PI * impact / .09f);
                 ribbon.Pose(session.Horse.Col, session.Horse.Row, 0, squash, scroll);
             }
-            shake = Mathf.Max(0, shake - dt);
-            view.transform.position = cameraHome + new Vector3(
-                .085f * Mathf.Sin(shake * 110), .045f * Mathf.Sin(shake * 154), 0) * (shake / .18f);
-            ribbon.AnimateVisuals(dt);
+
+            // Death orbit (runs after any final 0.25s bite slow-mo finishes, then opens Dossier)
+            if (inDeathOrbit && dramaticSlowRemaining <= 0f)
+            {
+                deathOrbitTime += unscaledDt;
+                if (deathOrbitTime >= DeathOrbitDuration)
+                    ShowSummary();
+            }
+
+            shake = Mathf.Max(0, shake - unscaledDt);
+            ApplyCameraPose(unscaledDt);
+
+            ribbon.AnimateVisuals(simDt);
             SyncPhaseBackdrop();
-            PlaceTutorial();
+            if (!inIntro) PlaceTutorial();
             UpdateStatus();
             hud.Animate(unscaledDt);
 #if DEVELOPMENT_BUILD
-            hud.SampleFps(unscaledDt, pendingEnd ? "dossier" : firstMoveMs < 0 ? "idle" : "play");
+            hud.SampleFps(unscaledDt, summary ? "dossier" : (inIntro || firstMoveMs < 0) ? "idle" : "play");
 #endif
+        }
+
+        void ApplyCameraPose(float unscaledDt)
+        {
+            // Smooth push-in on BLUFF / Mimic bite, smooth pull-back on Courage
+            float pushTarget = dramaticSlowRemaining > 0f ? 1f : 0f;
+            dramaticPushBlend = Mathf.MoveTowards(dramaticPushBlend, pushTarget, unscaledDt / (pushTarget > dramaticPushBlend ? .09f : .30f));
+
+            bool courageActive = !pendingEnd && (courageArmed || (session != null && session.IsCourageActive));
+            float courageTarget = courageActive ? 1f : 0f;
+            courageZoomBlend = Mathf.MoveTowards(courageZoomBlend, courageTarget, unscaledDt / .45f);
+
+            Vector3 homeForward = cameraHomeRot * Vector3.forward;
+            Vector3 pos = cameraHome;
+            Quaternion rot = cameraHomeRot;
+            float fov = CameraFovDeg;
+
+            if (inIntro)
+            {
+                float t = Mathf.Clamp01(introTime / IntroDuration);
+                float ease = 1f - Mathf.Pow(1f - t, 3f); // Ease-out cubic glide into gameplay framing
+                Vector3 lookTarget = new Vector3(0f, .25f, 3.6f);
+                Vector3 introStartPos = cameraHome + new Vector3(3.1f, -2.1f, 3.6f);
+                Quaternion introStartRot = Quaternion.LookRotation((lookTarget - introStartPos).normalized, Vector3.up);
+                pos = Vector3.Lerp(introStartPos, cameraHome, ease);
+                rot = Quaternion.Slerp(introStartRot, cameraHomeRot, ease);
+                fov = Mathf.Lerp(CameraFovDeg + 5f, CameraFovDeg, ease);
+            }
+            else if (inDeathOrbit)
+            {
+                float t = Mathf.Clamp01(deathOrbitTime / DeathOrbitDuration);
+                float ease = 1f - Mathf.Pow(1f - t, 3f);
+                // Smooth cinematic orbit centered on knight & corridor before opening Dossier
+                Vector3 lookTarget = ribbon.ActorWorldPosition + new Vector3(0f, .35f, 2.2f);
+                Vector3 offset = cameraHome - lookTarget;
+                Quaternion orbitYaw = Quaternion.Euler(0f, 18f * ease, 0f);
+                pos = lookTarget + orbitYaw * offset + (orbitYaw * homeForward) * (2.1f * ease) + new Vector3(0f, -1.6f * ease, 0f);
+                Quaternion orbitRot = Quaternion.LookRotation((lookTarget - pos).normalized, Vector3.up);
+                rot = Quaternion.Slerp(cameraHomeRot, orbitRot, ease);
+                fov = Mathf.Lerp(CameraFovDeg, CameraFovDeg - 2.5f, ease);
+            }
+            else
+            {
+                // Stable gameplay camera + subtle cinematic push-in (bluff/bite) or pull-back (courage)
+                float pushEase = dramaticPushBlend * dramaticPushBlend * (3f - 2f * dramaticPushBlend);
+                float courageEase = courageZoomBlend * courageZoomBlend * (3f - 2f * courageZoomBlend);
+                pos += homeForward * (1.85f * pushEase - 1.45f * courageEase);
+                fov += -3.5f * pushEase + 2.5f * courageEase;
+            }
+
+            if (shake > 0f)
+            {
+                pos += new Vector3(.085f * Mathf.Sin(shake * 110f), .045f * Mathf.Sin(shake * 154f), 0f) * (shake / .18f);
+            }
+
+            view.transform.SetPositionAndRotation(pos, rot);
+            view.fieldOfView = fov;
         }
 
         void PlaceTutorial()
         {
-            if (pendingEnd || session.InputLog.Count >= 3) return;
+            if (pendingEnd || inIntro || session.InputLog.Count >= 3) return;
             var moves = session.GetLegalMoves();
             if (moves.Count == 0) return;
             float top = 0;
@@ -463,6 +647,7 @@ namespace Horse.Gameplay
             scroll = Mathf.Max(row, session.TapePosition + rules.StartLead);
             ribbon.SweepBefore(Mathf.Max(session.SweepRow, flight.From.Row - 1));
             ribbon.Pose(column, row, .83f * arch, prep - .075f * arch, scroll);
+            ribbon.UpdateJumpTrajectoryProgress(jumpProgress);
             if (jumpProgress < 1) return;
 
             jumping = false;
@@ -471,13 +656,17 @@ namespace Horse.Gameplay
             ribbon.Pose(flight.To.Col, flight.To.Row, 0, 0, scroll);
             ribbon.TriggerKnightLand();
             impact = .09f;
+
             if (flight.Predicted)
             {
                 shake = .18f;
+                dramaticSlowRemaining = DramaticSlowDuration;
                 ribbon.TriggerMimicBite(flight.To);
             }
             else if (flight.Hit)
             {
+                if (flight.IsBluff)
+                    dramaticSlowRemaining = DramaticSlowDuration;
                 Color flashCol = flight.IsBluff ? theme.bluffGlow
                     : flight.Fooled ? theme.amber
                     : theme.mint;
@@ -489,7 +678,7 @@ namespace Horse.Gameplay
 #if DEVELOPMENT_BUILD
             Debug.Log($"RideLand to={flight.To} hit={flight.Hit} pred={flight.Predicted} fooled={flight.Fooled} bluff={flight.IsBluff} energy={flight.Energy} score={session.Score} moves={session.InputLog.Count}");
 #endif
-            if (pendingEnd) { ShowSummary(); return; }
+            if (pendingEnd) { BeginDeathOrbit(); return; }
             bool playNext = buffered && InputState.currentTime <= expires;
             buffered = false;
             if (playNext) TryMoveAt(queuedTap);

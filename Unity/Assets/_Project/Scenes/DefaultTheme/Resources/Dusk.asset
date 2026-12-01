@@ -26,6 +26,8 @@ MonoBehaviour:
   knightLandClip: {fileID: 2082636327407961724, guid: 28d460b1a1e934109aa479db8a8087a3, type: 3}
   wallModel: {fileID: 919132149155446097, guid: 327f0110f138a415bbd296006652454b, type: 3}
   torchModel: {fileID: 919132149155446097, guid: e75d849a7e03b456f9c960443174292a, type: 3}
+  postProcessProfile: {fileID: 11400000, guid: c932a9c655936453c82208cd0febbcc8, type: 2}
+  lightPoolShader: {fileID: 4800000, guid: 25eae4c4e01d64b45a3a8de499e1d66a, type: 3}
   tileDark: {fileID: 2100000, guid: aa859fe09c2b4cfba3ab3b1a101d9724, type: 2}
   tileLight: {fileID: 2100000, guid: 46a5c24654aa4b9eb75986bc529ab525, type: 2}
   riderMaterial: {fileID: 2100000, guid: f7fab303a49748378def8a296f4530d8, type: 2}
@@ -33,28 +35,33 @@ MonoBehaviour:
   forkMaterial: {fileID: 2100000, guid: 9cecaf717e5548638a0066507a1505f8, type: 2}
   inkMaterial: {fileID: 2100000, guid: d1749afd208e478d99ef579ce00552e9, type: 2}
   runeMaterial: {fileID: 2100000, guid: dfecc0d8dc2949e68ef9625393df54a6, type: 2}
-  background: {r: 0.04705882, g: 0.09411765, b: 0.12941176, a: 1}
-  dark: {r: 0.09411765, g: 0.2, b: 0.26666668, a: 1}
-  lightTile: {r: 0.23137255, g: 0.35686275, b: 0.41960785, a: 1}
-  stoneColor: {r: 0.34117648, g: 0.45490196, b: 0.4745098, a: 1}
-  stoneDarkColor: {r: 0.07450981, g: 0.12941177, b: 0.16470589, a: 1}
-  ivory: {r: 1, g: 0.9764706, b: 0.9098039, a: 1}
-  mint: {r: 0.37254903, g: 0.9882353, b: 0.68235296, a: 1}
-  amber: {r: 1, g: 0.7294118, b: 0.16862746, a: 1}
-  danger: {r: 1, g: 0.27058825, b: 0.2901961, a: 1}
+  background: {r: 0.039215688, g: 0.08627451, b: 0.11372549, a: 1}
+  fogColor: {r: 0.043137256, g: 0.105882354, b: 0.14117648, a: 1}
+  fogMimicColor: {r: 0.10980392, g: 0.050980393, b: 0.10980392, a: 1}
+  dark: {r: 0.101960786, g: 0.17254902, b: 0.20392157, a: 1}
+  lightTile: {r: 0.16470589, g: 0.25490198, b: 0.2901961, a: 1}
+  stoneColor: {r: 0.16862746, g: 0.25882354, b: 0.29411766, a: 1}
+  stoneDarkColor: {r: 0.039215688, g: 0.07450981, b: 0.09411765, a: 1}
+  ivory: {r: 0.9647059, g: 0.9098039, b: 0.78431374, a: 1}
+  mint: {r: 0.42352942, g: 1, b: 0.8392157, a: 1}
+  amber: {r: 1, g: 0.72156864, b: 0.28235295, a: 1}
+  danger: {r: 1, g: 0.28235295, b: 0.29803923, a: 1}
   bluffGlow: {r: 0.81960785, g: 0.6431373, b: 1, a: 1}
-  fleshColor: {r: 0.70980394, g: 0.2, b: 0.24705882, a: 1}
-  throatColor: {r: 0.18039216, g: 0.039215688, b: 0.078431375, a: 1}
-  eyeColor: {r: 1, g: 0.8509804, b: 0.4, a: 1}
-  woodColor: {r: 0.42352942, g: 0.2901961, b: 0.18039216, a: 1}
-  metalColor: {r: 0.29803923, g: 0.32941177, b: 0.34901962, a: 1}
-  clothColor: {r: 0.22745098, g: 0.16470589, b: 0.1254902, a: 1}
-  flameColor: {r: 1, g: 0.5411765, b: 0.16470589, a: 1}
-  knightBodyColor: {r: 0.93333334, g: 0.8745098, b: 0.7529412, a: 1}
-  knightAccentColor: {r: 0.8901961, g: 0.6509804, b: 0.2509804, a: 1}
-  sunlight: {r: 1, g: 0.9490196, b: 0.84705883, a: 1}
-  intensity: 1.25
-  lightAngles: {x: 51, y: -32, z: 0}
+  fleshColor: {r: 0.72156864, g: 0.18039216, b: 0.23137255, a: 1}
+  throatColor: {r: 0.10980392, g: 0.02745098, b: 0.05490196, a: 1}
+  eyeColor: {r: 1, g: 0.87058824, b: 0.36078432, a: 1}
+  woodColor: {r: 0.36862746, g: 0.24313726, b: 0.14901961, a: 1}
+  metalColor: {r: 0.25882354, g: 0.2901961, b: 0.30980393, a: 1}
+  clothColor: {r: 0.18039216, g: 0.12941177, b: 0.09411765, a: 1}
+  flameColor: {r: 0.4509804, g: 1, b: 0.8784314, a: 1}
+  torchWarmGlow: {r: 1, g: 0.63529414, b: 0.26666668, a: 1}
+  torchCoolGlow: {r: 0.32156864, g: 0.93333334, b: 0.8156863, a: 1}
+  knightBodyColor: {r: 0.9490196, g: 0.9019608, b: 0.80784315, a: 1}
+  knightAccentColor: {r: 0.93333334, g: 0.68235296, b: 0.24313726, a: 1}
+  knightRimColor: {r: 0.6666667, g: 1, b: 0.93333334, a: 1}
+  sunlight: {r: 0.80784315, g: 0.9098039, b: 0.95686275, a: 1}
+  intensity: 1.15
+  lightAngles: {x: 54, y: -28, z: 0}
   jump: {fileID: 8300000, guid: acf7a9e2b707e488d8f92b4b49afd1ae, type: 3}
   land: {fileID: 8300000, guid: f53367f622507459f8a88e108cf583c7, type: 3}
   read: {fileID: 8300000, guid: a1ac001bf456d413c8f8f48332befd79, type: 3}

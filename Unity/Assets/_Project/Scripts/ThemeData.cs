@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Horse.Gameplay
 {
@@ -18,35 +19,44 @@ namespace Horse.Gameplay
         public GameObject wallModel;
         public GameObject torchModel;
 
+        [Header("URP Post-Processing & Shaders")]
+        public VolumeProfile postProcessProfile;
+        public Shader lightPoolShader;
+
         [Header("Base Materials")]
         public Material tileDark, tileLight, riderMaterial, highlightMaterial, forkMaterial;
         public Material inkMaterial, runeMaterial;
 
-        [Header("Palette & Material Role Colors")]
-        public Color background = new Color32(17, 31, 38, 255);
-        public Color dark = new Color32(48, 72, 79, 255);
-        public Color lightTile = new Color32(61, 90, 94, 255);
-        public Color stoneColor = new Color32(87, 116, 121, 255);      // M_Stone (#577479)
-        public Color stoneDarkColor = new Color32(19, 33, 42, 255);    // M_StoneDark (#13212A)
-        public Color ivory = new Color32(251, 222, 164, 255);          // M_Teeth (#FBDEA4)
-        public Color mint = new Color32(131, 239, 202, 255);
-        public Color amber = new Color32(255, 177, 70, 255);           // M_Rune (#FFB146)
-        public Color danger = new Color32(255, 69, 74, 255);
+        [Header("Palette & Material Role Colors (Art Direction v1 / Concept)")]
+        public Color background = new Color32(10, 22, 29, 255);
+        public Color fogColor = new Color32(11, 27, 36, 255);
+        public Color fogMimicColor = new Color32(26, 14, 28, 255);
+        public Color dark = new Color32(28, 46, 54, 255);
+        public Color lightTile = new Color32(42, 65, 74, 255);
+        public Color stoneColor = new Color32(43, 66, 75, 255);        // Deep dark teal dungeon stone (#2B424B)
+        public Color stoneDarkColor = new Color32(10, 19, 24, 255);    // Deep mortar & crack shadows (#0A1318)
+        public Color ivory = new Color32(246, 232, 200, 255);          // M_Teeth (#F6E8C8)
+        public Color mint = new Color32(108, 255, 214, 255);           // Glowing mint trajectory & brackets (#6CFFD6)
+        public Color amber = new Color32(255, 184, 72, 255);           // M_Rune (#FFB848)
+        public Color danger = new Color32(255, 72, 76, 255);
         public Color bluffGlow = new Color32(209, 164, 255, 255);
-        public Color fleshColor = new Color32(181, 51, 63, 255);       // M_Flesh (#B5333F)
-        public Color throatColor = new Color32(46, 10, 20, 255);       // M_Throat (#2E0A14)
-        public Color eyeColor = new Color32(255, 217, 102, 255);       // M_Eye (#FFD966)
-        public Color woodColor = new Color32(108, 74, 46, 255);        // M_Wood (#6C4A2E)
-        public Color metalColor = new Color32(76, 84, 89, 255);        // M_Metal (#4C5459)
-        public Color clothColor = new Color32(58, 42, 32, 255);        // M_Cloth (#3A2A20)
-        public Color flameColor = new Color32(255, 138, 42, 255);      // M_Flame (#FF8A2A)
-        public Color knightBodyColor = new Color32(238, 223, 192, 255);// M_Knight_Body (#EEDFC0)
-        public Color knightAccentColor = new Color32(227, 166, 64, 255);// M_Knight_Accent (#E3A640)
+        public Color fleshColor = new Color32(184, 46, 59, 255);       // M_Flesh (#B82E3B)
+        public Color throatColor = new Color32(28, 7, 14, 255);        // M_Throat (#1C070E)
+        public Color eyeColor = new Color32(255, 222, 92, 255);        // M_Eye (#FFDE5C)
+        public Color woodColor = new Color32(94, 62, 38, 255);         // M_Wood
+        public Color metalColor = new Color32(66, 74, 79, 255);        // M_Metal
+        public Color clothColor = new Color32(46, 33, 24, 255);        // M_Cloth
+        public Color flameColor = new Color32(115, 255, 224, 255);     // Concept cyan-mint torch flame (#73FFE0)
+        public Color torchWarmGlow = new Color32(255, 162, 68, 255);   // Warm amber floor/trim light accent
+        public Color torchCoolGlow = new Color32(82, 238, 208, 255);   // Cool turquoise torch light pool
+        public Color knightBodyColor = new Color32(242, 230, 206, 255);// M_Knight_Body
+        public Color knightAccentColor = new Color32(238, 174, 62, 255);// M_Knight_Accent
+        public Color knightRimColor = new Color32(170, 255, 238, 255); // Crisp cyan-ivory backlit rim
 
         [Header("Lighting")]
-        public Color sunlight = new Color32(255, 242, 216, 255);
-        [Range(0, 3)] public float intensity = 1.25f;
-        public Vector3 lightAngles = new Vector3(51, -32, 0);
+        public Color sunlight = new Color32(208, 232, 242, 255);
+        [Range(0, 3)] public float intensity = 1.15f;
+        public Vector3 lightAngles = new Vector3(54, -28, 0);
 
         [Header("Audio")]
         public AudioClip jump, land, read, fooledSound, bluffSound, end, mimicEnter;

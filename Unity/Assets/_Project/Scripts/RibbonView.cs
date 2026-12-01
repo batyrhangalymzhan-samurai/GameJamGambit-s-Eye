@@ -9,20 +9,24 @@ using Object = UnityEngine.Object;
 
 namespace Horse.Gameplay
 {
-    // Every strip, tile, wall, torch, mimic and hint lives for the lifetime of the scene (zero runtime GC).
+    // Every strip, tile, wall, torch, light pool, mimic, knight, jump trail and hint lives for the lifetime of the scene.
     internal sealed class RibbonView
     {
         const int RowCount = 24;
         const float TileYOffset = -.3f;
-        const float WallHalfOffset = .78f;
+        const float WallHalfOffset = 1.02f; // Leaves crisp 0.27m curb gutter so torches NEVER overlap col 0 / col 4 tiles
         const float MarkFadeSeconds = .24f;
         const float CaptureFlashSeconds = .16f;
-        const float MimicOpenHoldTime = .155f; // Frame ~9.3 of 24 @ 60fps: jaws wide open, eyes visible
+        const float MimicOpenHoldTime = .155f;
+        const float TrailHoldSeconds = .28f;
+        const float TrailFadeSeconds = .32f;
 
         sealed class MimicSlot
         {
             public readonly Transform root;
             public readonly Transform jawFar;
+            public readonly Transform mouthPool;
+            public readonly MeshRenderer mouthPoolRenderer;
             public readonly PlayableGraph graph;
             public readonly AnimationClipPlayable clipPlayable;
             public readonly float clipLength;
@@ -35,7 +39,8 @@ namespace Horse.Gameplay
             public float animTime;
             public float breathClock;
 
-            public MimicSlot(Transform parent, GameObject prefab, AnimationClip clip, Action<Transform> applyMaterials, int index)
+            public MimicSlot(Transform parent, GameObject prefab, AnimationClip clip,
+                Action<Transform> applyMaterials, Mesh quadMesh, Material poolMat, int index)
             {
                 var inst = Object.Instantiate(prefab, parent);
                 inst.name = $"SM_Tile_Mimic_{index}";
@@ -43,6 +48,21 @@ namespace Horse.Gameplay
                 root.localRotation = Quaternion.identity;
                 applyMaterials(root);
                 jawFar = FindChildRecursive(root, "SM_Tile_Mimic_JawFar");
+
+                // Warm amber-crimson mouth glow pool spilling onto the stone in front of the jaws
+                if (quadMesh && poolMat)
+                {
+                    var poolGo = new GameObject("MimicMouthPool");
+                    poolGo.transform.SetParent(root, false);
+                    poolGo.transform.localPosition = new Vector3(0f, .312f, -.18f);
+                    poolGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    poolGo.transform.localScale = new Vector3(1.55f, 1.45f, 1f);
+                    poolGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
+                    mouthPoolRenderer = AddRenderer(poolGo.transform);
+                    mouthPoolRenderer.sharedMaterial = poolMat;
+                    mouthPool = poolGo.transform;
+                    mouthPool.gameObject.SetActive(false);
+                }
 
                 var animator = inst.GetComponent<Animator>();
                 if (!animator) animator = inst.AddComponent<Animator>();
@@ -77,6 +97,7 @@ namespace Horse.Gameplay
                 breathClock = 0f;
                 root.localPosition = new Vector3(targetCell.Col - centerColumn, TileYOffset, targetCell.Row);
                 root.gameObject.SetActive(true);
+                if (mouthPool) mouthPool.gameObject.SetActive(true);
                 Evaluate(0f);
             }
 
@@ -91,6 +112,7 @@ namespace Horse.Gameplay
                 animTime = 0f;
                 root.localPosition = new Vector3(targetCell.Col - centerColumn, TileYOffset, targetCell.Row);
                 root.gameObject.SetActive(true);
+                if (mouthPool) mouthPool.gameObject.SetActive(true);
                 Evaluate(0f);
             }
 
@@ -100,6 +122,7 @@ namespace Horse.Gameplay
                 closingDown = false;
                 playingBite = true;
                 animTime = Mathf.Clamp(animTime, 0f, MimicOpenHoldTime);
+                if (mouthPool) mouthPool.gameObject.SetActive(true);
             }
 
             public void BeginClose()
@@ -116,8 +139,11 @@ namespace Horse.Gameplay
                 closingDown = false;
                 playingBite = false;
                 animTime = 0f;
+                if (mouthPool) mouthPool.gameObject.SetActive(false);
                 root.gameObject.SetActive(false);
             }
+
+            public float OpenAmount => active ? Mathf.Clamp01(animTime / MimicOpenHoldTime) : 0f;
 
             public void Tick(float dt)
             {
@@ -147,7 +173,11 @@ namespace Horse.Gameplay
                 {
                     animTime = Mathf.Max(0f, animTime - dt * 1.4f);
                     Evaluate(animTime);
-                    if (animTime <= 0f) closingDown = false;
+                    if (animTime <= 0f)
+                    {
+                        closingDown = false;
+                        if (mouthPool) mouthPool.gameObject.SetActive(false);
+                    }
                 }
                 else if (playingBite)
                 {
@@ -156,6 +186,7 @@ namespace Horse.Gameplay
                     {
                         animTime = clipLength;
                         playingBite = false;
+                        if (mouthPool) mouthPool.gameObject.SetActive(false);
                     }
                     Evaluate(animTime);
 #if DEVELOPMENT_BUILD
@@ -179,6 +210,13 @@ namespace Horse.Gameplay
             {
                 if (graph.IsValid()) graph.Destroy();
             }
+        }
+
+        struct TorchAnchor
+        {
+            public Transform flame;
+            public bool isLeft;
+            public int rowSlot;
         }
 
         readonly Transform[] rows = new Transform[RowCount];
@@ -211,7 +249,7 @@ namespace Horse.Gameplay
         bool knightLandLogged;
 #endif
 
-        // Legacy procedural mark fallback (only used if runeTileModel is absent)
+        // Legacy procedural mark fallback
         readonly Transform[,] marks;
         readonly MeshRenderer[,] markGoldRenderers;
 
@@ -221,24 +259,34 @@ namespace Horse.Gameplay
         readonly bool[,] markHiddenByMimic;
         readonly float[,] markReveal;
 
-        // Torch flames for subtle atmospheric flicker
-        readonly List<Transform> torchFlames = new List<Transform>(16);
+        // Wall torches & 3 pooled realtime URP point lights near knight/mimic (<= 4 budget)
+        readonly List<TorchAnchor> torchAnchors = new List<TorchAnchor>(16);
+        readonly Light leftTorchLight, rightTorchLight, accentPointLight;
 
-        // Legal-move highlight frames (perimeter bars so 3D tile cracks & raised runes stay visible)
+        // Sleek glowing mint corner brackets (⌜ ⌝ ⌞ ⌟) for legal landings
         readonly Transform[] hints = new Transform[JumpDirs.Count];
         readonly MeshRenderer[][] hintMintRenderers = new MeshRenderer[JumpDirs.Count][];
         readonly Transform[] fallbackBadges = new Transform[JumpDirs.Count];
         readonly Transform[] closedEyes = new Transform[2];
 
+        // Glowing mint L-shaped jump trajectory ("буква Г", matches concept PNG & MP4)
+        readonly Transform trailRoot, trailOriginOutline, trailLegForward, trailLegLateral, trailElbow, trailArrow;
+        readonly Transform trailPoolOrigin, trailPoolTarget;
+        readonly Material trailMintMat, trailPoolMat;
+        readonly Color trailMintBase, trailMintHdr;
+        Cell trailFrom, trailTo;
+        bool trailActive, trailJumping;
+        float trailFadeTimer;
+
         // Fork mark cells tracked for strictly identical synchronized pulsation
         readonly Cell[] forkMarkCells = new Cell[JumpDirs.Count];
         int forkMarkCount;
 
-        // Pooled 3D Mimics (2 slots: e.g. tutorial open mimic + next reveal)
+        // Pooled 3D Mimics (2 slots)
         readonly MimicSlot[] mimicSlots = new MimicSlot[2];
         int nextMimicSlot;
 
-        // Procedural fallback mimic jaws (only used if mimicTileModel is absent)
+        // Procedural fallback mimic jaws
         readonly Transform[] fallbackJaws = new Transform[2];
         readonly Transform fallbackMimicTile;
 
@@ -246,8 +294,8 @@ namespace Horse.Gameplay
         readonly MeshRenderer captureFlashRenderer;
         readonly List<Object> owned = new List<Object>();
         readonly Dictionary<string, Material> roleMaterials = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
-        readonly Material stoneMat;
-        readonly Mesh cube;
+        readonly Material stoneMat, curbMat, hintMintMat, mouthPoolMat;
+        readonly Mesh cube, quad;
 
         readonly MaterialPropertyBlock tileTint = new MaterialPropertyBlock();
         readonly MaterialPropertyBlock markTint = new MaterialPropertyBlock();
@@ -255,8 +303,17 @@ namespace Horse.Gameplay
         readonly MaterialPropertyBlock hintPulseTint = new MaterialPropertyBlock();
         static readonly int SurfaceColor = Shader.PropertyToID("_Color");
         static readonly int ShadeMinProp = Shader.PropertyToID("_ShadeMin");
+        static readonly int EmissionProp = Shader.PropertyToID("_EmissionColor");
+        static readonly int RimColorProp = Shader.PropertyToID("_RimColor");
+        static readonly int RimPowerProp = Shader.PropertyToID("_RimPower");
+        static readonly int RimStrengthProp = Shader.PropertyToID("_RimStrength");
+        static readonly int SpecStrengthProp = Shader.PropertyToID("_SpecStrength");
+        static readonly int SmoothnessProp = Shader.PropertyToID("_Smoothness");
+        static readonly int FalloffProp = Shader.PropertyToID("_Falloff");
 
-        readonly Color tileCalmColor, tileMimicColor, markGoldColor, flashDefaultColor, hintGlowColor, hintGlowBrightColor;
+        readonly Color tileCalmColor, tileMimicColor, markGoldColor, markGoldHdr, flashDefaultColor;
+        readonly Color hintGlowColor, hintGlowHdr, hintGlowBrightHdr;
+        readonly Color torchCoolColor, torchWarmColor, mimicMouthGlowColor;
         readonly int columns;
         readonly float centerColumn;
 
@@ -287,41 +344,70 @@ namespace Horse.Gameplay
             markHiddenByMimic = new bool[RowCount, columns];
             markReveal = new float[RowCount, columns];
 
-            var sample = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            sample.SetActive(false);
-            cube = sample.GetComponent<MeshFilter>().sharedMesh;
-            Object.Destroy(sample);
+            cube = BuildUnitCubeMesh();
+            quad = BuildUnitQuadMesh();
 
             belt = Group(root, "Ribbon");
             var tileMat = theme.tileDark ? theme.tileDark : defaults.tileDark;
-            var glow = theme.highlightMaterial ? theme.highlightMaterial : defaults.highlightMaterial;
             var gold = theme.forkMaterial ? theme.forkMaterial : defaults.forkMaterial;
             var ivory = theme.riderMaterial ? theme.riderMaterial : defaults.riderMaterial;
             var ink = theme.inkMaterial ? theme.inkMaterial : defaults.inkMaterial;
             var rune = theme.runeMaterial ? theme.runeMaterial : defaults.runeMaterial;
             Shader surfaceShader = tileMat ? tileMat.shader : Shader.Find("Horse/Ride Surface");
+            Shader poolShader = theme.lightPoolShader ? theme.lightPoolShader
+                : (defaults && defaults.lightPoolShader ? defaults.lightPoolShader : Shader.Find("Horse/Ride Light Pool"));
 
-            // Role palette matching Art/ material names (M_Stone, M_StoneDark, M_Rune, M_Flesh, M_Eye, ...)
-            tileCalmColor = theme.stoneColor.a > 0 ? theme.stoneColor : Color.Lerp(theme.dark, theme.lightTile, .55f);
-            tileMimicColor = Color.Lerp(tileCalmColor, new Color(.35f, .16f, .28f, 1f), .46f);
+            // Concept-faithful dark teal dungeon palette + HDR emission & backlit rim light
+            tileCalmColor = theme.stoneColor.a > 0 ? theme.stoneColor : new Color32(43, 66, 75, 255);
+            tileMimicColor = Color.Lerp(tileCalmColor, new Color(.26f, .10f, .21f, 1f), .55f);
             markGoldColor = theme.amber;
+            markGoldHdr = ScaleHdr(theme.amber, 1.95f);
             flashDefaultColor = theme.mint;
             hintGlowColor = theme.mint;
-            hintGlowBrightColor = Color.Lerp(theme.mint, Color.white, .48f);
+            hintGlowHdr = ScaleHdr(theme.mint, 1.85f);
+            hintGlowBrightHdr = ScaleHdr(Color.Lerp(theme.mint, Color.white, .35f), 2.55f);
+            torchCoolColor = theme.torchCoolGlow.a > 0 ? theme.torchCoolGlow : new Color32(82, 238, 208, 255);
+            torchWarmColor = theme.torchWarmGlow.a > 0 ? theme.torchWarmGlow : new Color32(255, 162, 68, 255);
+            mimicMouthGlowColor = new Color(1.0f, .58f, .22f, 1f);
 
-            stoneMat = RegisterRole("M_Stone", surfaceShader, tileCalmColor, .58f);
-            RegisterRole("M_StoneDark", surfaceShader, theme.stoneDarkColor, .74f);
-            RegisterRole("M_Rune", surfaceShader, theme.amber, 1f);
-            RegisterRole("M_Flesh", surfaceShader, theme.fleshColor, .62f);
-            RegisterRole("M_Throat", surfaceShader, theme.throatColor, .80f);
-            RegisterRole("M_Teeth", surfaceShader, theme.ivory, .74f);
-            RegisterRole("M_Eye", surfaceShader, theme.eyeColor, 1f);
-            RegisterRole("M_Wood", surfaceShader, theme.woodColor, .60f);
-            RegisterRole("M_Metal", surfaceShader, theme.metalColor, .54f);
-            RegisterRole("M_Cloth", surfaceShader, theme.clothColor, .66f);
-            RegisterRole("M_Flame", surfaceShader, theme.flameColor, 1f);
-            RegisterRole("M_Knight_Body", surfaceShader, theme.knightBodyColor, .64f);
-            RegisterRole("M_Knight_Accent", surfaceShader, theme.knightAccentColor, .82f);
+            Color knightRim = theme.knightRimColor.a > 0 ? theme.knightRimColor : new Color32(170, 255, 238, 255);
+            Color stoneRim = new Color(.35f, .52f, .58f, 1f);
+            Color curbRim = new Color(1.0f, .68f, .32f, 1f); // Warm amber-gold edge sheen along corridor curbs (matches concept!)
+
+            stoneMat = RegisterRole("M_Stone", surfaceShader, tileCalmColor, .36f, Color.black, stoneRim, 3.2f, .22f, .24f, 22f);
+            RegisterRole("M_StoneDark", surfaceShader, theme.stoneDarkColor, .48f, Color.black, Color.black, 3f, 0f, .04f, 8f);
+            RegisterRole("M_Rune", surfaceShader, theme.amber, .90f, markGoldHdr, Color.black, 3f, 0f, .25f, 18f);
+            RegisterRole("M_Flesh", surfaceShader, theme.fleshColor, .52f, ScaleHdr(new Color(.95f, .20f, .26f, 1f), .55f), Color.black, 3f, 0f, .32f, 20f);
+            RegisterRole("M_Throat", surfaceShader, theme.throatColor, .60f, ScaleHdr(new Color(.55f, .14f, .08f, 1f), .32f), Color.black, 3f, 0f, .05f, 8f);
+            RegisterRole("M_Teeth", surfaceShader, theme.ivory, .66f, ScaleHdr(theme.ivory, .18f), Color.black, 3f, 0f, .34f, 24f);
+            RegisterRole("M_Eye", surfaceShader, theme.eyeColor, 1f, ScaleHdr(theme.eyeColor, 2.75f), Color.black, 3f, 0f, .10f, 16f);
+            RegisterRole("M_Wood", surfaceShader, theme.woodColor, .42f, Color.black, Color.black, 3f, 0f, .08f, 10f);
+            RegisterRole("M_Metal", surfaceShader, theme.metalColor, .38f, Color.black, curbRim, 2.8f, .35f, .55f, 30f);
+            RegisterRole("M_Cloth", surfaceShader, theme.clothColor, .44f, Color.black, Color.black, 3f, 0f, .05f, 8f);
+            RegisterRole("M_Flame", surfaceShader, theme.flameColor, 1f, ScaleHdr(theme.flameColor, 2.65f), Color.black, 3f, 0f, 0f, 8f);
+            Color knightBodyCol = new Color32(214, 200, 176, 255);
+            Color knightAccentCol = new Color32(226, 160, 48, 255);
+            RegisterRole("M_Knight_Body", surfaceShader, knightBodyCol, .24f, Color.black, ScaleHdr(knightRim, 1.42f), 3.6f, .76f, .24f, 26f);
+            RegisterRole("M_Knight_Accent", surfaceShader, knightAccentCol, .28f, ScaleHdr(knightAccentCol, .08f), ScaleHdr(new Color(1f, .86f, .48f, 1f), 1.12f), 3.4f, .55f, .58f, 36f);
+
+            // Corridor side curb material (dark stone catching warm amber-gold edge sheen matching concept)
+            curbMat = MakeRuntimeSurface("CurbStone", surfaceShader, Color.Lerp(tileCalmColor, theme.stoneDarkColor, .34f),
+                .30f, Color.black, ScaleHdr(curbRim, 1.05f), 2.7f, .54f, .44f, 28f);
+
+            // Glowing HDR mint material for legal-landing corner brackets
+            hintMintMat = MakeRuntimeSurface("HintMintGlow", surfaceShader, hintGlowColor, 1f, hintGlowHdr, Color.black, 3f, 0f, 0f, 8f);
+
+            // Glowing HDR mint material for L-shaped jump trajectory
+            trailMintBase = theme.mint;
+            trailMintHdr = ScaleHdr(theme.mint, 2.45f);
+            trailMintMat = MakeRuntimeSurface("TrailMintGlow", surfaceShader, trailMintBase, 1f, trailMintHdr, Color.black, 3f, 0f, 0f, 8f);
+
+            // Soft additive light pool materials (zero-texture radial falloff for mobile 60 FPS!)
+            Material coolTorchPoolMat = MakePoolMaterial("TorchCoolPool", poolShader, torchCoolColor, .24f, 1.95f);
+            Material warmTorchPoolMat = MakePoolMaterial("TorchWarmPool", poolShader, torchWarmColor, .23f, 1.85f);
+            mouthPoolMat = MakePoolMaterial("MimicMouthPool", poolShader, mimicMouthGlowColor, .58f, 2.0f);
+            trailPoolMat = MakePoolMaterial("TrailMintPool", poolShader, theme.mint, .40f, 2.2f);
+            Material knightFloorPoolMat = MakePoolMaterial("KnightFloorPool", poolShader, torchCoolColor, .16f, 2.4f);
 
             tileTint.SetColor(SurfaceColor, tileCalmColor);
 
@@ -395,8 +481,8 @@ namespace Horse.Gameplay
                         cell.localPosition = new Vector3(c - centerColumn, TileYOffset, 0);
                         var mf = floorFilters[i, c] = cell.gameObject.AddComponent<MeshFilter>();
                         var mr = floorRenderers[i, c] = AddRenderer(cell);
-                        mf.sharedMesh = floorVariantMeshes[0];
-                        mr.sharedMaterials = floorVariantMaterials[0];
+                        mf.sharedMesh = intactFloorMesh ? intactFloorMesh : floorVariantMeshes[0];
+                        mr.sharedMaterials = intactFloorMesh ? intactFloorMaterials : floorVariantMaterials[0];
                     }
                 }
                 else
@@ -439,9 +525,12 @@ namespace Horse.Gameplay
                     }
                 }
 
-                // Side dungeon walls (SM_Wall) with staggered wall torches (SM_Torch) every 4 modules per side
+                // Side stone curbs + SM_Wall + staggered SM_Torch (with clearance outside col 0 & col 4!) + additive light pools
                 if (wallPrefab)
                 {
+                    Box(row, "Curb_Left", new Vector3(-centerColumn - .635f, -.04f, 0f), new Vector3(.27f, .18f, 1.002f), curbMat);
+                    Box(row, "Curb_Right", new Vector3(centerColumn + .635f, -.04f, 0f), new Vector3(.27f, .18f, 1.002f), curbMat);
+
                     var leftWall = Object.Instantiate(wallPrefab, row).transform;
                     leftWall.name = "Wall_Left";
                     leftWall.localPosition = new Vector3(-centerColumn - WallHalfOffset, TileYOffset, 0);
@@ -456,26 +545,30 @@ namespace Horse.Gameplay
 
                     if (torchPrefab)
                     {
-                        if (i % 4 == 1) AttachTorch(leftWall, torchPrefab, "Torch_Left");
-                        if (i % 4 == 3) AttachTorch(rightWall, torchPrefab, "Torch_Right");
+                        if (i % 4 == 1)
+                            AttachTorch(leftWall, row, torchPrefab, "Torch_Left", isLeft: true, rowSlot: i,
+                                coolTorchPoolMat, warmTorchPoolMat);
+                        if (i % 4 == 3)
+                            AttachTorch(rightWall, row, torchPrefab, "Torch_Right", isLeft: false, rowSlot: i,
+                                coolTorchPoolMat, warmTorchPoolMat);
                     }
                 }
 
                 row.gameObject.SetActive(false);
             }
 
-            // Legal-move highlight frames (open center so 3D floor cracks, raised runes & mimic stay fully legible)
+            // Sleek glowing mint corner brackets (⌜ ⌝ ⌞ ⌟) matching concept PNG & MP4
             for (int i = 0; i < hints.Length; i++)
             {
                 var hint = hints[i] = Group(belt, "Legal landing");
                 if (useArtFloor || useArtRune)
                 {
-                    BuildPerimeterHighlight(hint, ink, glow, out hintMintRenderers[i]);
+                    BuildCornerBracketHighlight(hint, ink, hintMintMat, out hintMintRenderers[i]);
                 }
                 else
                 {
                     Box(hint, "Border", Vector3.zero, new Vector3(.92f, .025f, .92f), ink);
-                    var inset = Box(hint, "Inset", new Vector3(0, .012f, 0), new Vector3(.83f, .025f, .83f), glow);
+                    var inset = Box(hint, "Inset", new Vector3(0, .012f, 0), new Vector3(.83f, .025f, .83f), hintMintMat);
                     hintMintRenderers[i] = new[] { inset.GetComponent<MeshRenderer>() };
 
                     var badge = fallbackBadges[i] = Group(hint, "Fork");
@@ -487,18 +580,29 @@ namespace Horse.Gameplay
                 hint.gameObject.SetActive(false);
             }
 
-            // Compact bright capture flash diamond played briefly when landing on a mark
+            // Glowing mint L-shaped jump trajectory ("буква Г")
+            trailRoot = Group(belt, "JumpTrajectoryL");
+            trailOriginOutline = BuildOriginOutline(trailRoot, trailMintMat);
+            trailLegForward = Box(trailRoot, "LegForward", Vector3.zero, new Vector3(.062f, .018f, 1f), trailMintMat);
+            trailLegLateral = Box(trailRoot, "LegLateral", Vector3.zero, new Vector3(1f, .018f, .062f), trailMintMat);
+            trailElbow = Box(trailRoot, "ElbowNode", Vector3.zero, new Vector3(.095f, .022f, .095f), trailMintMat);
+            trailArrow = BuildArrowHead(trailRoot, trailMintMat);
+            trailPoolOrigin = MakeLightPoolQuad(trailRoot, "TrailPoolOrigin", new Vector3(0, .012f, 0), 1.35f, trailPoolMat);
+            trailPoolTarget = MakeLightPoolQuad(trailRoot, "TrailPoolTarget", new Vector3(0, .012f, 0), 1.45f, trailPoolMat);
+            trailRoot.gameObject.SetActive(false);
+
+            // Compact bright capture flash diamond
             captureFlash = Group(belt, "Capture flash");
             captureFlash.localRotation = Quaternion.Euler(0, 45, 0);
             var flashBox = Box(captureFlash, "Glow", Vector3.zero, new Vector3(.48f, .07f, .48f), rune);
             captureFlashRenderer = flashBox.GetComponent<MeshRenderer>();
             captureFlash.gameObject.SetActive(false);
 
-            // Pooled 3D SM_Tile_Mimic instances with A_Mimic_Bite PlayableGraph
+            // Pooled 3D SM_Tile_Mimic instances with A_Mimic_Bite PlayableGraph + mouth glow pool
             if (useArtMimic)
             {
                 for (int i = 0; i < mimicSlots.Length; i++)
-                    mimicSlots[i] = new MimicSlot(belt, mimicPrefab, biteClip, ApplyRoleMaterials, i);
+                    mimicSlots[i] = new MimicSlot(belt, mimicPrefab, biteClip, ApplyRoleMaterials, quad, mouthPoolMat, i);
             }
             else
             {
@@ -525,8 +629,9 @@ namespace Horse.Gameplay
             for (int i = 0; i < closedEyes.Length; i++)
                 closedEyes[i] = MakeClosedEye(ink, ivory);
 
-            // Knight actor: SM_Knight + A_Knight_Land on child SM_Knight_Body (falls back to geometric knight)
+            // Knight actor: SM_Knight + A_Knight_Land on child SM_Knight_Body + soft cool floor glow pool
             actor = Group(belt, "Knight");
+            MakeLightPoolQuad(actor, "KnightGlowPool", new Vector3(0, .010f, 0), 1.35f, knightFloorPoolMat);
             GameObject knightPrefab = theme.horseModel ? theme.horseModel : (defaults ? defaults.horseModel : null);
             AnimationClip landClip = theme.knightLandClip ? theme.knightLandClip : (defaults ? defaults.knightLandClip : null);
             if (knightPrefab)
@@ -570,20 +675,82 @@ namespace Horse.Gameplay
                 foreach (float x in new[] { -.191f, .191f })
                     Box(actor, "Eye", new Vector3(x, .69f, .14f), new Vector3(.015f, .06f, .07f), ink);
             }
+
+            // 3 pooled realtime URP point lights near knight/torches/mimic (strictly <= 4 mobile budget)
+            leftTorchLight = MakePointLight(root, "RealtimeTorchLeft", torchCoolColor, 2.3f, 5.4f);
+            rightTorchLight = MakePointLight(root, "RealtimeTorchRight", torchWarmColor, 2.5f, 5.6f);
+            accentPointLight = MakePointLight(root, "RealtimeHeroAccent", new Color(.70f, .96f, 1.0f, 1f), 1.4f, 4.6f);
         }
 
-        Material RegisterRole(string roleName, Shader shader, Color color, float shadeMin)
+        static Color ScaleHdr(Color c, float multiplier) =>
+            new Color(c.r * multiplier, c.g * multiplier, c.b * multiplier, 1f);
+
+        Material RegisterRole(string roleName, Shader shader, Color color, float shadeMin,
+            Color emission, Color rimColor, float rimPower, float rimStrength, float specStrength, float smoothness)
+        {
+            var mat = MakeRuntimeSurface(roleName, shader, color, shadeMin, emission, rimColor, rimPower, rimStrength, specStrength, smoothness);
+            roleMaterials[roleName] = mat;
+            return mat;
+        }
+
+        Material MakeRuntimeSurface(string name, Shader shader, Color color, float shadeMin,
+            Color emission, Color rimColor, float rimPower, float rimStrength, float specStrength, float smoothness)
         {
             var mat = new Material(shader)
             {
-                name = roleName,
+                name = name,
                 enableInstancing = true
             };
             mat.SetColor(SurfaceColor, color);
             mat.SetFloat(ShadeMinProp, shadeMin);
-            roleMaterials[roleName] = mat;
+            mat.SetColor(EmissionProp, emission);
+            mat.SetColor(RimColorProp, rimColor);
+            mat.SetFloat(RimPowerProp, rimPower);
+            mat.SetFloat(RimStrengthProp, rimStrength);
+            mat.SetFloat(SpecStrengthProp, specStrength);
+            mat.SetFloat(SmoothnessProp, smoothness);
             owned.Add(mat);
             return mat;
+        }
+
+        Material MakePoolMaterial(string name, Shader shader, Color color, float intensity, float falloff)
+        {
+            if (!shader) return null;
+            var mat = new Material(shader)
+            {
+                name = name,
+                enableInstancing = true
+            };
+            mat.SetColor(SurfaceColor, new Color(color.r, color.g, color.b, intensity));
+            mat.SetFloat(FalloffProp, falloff);
+            owned.Add(mat);
+            return mat;
+        }
+
+        Light MakePointLight(Transform parent, string name, Color color, float intensity, float range)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = color;
+            l.intensity = intensity;
+            l.range = range;
+            l.shadows = LightShadows.None;
+            l.renderMode = LightRenderMode.ForcePixel;
+            return l;
+        }
+
+        Transform MakeLightPoolQuad(Transform parent, string name, Vector3 localPos, float size, Material mat)
+        {
+            if (!mat || !quad) return null;
+            var t = Group(parent, name);
+            t.localPosition = localPos;
+            t.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            t.localScale = new Vector3(size, size, 1f);
+            t.gameObject.AddComponent<MeshFilter>().sharedMesh = quad;
+            AddRenderer(t).sharedMaterial = mat;
+            return t;
         }
 
         Material ResolveRoleMaterial(Material source)
@@ -594,7 +761,6 @@ namespace Horse.Gameplay
             int instIdx = name.IndexOf(" (Instance)", StringComparison.Ordinal);
             if (instIdx >= 0) name = name.Substring(0, instIdx);
             if (roleMaterials.TryGetValue(name, out Material mapped)) return mapped;
-            // Prefix match fallback (e.g. M_Stone.001) — check longer role names first (M_StoneDark before M_Stone)
             Material best = null;
             int bestLen = 0;
             foreach (var kv in roleMaterials)
@@ -626,33 +792,83 @@ namespace Horse.Gameplay
             }
         }
 
-        void AttachTorch(Transform wall, GameObject torchPrefab, string name)
+        void AttachTorch(Transform wall, Transform row, GameObject torchPrefab, string name,
+            bool isLeft, int rowSlot, Material coolPoolMat, Material warmPoolMat)
         {
+            // Mounted high & snug to wall face (y=0.92, z=0.20, scale=0.88) so torch stays cleanly outside col 0 & col 4!
             var torch = Object.Instantiate(torchPrefab, wall).transform;
             torch.name = name;
-            torch.localPosition = new Vector3(0f, .66f, .246f);
+            torch.localPosition = new Vector3(0f, .92f, .20f);
             torch.localRotation = Quaternion.identity;
+            torch.localScale = Vector3.one * .88f;
             ApplyRoleMaterials(torch);
+
             Transform flame = FindChildRecursive(torch, "SM_Torch_Flame");
-            if (flame) torchFlames.Add(flame);
+            if (flame)
+                torchAnchors.Add(new TorchAnchor { flame = flame, isLeft = isLeft, rowSlot = rowSlot });
+
+            // Mobile-friendly additive light pools hugging wall & curb edge (cool cyan + warm amber spill, matching concept!)
+            float sign = isLeft ? -1f : 1f;
+            var fpCool = MakeLightPoolQuad(row, name + "_FloorCool", new Vector3(sign * (centerColumn + .56f), .010f, 0f), 1f, coolPoolMat);
+            if (fpCool) fpCool.localScale = new Vector3(2.25f, 2.95f, 1f);
+            var fpWarm = MakeLightPoolQuad(row, name + "_FloorWarm", new Vector3(sign * (centerColumn + .52f), .009f, .28f), 1f, warmPoolMat);
+            if (fpWarm) fpWarm.localScale = new Vector3(1.95f, 2.65f, 1f);
+            if (coolPoolMat && quad)
+            {
+                var wallPool = Group(wall, name + "_WallPool");
+                wallPool.localPosition = new Vector3(0f, 1.04f, .275f);
+                wallPool.localRotation = Quaternion.identity;
+                wallPool.localScale = new Vector3(1.65f, 1.45f, 1f);
+                wallPool.gameObject.AddComponent<MeshFilter>().sharedMesh = quad;
+                AddRenderer(wallPool).sharedMaterial = coolPoolMat;
+            }
         }
 
-        void BuildPerimeterHighlight(Transform parent, Material ink, Material glow, out MeshRenderer[] mintBars)
+        void BuildCornerBracketHighlight(Transform parent, Material ink, Material mintMat, out MeshRenderer[] mintBars)
         {
-            // Dark outer bevel rim underneath glowing mint bars for razor-sharp readability over stone
-            const float rimH = .016f, rimY = .008f;
-            Box(parent, "RimN", new Vector3(0, rimY, .44f), new Vector3(.97f, rimH, .11f), ink);
-            Box(parent, "RimS", new Vector3(0, rimY, -.44f), new Vector3(.97f, rimH, .11f), ink);
-            Box(parent, "RimE", new Vector3(.44f, rimY, 0), new Vector3(.11f, rimH, .78f), ink);
-            Box(parent, "RimW", new Vector3(-.44f, rimY, 0), new Vector3(.11f, rimH, .78f), ink);
+            // Sleek glowing mint corner brackets (⌜ ⌝ ⌞ ⌟) matching Horse-concept.png & Horse-jump.mp4!
+            const float edge = .44f;
+            const float armLen = .24f;
+            const float thick = .052f;
+            const float armCenter = edge - armLen * .5f;
+            const float y = .022f;
+            const float h = .020f;
 
-            // Bright glowing mint frame bars leaving the 0.75x0.75 center open for SM_Tile_Rune_Glyph & floor cracks
-            const float barH = .024f, barY = .018f, barThick = .092f, barOffset = .432f;
-            mintBars = new MeshRenderer[4];
-            mintBars[0] = Box(parent, "MintN", new Vector3(0, barY, barOffset), new Vector3(.94f, barH, barThick), glow).GetComponent<MeshRenderer>();
-            mintBars[1] = Box(parent, "MintS", new Vector3(0, barY, -barOffset), new Vector3(.94f, barH, barThick), glow).GetComponent<MeshRenderer>();
-            mintBars[2] = Box(parent, "MintE", new Vector3(barOffset, barY, 0), new Vector3(barThick, barH, .78f), glow).GetComponent<MeshRenderer>();
-            mintBars[3] = Box(parent, "MintW", new Vector3(-barOffset, barY, 0), new Vector3(barThick, barH, .78f), glow).GetComponent<MeshRenderer>();
+            mintBars = new MeshRenderer[8];
+            int idx = 0;
+            for (int sx = -1; sx <= 1; sx += 2)
+            {
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    // Horizontal arm
+                    Box(parent, "InkH", new Vector3(sx * armCenter, y - .007f, sz * edge), new Vector3(armLen + .03f, .012f, thick + .03f), ink);
+                    mintBars[idx++] = Box(parent, "MintH", new Vector3(sx * armCenter, y, sz * edge), new Vector3(armLen, h, thick), mintMat).GetComponent<MeshRenderer>();
+                    // Vertical arm
+                    Box(parent, "InkV", new Vector3(sx * edge, y - .007f, sz * armCenter), new Vector3(thick + .03f, .012f, armLen + .03f), ink);
+                    mintBars[idx++] = Box(parent, "MintV", new Vector3(sx * edge, y, sz * armCenter), new Vector3(thick, h, armLen), mintMat).GetComponent<MeshRenderer>();
+                }
+            }
+        }
+
+        Transform BuildOriginOutline(Transform parent, Material mat)
+        {
+            var g = Group(parent, "OriginOutline");
+            const float e = .44f, t = .036f, h = .014f, y = .018f;
+            Box(g, "N", new Vector3(0, y, e), new Vector3(.90f, h, t), mat);
+            Box(g, "S", new Vector3(0, y, -e), new Vector3(.90f, h, t), mat);
+            Box(g, "E", new Vector3(e, y, 0), new Vector3(t, h, .90f), mat);
+            Box(g, "W", new Vector3(-e, y, 0), new Vector3(t, h, .90f), mat);
+            return g;
+        }
+
+        Transform BuildArrowHead(Transform parent, Material mat)
+        {
+            var g = Group(parent, "ArrowHead");
+            var top = Box(g, "WingTop", new Vector3(-.075f, 0f, .062f), new Vector3(.19f, .022f, .048f), mat);
+            top.localRotation = Quaternion.Euler(0f, 35f, 0f);
+            var bot = Box(g, "WingBot", new Vector3(-.075f, 0f, -.062f), new Vector3(.19f, .022f, .048f), mat);
+            bot.localRotation = Quaternion.Euler(0f, -35f, 0f);
+            return g;
         }
 
         Transform MakeClosedEye(Material ink, Material ivory)
@@ -755,7 +971,7 @@ namespace Horse.Gameplay
             {
                 hints[i].localScale = Vector3.one;
                 Vector3 p = hints[i].localPosition;
-                hints[i].localPosition = new Vector3(p.x, .012f, p.z);
+                hints[i].localPosition = new Vector3(p.x, .006f, p.z);
                 if (hintMintRenderers[i] == null) continue;
                 for (int b = 0; b < hintMintRenderers[i].Length; b++)
                     if (hintMintRenderers[i][b]) hintMintRenderers[i][b].SetPropertyBlock(null);
@@ -772,6 +988,9 @@ namespace Horse.Gameplay
             forkMarkCount = 0;
             captureFlashTime = 0;
             captureFlash.gameObject.SetActive(false);
+            trailActive = trailJumping = false;
+            trailFadeTimer = 0f;
+            trailRoot.gameObject.SetActive(false);
             knightLanding = false;
             knightLandTime = 0f;
             if (knightGraph.IsValid()) EvaluateKnightLand(0f);
@@ -806,8 +1025,7 @@ namespace Horse.Gameplay
             if (!useArtFloor && fallbackRowRenderers[slot])
                 fallbackRowRenderers[slot].SetPropertyBlock(tileTint);
 
-            // Separate deterministic visual-only RNG per (visualSeed, rowIndex, col):
-            // ~70% intact SM_Tile_Floor_00, ~30% cracked SM_Tile_Floor_01..03
+            // Deterministic ~70% intact SM_Tile_Floor_00 / ~30% cracked SM_Tile_Floor_01..03
             for (int col = 0; col < columns; col++)
             {
                 if (useArtFloor)
@@ -842,11 +1060,69 @@ namespace Horse.Gameplay
             row.gameObject.SetActive(true);
         }
 
-        /// <summary>
-        /// Shows marks (SM_Tile_Rune) ONLY on the next 2 knight moves ahead (the 2..4 legal landing tiles
-        /// from origin AND the next knight step from each of them). Distant rows stay ordinary floor tiles.
-        /// Passed rows (row &lt;= origin.Row) immediately hide unconsumed marks and revert to ordinary floor.
-        /// </summary>
+        public void ShowJumpTrajectory(Cell from, Cell to)
+        {
+            trailFrom = from;
+            trailTo = to;
+            trailActive = true;
+            trailJumping = true;
+            trailFadeTimer = 0f;
+            trailRoot.gameObject.SetActive(true);
+            trailMintMat.SetColor(SurfaceColor, trailMintBase);
+            trailMintMat.SetColor(EmissionProp, trailMintHdr);
+            if (trailPoolMat) trailPoolMat.SetColor(SurfaceColor, new Color(trailMintBase.r, trailMintBase.g, trailMintBase.b, .42f));
+            UpdateJumpTrajectoryGeometry(.05f, 1f);
+        }
+
+        public void UpdateJumpTrajectoryProgress(float jumpProgress)
+        {
+            if (!trailActive) return;
+            UpdateJumpTrajectoryGeometry(Mathf.Clamp01(jumpProgress), 1f);
+            if (jumpProgress >= 1f) trailJumping = false;
+        }
+
+        void UpdateJumpTrajectoryGeometry(float progress, float widthAlpha)
+        {
+            float x0 = trailFrom.Col - centerColumn;
+            float z0 = trailFrom.Row;
+            float x1 = trailTo.Col - centerColumn;
+            float z1 = trailTo.Row;
+            float dz = z1 - z0;
+            float dx = x1 - x0;
+            float signX = dx >= 0f ? 1f : -1f;
+            const float y = .026f;
+
+            // Origin square outline around departure cell
+            trailOriginOutline.localPosition = new Vector3(x0, 0f, z0);
+            trailOriginOutline.localScale = new Vector3(1f, Mathf.Max(.01f, widthAlpha), 1f);
+            if (trailPoolOrigin) trailPoolOrigin.localPosition = new Vector3(x0, .012f, z0);
+            if (trailPoolTarget) trailPoolTarget.localPosition = new Vector3(x1, .012f, z1);
+
+            float fFrac = Mathf.Clamp01(progress / .55f);
+            float fStart = z0 + .44f; // Starts cleanly at front edge of origin outline!
+            float fLen = Mathf.Max(.01f, (z1 - fStart) * fFrac);
+            float barThick = .062f * Mathf.Max(.15f, widthAlpha);
+            trailLegForward.localPosition = new Vector3(x0, y, fStart + fLen * .5f);
+            trailLegForward.localScale = new Vector3(barThick, .018f, fLen);
+            trailLegForward.gameObject.SetActive(fFrac > .01f);
+
+            float lFrac = Mathf.Clamp01((progress - .46f) / .44f);
+            trailElbow.localPosition = new Vector3(x0, y, z1);
+            trailElbow.localScale = new Vector3(.095f * widthAlpha, .022f, .095f * widthAlpha);
+            trailElbow.gameObject.SetActive(fFrac >= .92f);
+
+            float fullLat = Mathf.Max(.1f, Mathf.Abs(dx) - .46f); // Stops cleanly at landing cell bracket edge!
+            float curLat = fullLat * lFrac;
+            trailLegLateral.localPosition = new Vector3(x0 + signX * (curLat * .5f), y, z1);
+            trailLegLateral.localScale = new Vector3(Mathf.Max(.01f, curLat), .018f, barThick);
+            trailLegLateral.gameObject.SetActive(lFrac > .02f);
+
+            trailArrow.localPosition = new Vector3(x0 + signX * curLat, y, z1);
+            trailArrow.localRotation = Quaternion.Euler(0f, signX > 0f ? 0f : 180f, 0f);
+            trailArrow.localScale = Vector3.one * Mathf.Lerp(.4f, 1.0f, lFrac) * Mathf.Max(.15f, widthAlpha);
+            trailArrow.gameObject.SetActive(lFrac > .25f);
+        }
+
         public void UpdateMarkVisibility(Cell origin, bool snapReveal = false)
         {
             for (int slot = 0; slot < RowCount; slot++)
@@ -893,10 +1169,6 @@ namespace Horse.Gameplay
             }
         }
 
-        /// <summary>
-        /// Immediately hides the mark on the landed tile (reverts SM_Tile_Rune to ordinary SM_Tile_Floor)
-        /// and plays a short bright capture flash.
-        /// </summary>
         public void ConsumeMark(Cell cell, Color flashColor)
         {
             int slot = ModSlot(cell.Row);
@@ -913,14 +1185,11 @@ namespace Horse.Gameplay
             captureFlash.localPosition = new Vector3(cell.Col - centerColumn, .058f, cell.Row);
             captureFlash.localScale = Vector3.one * .72f;
             captureTint.SetColor(SurfaceColor, flashColor);
+            captureTint.SetColor(EmissionProp, ScaleHdr(flashColor, 2.2f));
             captureFlashRenderer.SetPropertyBlock(captureTint);
             captureFlash.gameObject.SetActive(true);
         }
 
-        /// <summary>
-        /// Called ONLY on landing when the player is READ ("ПРОЧИТАН!").
-        /// Swaps the tile to SM_Tile_Mimic and plays A_Mimic_Bite (or snaps shut if already open in tutorial).
-        /// </summary>
         public void TriggerMimicBite(Cell cell)
         {
             int slot = ModSlot(cell.Row);
@@ -935,7 +1204,6 @@ namespace Horse.Gameplay
 
             if (useArtMimic)
             {
-                // If this exact cell already has an open tutorial Mimic, snap it shut from its open pose!
                 MimicSlot existing = FindMimicAt(cell);
                 if (existing != null)
                 {
@@ -988,13 +1256,14 @@ namespace Horse.Gameplay
 
         public Vector3 LandingPoint(Cell cell) => belt.TransformPoint(cell.Col - centerColumn, .031f, cell.Row);
 
+        public Vector3 ActorWorldPosition => actor.position;
+
         public void ShowMoves(IReadOnlyList<LegalMove> moves, bool isFork, JumpDir? openPrediction = null)
         {
             if (fallbackMimicTile) fallbackMimicTile.gameObject.SetActive(false);
             HideClosedFork();
             ResetForkRuneGlyphs();
 
-            // Smoothly close any open tutorial Mimic from a previous window once player has moved on
             if (useArtMimic)
             {
                 for (int m = 0; m < mimicSlots.Length; m++)
@@ -1014,18 +1283,16 @@ namespace Horse.Gameplay
                     continue;
                 }
                 var move = moves[i];
-                // Exception: tutorial open fork reveals SM_Tile_Mimic open in advance!
-                // On ALL closed forks (openPrediction == null), BOTH marks remain identical SM_Tile_Rune!
                 bool revealed = move.Dir == openPrediction;
-                // Hide green landing frame on an open-jaw tutorial Mimic so mint bars never slice into its mouth
                 hints[i].gameObject.SetActive(!(useArtMimic && revealed));
-                hints[i].localPosition = new Vector3(move.Target.Col - centerColumn, .012f, move.Target.Row);
+                hints[i].localPosition = new Vector3(move.Target.Col - centerColumn, .006f, move.Target.Row);
                 hints[i].localScale = Vector3.one;
                 if (!startPulseActive && hintMintRenderers[i] != null)
                 {
                     for (int b = 0; b < hintMintRenderers[i].Length; b++)
                         if (hintMintRenderers[i][b]) hintMintRenderers[i][b].SetPropertyBlock(null);
                 }
+
                 if (isFork && move.HasMark && !revealed && forkMarkCount < forkMarkCells.Length)
                 {
                     forkMarkCells[forkMarkCount++] = move.Target;
@@ -1139,7 +1406,7 @@ namespace Horse.Gameplay
 #endif
             }
 
-            // 1. Animate 3D SM_Tile_Mimic PlayableGraphs (open-hold or A_Mimic_Bite)
+            // 1. Animate 3D SM_Tile_Mimic PlayableGraphs
             if (useArtMimic)
             {
                 for (int i = 0; i < mimicSlots.Length; i++)
@@ -1157,23 +1424,24 @@ namespace Horse.Gameplay
                 if (closedEyeSeconds <= 0) HideClosedFork();
             }
 
-            // 2. Smooth Mimic phase tint shift on M_Stone ONLY (preserves dark cracks, runes, eyes, flames!)
+            // 2. Smooth Mimic phase tint shift on M_Stone ONLY
             if (!Mathf.Approximately(mimicBlend, mimicTarget))
             {
                 mimicBlend = Mathf.MoveTowards(mimicBlend, mimicTarget, dt / .32f);
                 ApplyTileTint();
             }
 
-            // 3. Synchronized identical pulsation on BOTH fork marks (never leaks which tile is Mimic)
+            // 3. Synchronized identical pulsation on BOTH fork marks
             if (forkActive && forkMarkCount > 0)
             {
                 forkPulseClock += dt;
                 float wave = .5f + .5f * Mathf.Sin(forkPulseClock * 6.8f);
                 if (useArtRune)
                 {
-                    float scaleXZ = Mathf.Lerp(.94f, 1.13f, wave);
-                    Color pulseCol = Color.Lerp(markGoldColor, Color.white, .44f * wave);
-                    markTint.SetColor(SurfaceColor, pulseCol);
+                    float scaleXZ = Mathf.Lerp(.95f, 1.13f, wave);
+                    Color pulseEmiss = ScaleHdr(Color.Lerp(markGoldColor, Color.white, .32f * wave), Mathf.Lerp(1.65f, 2.65f, wave));
+                    markTint.SetColor(SurfaceColor, Color.Lerp(markGoldColor, Color.white, .25f * wave));
+                    markTint.SetColor(EmissionProp, pulseEmiss);
                     for (int i = 0; i < forkMarkCount; i++)
                     {
                         Cell c = forkMarkCells[i];
@@ -1201,14 +1469,15 @@ namespace Horse.Gameplay
                 }
             }
 
-            // 3b. Gentle start pulsation on the 2..4 highlighted cells before the first move
+            // 3b. Gentle start pulsation on the 2..4 corner-bracket landing cells before the first move
             if (startPulseActive)
             {
                 startPulseClock += dt;
                 float wave = .5f + .5f * Mathf.Sin(startPulseClock * 4.2f);
-                float scale = Mathf.Lerp(.96f, 1.055f, wave);
-                float liftY = Mathf.Lerp(.010f, .034f, wave);
-                hintPulseTint.SetColor(SurfaceColor, Color.Lerp(hintGlowColor, hintGlowBrightColor, wave));
+                float scale = Mathf.Lerp(.95f, 1.055f, wave);
+                float liftY = Mathf.Lerp(.005f, .026f, wave);
+                hintPulseTint.SetColor(SurfaceColor, Color.Lerp(hintGlowColor, Color.white, .30f * wave));
+                hintPulseTint.SetColor(EmissionProp, Color.Lerp(hintGlowHdr, hintGlowBrightHdr, wave));
                 for (int i = 0; i < hints.Length; i++)
                 {
                     if (!hints[i].gameObject.activeSelf) continue;
@@ -1218,6 +1487,28 @@ namespace Horse.Gameplay
                     if (hintMintRenderers[i] == null) continue;
                     for (int b = 0; b < hintMintRenderers[i].Length; b++)
                         if (hintMintRenderers[i][b]) hintMintRenderers[i][b].SetPropertyBlock(hintPulseTint);
+                }
+            }
+
+            // 3c. Post-landing fade of glowing mint L-shape trajectory
+            if (trailActive && !trailJumping)
+            {
+                trailFadeTimer += dt;
+                if (trailFadeTimer >= TrailHoldSeconds)
+                {
+                    float fadeT = Mathf.Clamp01((trailFadeTimer - TrailHoldSeconds) / TrailFadeSeconds);
+                    float alpha = 1f - fadeT * fadeT;
+                    if (alpha <= .01f)
+                    {
+                        trailActive = false;
+                        trailRoot.gameObject.SetActive(false);
+                    }
+                    else
+                    {
+                        trailMintMat.SetColor(EmissionProp, trailMintHdr * alpha);
+                        if (trailPoolMat) trailPoolMat.SetColor(SurfaceColor, new Color(trailMintBase.r, trailMintBase.g, trailMintBase.b, .42f * alpha));
+                        UpdateJumpTrajectoryGeometry(1f, alpha);
+                    }
                 }
             }
 
@@ -1246,23 +1537,94 @@ namespace Horse.Gameplay
                     ? Mathf.Lerp(.70f, 1.02f, t / .25f)
                     : Mathf.Lerp(1.02f, .05f, (t - .25f) / .75f);
                 captureFlash.localScale = new Vector3(scale, Mathf.Lerp(1.1f, .3f, t), scale);
-                captureTint.SetColor(SurfaceColor, Color.Lerp(Color.white, captureFlashColor, Mathf.Min(1f, t * 1.4f)));
+                Color col = Color.Lerp(Color.white, captureFlashColor, Mathf.Min(1f, t * 1.4f));
+                captureTint.SetColor(SurfaceColor, col);
+                captureTint.SetColor(EmissionProp, ScaleHdr(col, 2.2f * (1f - t)));
                 captureFlashRenderer.SetPropertyBlock(captureTint);
                 if (captureFlashTime <= 0) captureFlash.gameObject.SetActive(false);
             }
 
-            // 6. Subtle wall torch flame flicker (only active flames)
-            if (torchFlames.Count > 0)
+            // 6. Subtle torch flame flicker + update 3 pooled realtime URP point lights near knight/mimic
+            flameClock += dt;
+            UpdateTorchFlamesAndLights();
+        }
+
+        void UpdateTorchFlamesAndLights()
+        {
+            Vector3 heroWorld = actor.position;
+            Transform bestLeft = null, bestRight = null;
+            float bestLeftDist = float.PositiveInfinity, bestRightDist = float.PositiveInfinity;
+
+            for (int i = 0; i < torchAnchors.Count; i++)
             {
-                flameClock += dt;
-                for (int i = 0; i < torchFlames.Count; i++)
+                TorchAnchor a = torchAnchors[i];
+                Transform fl = a.flame;
+                if (!fl || !fl.gameObject.activeInHierarchy) continue;
+
+                float phase = flameClock * (7.2f + (i % 3) * 1.1f) + i * 1.7f;
+                float sy = 1f + .15f * Mathf.Sin(phase) + .06f * Mathf.Sin(phase * 2.3f);
+                float sxz = 1f - .06f * Mathf.Sin(phase);
+                fl.localScale = new Vector3(sxz, sy, sxz);
+
+                float dz = Mathf.Abs(fl.position.z - (heroWorld.z + 1.8f));
+                if (a.isLeft)
                 {
-                    Transform fl = torchFlames[i];
-                    if (!fl || !fl.gameObject.activeInHierarchy) continue;
-                    float phase = flameClock * (7.2f + (i % 3) * 1.1f) + i * 1.7f;
-                    float sy = 1f + .14f * Mathf.Sin(phase) + .06f * Mathf.Sin(phase * 2.3f);
-                    float sxz = 1f - .06f * Mathf.Sin(phase);
-                    fl.localScale = new Vector3(sxz, sy, sxz);
+                    if (dz < bestLeftDist) { bestLeftDist = dz; bestLeft = fl; }
+                }
+                else
+                {
+                    if (dz < bestRightDist) { bestRightDist = dz; bestRight = fl; }
+                }
+            }
+
+            float flickerA = 1f + .08f * Mathf.Sin(flameClock * 9.5f);
+            float flickerB = 1f + .08f * Mathf.Sin(flameClock * 11.2f + 1.4f);
+
+            if (bestLeft && leftTorchLight)
+            {
+                leftTorchLight.enabled = true;
+                leftTorchLight.transform.position = bestLeft.position + new Vector3(.38f, .18f, 0f);
+                leftTorchLight.intensity = 2.4f * flickerA;
+            }
+            else if (leftTorchLight) leftTorchLight.enabled = false;
+
+            if (bestRight && rightTorchLight)
+            {
+                rightTorchLight.enabled = true;
+                rightTorchLight.transform.position = bestRight.position + new Vector3(-.38f, .18f, 0f);
+                rightTorchLight.intensity = 2.6f * flickerB;
+            }
+            else if (rightTorchLight) rightTorchLight.enabled = false;
+
+            // 3rd realtime light: illuminates active open/biting Mimic jaws, else provides soft cool fill near Knight
+            if (accentPointLight)
+            {
+                MimicSlot litMimic = null;
+                if (useArtMimic)
+                {
+                    for (int i = 0; i < mimicSlots.Length; i++)
+                    {
+                        if (mimicSlots[i] != null && mimicSlots[i].active && mimicSlots[i].OpenAmount > .1f)
+                        {
+                            litMimic = mimicSlots[i];
+                            break;
+                        }
+                    }
+                }
+
+                if (litMimic != null)
+                {
+                    accentPointLight.color = mimicMouthGlowColor;
+                    accentPointLight.transform.position = litMimic.root.position + new Vector3(0f, .78f, -.12f);
+                    accentPointLight.intensity = 3.4f * litMimic.OpenAmount * flickerA;
+                    accentPointLight.range = 4.5f;
+                }
+                else
+                {
+                    accentPointLight.color = new Color(.65f, .96f, 1.0f, 1f);
+                    accentPointLight.transform.position = heroWorld + new Vector3(0f, 1.55f, -.65f);
+                    accentPointLight.intensity = 1.55f;
+                    accentPointLight.range = 4.6f;
                 }
             }
         }
@@ -1271,6 +1633,7 @@ namespace Horse.Gameplay
         {
             Color c = Color.Lerp(tileCalmColor, tileMimicColor, mimicBlend);
             if (stoneMat) stoneMat.SetColor(SurfaceColor, c);
+            if (curbMat) curbMat.SetColor(SurfaceColor, Color.Lerp(c, new Color(.04f, .07f, .09f, 1f), .38f));
             if (!useArtFloor)
             {
                 tileTint.SetColor(SurfaceColor, c);
@@ -1322,7 +1685,6 @@ namespace Horse.Gameplay
                 Transform glyph = runeGlyphs[slot, col];
                 if (glyph)
                 {
-                    // Scale XZ and rise slightly out of plate top (y=0.30) without detaching above the stone
                     glyph.localScale = new Vector3(ease, 1f, ease);
                     glyph.localPosition = new Vector3(0f, Mathf.Lerp(-.026f, 0f, ease), 0f);
                 }
@@ -1333,6 +1695,7 @@ namespace Horse.Gameplay
                     else
                     {
                         markTint.SetColor(SurfaceColor, Color.Lerp(tileNow, markGoldColor, ease));
+                        markTint.SetColor(EmissionProp, markGoldHdr * (ease * ease));
                         runeGlyphRenderers[slot, col].SetPropertyBlock(markTint);
                     }
                 }
@@ -1373,7 +1736,6 @@ namespace Horse.Gameplay
 
         MimicSlot AcquireMimicSlot()
         {
-            // Prefer an inactive slot; otherwise recycle oldest slot and restore its old cell floor if still in view
             for (int i = 0; i < mimicSlots.Length; i++)
                 if (mimicSlots[i] != null && !mimicSlots[i].active)
                     return mimicSlots[i];
@@ -1418,7 +1780,6 @@ namespace Horse.Gameplay
             belt.localPosition = new Vector3(0, 0, -scroll);
             float x = column - centerColumn;
             actor.localPosition = new Vector3(x, height, row);
-            // When SM_Knight is wired, A_Knight_Land animates child SM_Knight_Body cleanly
             actor.localScale = useArtKnight
                 ? Vector3.one
                 : new Vector3(1f + squash * .45f, 1f - squash, 1f + squash * .45f);
@@ -1442,6 +1803,71 @@ namespace Horse.Gameplay
         {
             int m = index % RowCount;
             return m < 0 ? m + RowCount : m;
+        }
+
+        Mesh BuildUnitQuadMesh()
+        {
+            var m = new Mesh { name = "RideUnitQuad" };
+            m.vertices = new[]
+            {
+                new Vector3(-.5f, -.5f, 0f),
+                new Vector3( .5f, -.5f, 0f),
+                new Vector3( .5f,  .5f, 0f),
+                new Vector3(-.5f,  .5f, 0f)
+            };
+            m.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back };
+            m.uv = new[]
+            {
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, 1f)
+            };
+            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            m.RecalculateBounds();
+            owned.Add(m);
+            return m;
+        }
+
+        Mesh BuildUnitCubeMesh()
+        {
+            var m = new Mesh { name = "RideUnitCube" };
+            const float h = .5f;
+            m.vertices = new[]
+            {
+                // Front (-Z)
+                new Vector3(-h,-h,-h), new Vector3(-h, h,-h), new Vector3( h, h,-h), new Vector3( h,-h,-h),
+                // Back (+Z)
+                new Vector3( h,-h, h), new Vector3( h, h, h), new Vector3(-h, h, h), new Vector3(-h,-h, h),
+                // Left (-X)
+                new Vector3(-h,-h, h), new Vector3(-h, h, h), new Vector3(-h, h,-h), new Vector3(-h,-h,-h),
+                // Right (+X)
+                new Vector3( h,-h,-h), new Vector3( h, h,-h), new Vector3( h, h, h), new Vector3( h,-h, h),
+                // Top (+Y)
+                new Vector3(-h, h,-h), new Vector3(-h, h, h), new Vector3( h, h, h), new Vector3( h, h,-h),
+                // Bottom (-Y)
+                new Vector3(-h,-h, h), new Vector3(-h,-h,-h), new Vector3( h,-h,-h), new Vector3( h,-h, h)
+            };
+            m.normals = new[]
+            {
+                Vector3.back, Vector3.back, Vector3.back, Vector3.back,
+                Vector3.forward, Vector3.forward, Vector3.forward, Vector3.forward,
+                Vector3.left, Vector3.left, Vector3.left, Vector3.left,
+                Vector3.right, Vector3.right, Vector3.right, Vector3.right,
+                Vector3.up, Vector3.up, Vector3.up, Vector3.up,
+                Vector3.down, Vector3.down, Vector3.down, Vector3.down
+            };
+            var tris = new int[36];
+            for (int f = 0; f < 6; f++)
+            {
+                int v = f * 4, t = f * 6;
+                tris[t] = v; tris[t + 1] = v + 1; tris[t + 2] = v + 2;
+                tris[t + 3] = v; tris[t + 4] = v + 2; tris[t + 5] = v + 3;
+            }
+            m.triangles = tris;
+            m.RecalculateBounds();
+            owned.Add(m);
+            return m;
         }
 
         public void Dispose()

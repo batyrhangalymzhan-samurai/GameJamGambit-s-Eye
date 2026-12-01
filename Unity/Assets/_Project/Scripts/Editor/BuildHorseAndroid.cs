@@ -6,26 +6,26 @@ using UnityEngine;
 
 internal static class BuildHorseAndroid
 {
-    const string VersionName = "0.4.4";
-    const int VersionCode = 9;
+    const string VersionName = "0.5.0";
+    const int VersionCode = 10;
 
     public static void BuildDebugApk()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.4.4-debug.apk", BuildOptions.Development);
+        BuildOne("Horse-Ride-0.5.0-debug.apk", BuildOptions.Development);
     }
 
     public static void BuildReleaseApk()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.4.4-release.apk", BuildOptions.None);
+        BuildOne("Horse-Ride-0.5.0-release.apk", BuildOptions.None);
     }
 
     public static void BuildDebugAndRelease()
     {
         PrepareCommon();
-        BuildOne("Horse-Ride-0.4.4-debug.apk", BuildOptions.Development);
-        BuildOne("Horse-Ride-0.4.4-release.apk", BuildOptions.None);
+        BuildOne("Horse-Ride-0.5.0-debug.apk", BuildOptions.Development);
+        BuildOne("Horse-Ride-0.5.0-release.apk", BuildOptions.None);
     }
 
     static void PrepareCommon()

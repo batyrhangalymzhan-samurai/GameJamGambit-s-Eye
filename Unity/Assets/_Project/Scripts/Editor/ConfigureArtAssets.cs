@@ -1,13 +1,21 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Horse.Gameplay;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 internal static class ConfigureArtAssets
 {
     const string ModelsRoot = "Assets/_Project/Art/Models";
     const string DuskPath = "Assets/_Project/Scenes/DefaultTheme/Resources/Dusk.asset";
+    const string SettingsDir = "Assets/_Project/Settings";
+    const string UrpAssetPath = SettingsDir + "/HorseURPAsset.asset";
+    const string UrpRendererPath = SettingsDir + "/HorseURPRenderer.asset";
+    const string VolumeProfilePath = SettingsDir + "/HorsePostProcessProfile.asset";
+    const string LightPoolShaderPath = "Assets/_Project/Scenes/DefaultTheme/Materials/RideLightPool.shader";
 
     static readonly string[] StaticModels =
     {
@@ -22,6 +30,9 @@ internal static class ConfigureArtAssets
 
     public static void ConfigureAndWire()
     {
+        VolumeProfile postProfile = EnsurePostProcessProfile();
+        EnsureUrpPipeline(postProfile);
+
         foreach (string file in StaticModels)
         {
             string p = $"{ModelsRoot}/{file}";
@@ -55,9 +66,13 @@ internal static class ConfigureArtAssets
         dusk.wallModel = RequireModel($"{ModelsRoot}/SM_Wall.fbx");
         dusk.torchModel = RequireModel($"{ModelsRoot}/SM_Torch.fbx");
         dusk.mimicBiteClip = FindAnimationClip(mimicPath, "A_Mimic_Bite");
+        dusk.postProcessProfile = postProfile;
+        dusk.lightPoolShader = AssetDatabase.LoadAssetAtPath<Shader>(LightPoolShaderPath);
 
         if (!dusk.mimicBiteClip)
             throw new Exception($"AnimationClip 'A_Mimic_Bite' not found inside {mimicPath}");
+        if (!dusk.lightPoolShader)
+            throw new Exception($"Shader not found at {LightPoolShaderPath}");
 
         if (hasKnight)
         {
@@ -67,35 +82,203 @@ internal static class ConfigureArtAssets
                 throw new Exception($"AnimationClip 'A_Knight_Land' not found inside {knightPath}");
         }
 
-        // Ensure role colors match dungeon / Dusk palette
-        dusk.stoneColor = new Color32(87, 116, 121, 255);
-        dusk.stoneDarkColor = new Color32(19, 33, 42, 255);
-        dusk.fleshColor = new Color32(181, 51, 63, 255);
-        dusk.throatColor = new Color32(46, 10, 20, 255);
-        dusk.eyeColor = new Color32(255, 217, 102, 255);
-        dusk.woodColor = new Color32(108, 74, 46, 255);
-        dusk.metalColor = new Color32(76, 84, 89, 255);
-        dusk.clothColor = new Color32(58, 42, 32, 255);
-        dusk.flameColor = new Color32(255, 138, 42, 255);
-        dusk.knightBodyColor = new Color32(238, 223, 192, 255);
-        dusk.knightAccentColor = new Color32(227, 166, 64, 255);
+        // Concept-faithful dark teal dungeon palette with warm amber & cyan-mint accents
+        dusk.background = new Color32(10, 22, 29, 255);
+        dusk.fogColor = new Color32(11, 27, 36, 255);
+        dusk.fogMimicColor = new Color32(28, 13, 28, 255);
+        dusk.dark = new Color32(26, 44, 52, 255);
+        dusk.lightTile = new Color32(42, 65, 74, 255);
+        dusk.stoneColor = new Color32(43, 66, 75, 255);
+        dusk.stoneDarkColor = new Color32(10, 19, 24, 255);
+        dusk.ivory = new Color32(246, 232, 200, 255);
+        dusk.mint = new Color32(108, 255, 214, 255);
+        dusk.amber = new Color32(255, 184, 72, 255);
+        dusk.danger = new Color32(255, 72, 76, 255);
+        dusk.bluffGlow = new Color32(209, 164, 255, 255);
+        dusk.fleshColor = new Color32(184, 46, 59, 255);
+        dusk.throatColor = new Color32(28, 7, 14, 255);
+        dusk.eyeColor = new Color32(255, 222, 92, 255);
+        dusk.woodColor = new Color32(94, 62, 38, 255);
+        dusk.metalColor = new Color32(66, 74, 79, 255);
+        dusk.clothColor = new Color32(46, 33, 24, 255);
+        dusk.flameColor = new Color32(115, 255, 224, 255);
+        dusk.torchWarmGlow = new Color32(255, 162, 68, 255);
+        dusk.torchCoolGlow = new Color32(82, 238, 208, 255);
+        dusk.knightBodyColor = new Color32(242, 230, 206, 255);
+        dusk.knightAccentColor = new Color32(238, 174, 62, 255);
+        dusk.knightRimColor = new Color32(170, 255, 238, 255);
+        dusk.sunlight = new Color32(206, 232, 244, 255);
+        dusk.intensity = 1.15f;
+        dusk.lightAngles = new Vector3(54, -28, 0);
 
         EditorUtility.SetDirty(dusk);
         AssetDatabase.SaveAssets();
 
-        if (dusk.intactFloorTileModel) LogModelInfo(dusk.intactFloorTileModel);
-        LogModelInfo(dusk.floorTileModels[0]);
-        LogModelInfo(dusk.floorTileModels[1]);
-        LogModelInfo(dusk.floorTileModels[2]);
-        LogModelInfo(dusk.runeTileModel);
-        LogModelInfo(dusk.mimicTileModel);
-        LogModelInfo(dusk.wallModel);
-        LogModelInfo(dusk.torchModel);
-        if (dusk.horseModel) LogModelInfo(dusk.horseModel);
+        Debug.Log($"[ConfigureArtAssets] URP + PostProcess + Dusk.asset wired! Pipeline='{GraphicsSettings.defaultRenderPipeline?.name}', " +
+                  $"Mimic='{dusk.mimicBiteClip.name}', Knight='{(dusk.knightLandClip ? dusk.knightLandClip.name : "none")}', Floor00={(dusk.intactFloorTileModel != null)}");
+    }
 
-        Debug.Log($"[ConfigureArtAssets] Wired Dusk.asset! Mimic='{dusk.mimicBiteClip.name}' ({dusk.mimicBiteClip.length:F3}s), " +
-                  $"Knight='{(dusk.knightLandClip ? dusk.knightLandClip.name : "none")}' ({(dusk.knightLandClip ? dusk.knightLandClip.length : 0f):F3}s), " +
-                  $"Floor00={(dusk.intactFloorTileModel != null)}");
+    static void EnsureUrpPipeline(VolumeProfile postProfile)
+    {
+        if (!AssetDatabase.IsValidFolder(SettingsDir))
+        {
+            Directory.CreateDirectory(Path.Combine(Application.dataPath, "_Project", "Settings"));
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        var rendererData = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(UrpRendererPath);
+        if (!rendererData)
+        {
+            rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
+            AssetDatabase.CreateAsset(rendererData, UrpRendererPath);
+        }
+
+        var ppData = AssetDatabase.LoadAssetAtPath<PostProcessData>(
+            "Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
+        if (!ppData)
+            throw new Exception("Could not load URP PostProcessData.asset");
+        rendererData.postProcessData = ppData;
+        EditorUtility.SetDirty(rendererData);
+
+        var urpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(UrpAssetPath);
+        if (!urpAsset)
+        {
+            urpAsset = UniversalRenderPipelineAsset.Create(rendererData);
+            AssetDatabase.CreateAsset(urpAsset, UrpAssetPath);
+        }
+
+        // Configure URP for crisp HDR Bloom + ACES + up to 4 realtime additional lights + locked 60 FPS on mobile
+        urpAsset.supportsHDR = true;
+        urpAsset.msaaSampleCount = 1;
+        urpAsset.renderScale = 1f;
+        urpAsset.supportsCameraDepthTexture = false;
+        urpAsset.supportsCameraOpaqueTexture = false;
+        urpAsset.useSRPBatcher = true;
+        urpAsset.maxAdditionalLightsCount = 4;
+
+        var so = new SerializedObject(urpAsset);
+        SetBoolProp(so, "m_MainLightShadowsSupported", false);
+        SetBoolProp(so, "m_AdditionalLightShadowsSupported", false);
+        SetIntProp(so, "m_MainLightRenderingMode", (int)LightRenderingMode.PerPixel);
+        SetIntProp(so, "m_AdditionalLightsRenderingMode", (int)LightRenderingMode.PerPixel);
+        SetIntProp(so, "m_AdditionalLightsPerObjectLimit", 4);
+        SetIntProp(so, "m_ColorGradingMode", (int)ColorGradingMode.HighDynamicRange);
+        SetIntProp(so, "m_ColorGradingLutSize", 32);
+        var volProp = so.FindProperty("m_VolumeProfile");
+        if (volProp != null) volProp.objectReferenceValue = postProfile;
+        so.ApplyModifiedPropertiesWithoutUndo();
+
+        EditorUtility.SetDirty(urpAsset);
+
+        GraphicsSettings.defaultRenderPipeline = urpAsset;
+        int prevQuality = QualitySettings.GetQualityLevel();
+        for (int q = 0; q < QualitySettings.names.Length; q++)
+        {
+            QualitySettings.SetQualityLevel(q, false);
+            QualitySettings.renderPipeline = urpAsset;
+        }
+        QualitySettings.SetQualityLevel(prevQuality, false);
+        AssetDatabase.SaveAssets();
+    }
+
+    static VolumeProfile EnsurePostProcessProfile()
+    {
+        if (!AssetDatabase.IsValidFolder(SettingsDir))
+        {
+            Directory.CreateDirectory(Path.Combine(Application.dataPath, "_Project", "Settings"));
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumeProfilePath);
+        if (!profile)
+        {
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, VolumeProfilePath);
+        }
+
+        // Purge any broken/null component slots left over from previous non-subasset saves
+        profile.components.RemoveAll(c => c == null);
+
+        // Bloom (selective HDR glow on runes, torch flames, mint L-trail, mimic eyes & mouth)
+        var bloom = GetOrAddVolumeComponent<Bloom>(profile);
+        bloom.active = true;
+        bloom.threshold.overrideState = true;
+        bloom.threshold.value = 0.90f;
+        bloom.intensity.overrideState = true;
+        bloom.intensity.value = 0.62f;
+        bloom.scatter.overrideState = true;
+        bloom.scatter.value = 0.66f;
+        bloom.clamp.overrideState = true;
+        bloom.clamp.value = 6f;
+        bloom.highQualityFiltering.overrideState = true;
+        bloom.highQualityFiltering.value = false; // Mobile-friendly 60 FPS bloom
+        bloom.maxIterations.overrideState = true;
+        bloom.maxIterations.value = 4;
+
+        // ACES Tonemapping
+        var tone = GetOrAddVolumeComponent<Tonemapping>(profile);
+        tone.active = true;
+        tone.mode.overrideState = true;
+        tone.mode.value = TonemappingMode.ACES;
+
+        // Cold turquoise dungeon color grading with rich contrast & warm accents
+        var grade = GetOrAddVolumeComponent<ColorAdjustments>(profile);
+        grade.active = true;
+        grade.postExposure.overrideState = true;
+        grade.postExposure.value = 0.16f;
+        grade.contrast.overrideState = true;
+        grade.contrast.value = 14f;
+        grade.colorFilter.overrideState = true;
+        grade.colorFilter.value = new Color(0.93f, 0.985f, 1.03f, 1f);
+        grade.saturation.overrideState = true;
+        grade.saturation.value = 10f;
+
+        // Subtle dark teal Vignette framing the corridor
+        var vig = GetOrAddVolumeComponent<Vignette>(profile);
+        vig.active = true;
+        vig.color.overrideState = true;
+        vig.color.value = new Color(0.02f, 0.06f, 0.09f, 1f);
+        vig.intensity.overrideState = true;
+        vig.intensity.value = 0.28f;
+        vig.smoothness.overrideState = true;
+        vig.smoothness.value = 0.44f;
+
+        EditorUtility.SetDirty(bloom);
+        EditorUtility.SetDirty(tone);
+        EditorUtility.SetDirty(grade);
+        EditorUtility.SetDirty(vig);
+        EditorUtility.SetDirty(profile);
+        AssetDatabase.SaveAssets();
+        return profile;
+    }
+
+    static T GetOrAddVolumeComponent<T>(VolumeProfile profile) where T : VolumeComponent
+    {
+        if (profile.TryGet(out T existing) && existing != null)
+        {
+            if (!AssetDatabase.Contains(existing))
+            {
+                existing.hideFlags = HideFlags.HideInHierarchy;
+                AssetDatabase.AddObjectToAsset(existing, profile);
+            }
+            return existing;
+        }
+        T comp = profile.Add<T>(true);
+        comp.hideFlags = HideFlags.HideInHierarchy;
+        AssetDatabase.AddObjectToAsset(comp, profile);
+        return comp;
+    }
+
+    static void SetBoolProp(SerializedObject so, string name, bool val)
+    {
+        var p = so.FindProperty(name);
+        if (p != null) p.boolValue = val;
+    }
+
+    static void SetIntProp(SerializedObject so, string name, int val)
+    {
+        var p = so.FindProperty(name);
+        if (p != null) p.intValue = val;
     }
 
     static void ConfigureImporter(string assetPath, bool animated)
@@ -159,20 +342,5 @@ internal static class ConfigureArtAssets
             }
         }
         return fallback;
-    }
-
-    static void LogModelInfo(GameObject go)
-    {
-        var parts = new List<string>();
-        foreach (var r in go.GetComponentsInChildren<MeshRenderer>(true))
-        {
-            var mats = new List<string>();
-            foreach (var m in r.sharedMaterials)
-                mats.Add(m ? m.name : "null");
-            var mf = r.GetComponent<MeshFilter>();
-            int tris = mf && mf.sharedMesh ? mf.sharedMesh.triangles.Length / 3 : 0;
-            parts.Add($"{r.name}(tris={tris}, mats=[{string.Join(",", mats)}])");
-        }
-        Debug.Log($"[ConfigureArtAssets] {go.name}: {string.Join(" | ", parts)}");
     }
 }
