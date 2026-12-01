@@ -193,10 +193,23 @@ namespace Horse.Gameplay
         readonly Transform[,] runeGlyphs;
         readonly MeshRenderer[,] runeGlyphRenderers;
 
-        // Floor variant meshes & role-mapped materials (SM_Tile_Floor_01..03)
+        // Intact floor tile (SM_Tile_Floor_00, ~70%) + cracked floor variants (SM_Tile_Floor_01..03, ~30%)
+        readonly Mesh intactFloorMesh;
+        readonly Material[] intactFloorMaterials;
         readonly Mesh[] floorVariantMeshes;
         readonly Material[][] floorVariantMaterials;
-        readonly bool useArtFloor, useArtRune, useArtMimic;
+        readonly bool useArtFloor, useArtRune, useArtMimic, useArtKnight;
+
+        // 3D Knight landing squash animation (A_Knight_Land on child SM_Knight_Body)
+        readonly Transform knightBody;
+        readonly PlayableGraph knightGraph;
+        readonly AnimationClipPlayable knightLandPlayable;
+        readonly float knightLandLength;
+        bool knightLanding;
+        float knightLandTime;
+#if DEVELOPMENT_BUILD
+        bool knightLandLogged;
+#endif
 
         // Legacy procedural mark fallback (only used if runeTileModel is absent)
         readonly Transform[,] marks;
@@ -312,7 +325,21 @@ namespace Horse.Gameplay
 
             tileTint.SetColor(SurfaceColor, tileCalmColor);
 
-            // Inspect & cache SM_Tile_Floor_01..03 variants
+            // Inspect & cache intact SM_Tile_Floor_00 (~70%) and cracked SM_Tile_Floor_01..03 (~30%)
+            GameObject intactPrefab = theme.intactFloorTileModel
+                ? theme.intactFloorTileModel
+                : defaults ? defaults.intactFloorTileModel : null;
+            if (intactPrefab)
+            {
+                var imf = intactPrefab.GetComponentInChildren<MeshFilter>(true);
+                var imr = intactPrefab.GetComponentInChildren<MeshRenderer>(true);
+                if (imf && imf.sharedMesh && imr)
+                {
+                    intactFloorMesh = imf.sharedMesh;
+                    intactFloorMaterials = MapMaterialArray(imr.sharedMaterials);
+                }
+            }
+
             GameObject[] floorPrefabs = theme.floorTileModels != null && theme.floorTileModels.Length > 0
                 ? theme.floorTileModels
                 : defaults ? defaults.floorTileModels : null;
@@ -335,6 +362,12 @@ namespace Horse.Gameplay
                     floorVariantMaterials = validMats.ToArray();
                     useArtFloor = true;
                 }
+            }
+            else if (intactFloorMesh)
+            {
+                floorVariantMeshes = new[] { intactFloorMesh };
+                floorVariantMaterials = new[] { intactFloorMaterials };
+                useArtFloor = true;
             }
 
             GameObject runePrefab = theme.runeTileModel ? theme.runeTileModel : (defaults ? defaults.runeTileModel : null);
@@ -492,12 +525,37 @@ namespace Horse.Gameplay
             for (int i = 0; i < closedEyes.Length; i++)
                 closedEyes[i] = MakeClosedEye(ink, ivory);
 
-            // Knight actor (uses role mapping when horseModel is assigned, else crisp geometric knight)
+            // Knight actor: SM_Knight + A_Knight_Land on child SM_Knight_Body (falls back to geometric knight)
             actor = Group(belt, "Knight");
-            if (theme.horseModel)
+            GameObject knightPrefab = theme.horseModel ? theme.horseModel : (defaults ? defaults.horseModel : null);
+            AnimationClip landClip = theme.knightLandClip ? theme.knightLandClip : (defaults ? defaults.knightLandClip : null);
+            if (knightPrefab)
             {
-                var model = Object.Instantiate(theme.horseModel, actor);
+                useArtKnight = true;
+                var model = Object.Instantiate(knightPrefab, actor);
+                model.name = "SM_Knight";
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
                 ApplyRoleMaterials(model.transform);
+                knightBody = FindChildRecursive(model.transform, "SM_Knight_Body");
+
+                if (landClip)
+                {
+                    var animator = model.GetComponent<Animator>();
+                    if (!animator) animator = model.AddComponent<Animator>();
+                    animator.applyRootMotion = false;
+                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    knightLandLength = landClip.length;
+                    knightGraph = PlayableGraph.Create("KnightLand");
+                    knightGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var output = AnimationPlayableOutput.Create(knightGraph, "KnightOut", animator);
+                    knightLandPlayable = AnimationClipPlayable.Create(knightGraph, landClip);
+                    knightLandPlayable.SetApplyFootIK(false);
+                    knightLandPlayable.SetApplyPlayableIK(false);
+                    output.SetSourcePlayable(knightLandPlayable);
+                    knightGraph.Play();
+                    EvaluateKnightLand(0f);
+                }
             }
             else
             {
@@ -714,6 +772,9 @@ namespace Horse.Gameplay
             forkMarkCount = 0;
             captureFlashTime = 0;
             captureFlash.gameObject.SetActive(false);
+            knightLanding = false;
+            knightLandTime = 0f;
+            if (knightGraph.IsValid()) EvaluateKnightLand(0f);
             ResetHintPulseVisuals();
             HideClosedFork();
             HideAllMimics();
@@ -745,16 +806,25 @@ namespace Horse.Gameplay
             if (!useArtFloor && fallbackRowRenderers[slot])
                 fallbackRowRenderers[slot].SetPropertyBlock(tileTint);
 
-            // Separate deterministic visual-only RNG per (visualSeed, rowIndex, col) for SM_Tile_Floor_01..03
+            // Separate deterministic visual-only RNG per (visualSeed, rowIndex, col):
+            // ~70% intact SM_Tile_Floor_00, ~30% cracked SM_Tile_Floor_01..03
             for (int col = 0; col < columns; col++)
             {
                 if (useArtFloor)
                 {
                     uint h = VisualHash(visualSeed, data.Index, col);
-                    int variant = (int)(h % (uint)floorVariantMeshes.Length);
                     int quarterTurn = (int)((h >> 8) & 3u);
-                    floorFilters[slot, col].sharedMesh = floorVariantMeshes[variant];
-                    floorRenderers[slot, col].sharedMaterials = floorVariantMaterials[variant];
+                    if (intactFloorMesh && (h % 100u) < 70u)
+                    {
+                        floorFilters[slot, col].sharedMesh = intactFloorMesh;
+                        floorRenderers[slot, col].sharedMaterials = intactFloorMaterials;
+                    }
+                    else
+                    {
+                        int variant = (int)((h >> 10) % (uint)floorVariantMeshes.Length);
+                        floorFilters[slot, col].sharedMesh = floorVariantMeshes[variant];
+                        floorRenderers[slot, col].sharedMaterials = floorVariantMaterials[variant];
+                    }
                     floorCells[slot, col].localRotation = Quaternion.Euler(0f, quarterTurn * 90f, 0f);
                     floorCells[slot, col].gameObject.SetActive(true);
                 }
@@ -1029,8 +1099,46 @@ namespace Horse.Gameplay
             foreach (var eye in closedEyes) eye.gameObject.SetActive(false);
         }
 
+        public void TriggerKnightLand()
+        {
+            if (!useArtKnight || !knightGraph.IsValid()) return;
+            knightLanding = true;
+            knightLandTime = 0f;
+#if DEVELOPMENT_BUILD
+            knightLandLogged = false;
+#endif
+            EvaluateKnightLand(0f);
+        }
+
+        void EvaluateKnightLand(float timeSec)
+        {
+            if (!knightGraph.IsValid()) return;
+            knightLandPlayable.SetTime(timeSec);
+            knightGraph.Evaluate(0f);
+        }
+
         public void AnimateVisuals(float dt)
         {
+            // 0. Animate 3D SM_Knight landing squash (A_Knight_Land on child SM_Knight_Body)
+            if (knightLanding && knightGraph.IsValid())
+            {
+                knightLandTime += dt;
+                if (knightLandTime >= knightLandLength)
+                {
+                    knightLandTime = knightLandLength;
+                    knightLanding = false;
+                }
+                EvaluateKnightLand(knightLandTime);
+#if DEVELOPMENT_BUILD
+                if (!knightLandLogged && knightLandTime >= .025f && knightBody)
+                {
+                    knightLandLogged = true;
+                    Vector3 s = knightBody.localScale;
+                    Debug.Log($"RideKnightLand t={knightLandTime:F3}s bodyScale=({s.x:F2},{s.y:F2},{s.z:F2})");
+                }
+#endif
+            }
+
             // 1. Animate 3D SM_Tile_Mimic PlayableGraphs (open-hold or A_Mimic_Bite)
             if (useArtMimic)
             {
@@ -1310,7 +1418,10 @@ namespace Horse.Gameplay
             belt.localPosition = new Vector3(0, 0, -scroll);
             float x = column - centerColumn;
             actor.localPosition = new Vector3(x, height, row);
-            actor.localScale = new Vector3(1f + squash * .45f, 1f - squash, 1f + squash * .45f);
+            // When SM_Knight is wired, A_Knight_Land animates child SM_Knight_Body cleanly
+            actor.localScale = useArtKnight
+                ? Vector3.one
+                : new Vector3(1f + squash * .45f, 1f - squash, 1f + squash * .45f);
         }
 
         static uint VisualHash(int seed, int row, int col)
@@ -1335,6 +1446,7 @@ namespace Horse.Gameplay
 
         public void Dispose()
         {
+            if (knightGraph.IsValid()) knightGraph.Destroy();
             for (int i = 0; i < mimicSlots.Length; i++)
                 mimicSlots[i]?.Dispose();
             foreach (var asset in owned) Object.Destroy(asset);

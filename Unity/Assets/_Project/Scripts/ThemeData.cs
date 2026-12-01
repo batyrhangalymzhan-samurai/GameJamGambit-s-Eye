@@ -9,10 +9,12 @@ namespace Horse.Gameplay
         public GameObject tileModel, horseModel, forkModel;
 
         [Header("3D Dungeon Models (Art/ FBX)")]
-        public GameObject[] floorTileModels;
+        public GameObject intactFloorTileModel; // SM_Tile_Floor_00 (~70% of ordinary floor tiles)
+        public GameObject[] floorTileModels;    // SM_Tile_Floor_01..03 (~30% cracked variants)
         public GameObject runeTileModel;
         public GameObject mimicTileModel;
         public AnimationClip mimicBiteClip;
+        public AnimationClip knightLandClip;    // A_Knight_Land for SM_Knight
         public GameObject wallModel;
         public GameObject torchModel;
 

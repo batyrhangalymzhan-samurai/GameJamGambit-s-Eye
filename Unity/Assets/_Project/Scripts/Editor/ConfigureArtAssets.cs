@@ -11,6 +11,7 @@ internal static class ConfigureArtAssets
 
     static readonly string[] StaticModels =
     {
+        "SM_Tile_Floor_00.fbx",
         "SM_Tile_Floor_01.fbx",
         "SM_Tile_Floor_02.fbx",
         "SM_Tile_Floor_03.fbx",
@@ -22,16 +23,27 @@ internal static class ConfigureArtAssets
     public static void ConfigureAndWire()
     {
         foreach (string file in StaticModels)
-            ConfigureImporter($"{ModelsRoot}/{file}", animated: false);
+        {
+            string p = $"{ModelsRoot}/{file}";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(p) != null || AssetImporter.GetAtPath(p) != null)
+                ConfigureImporter(p, animated: false);
+        }
 
         string mimicPath = $"{ModelsRoot}/SM_Tile_Mimic.fbx";
         ConfigureImporter(mimicPath, animated: true);
+
+        string knightPath = $"{ModelsRoot}/SM_Knight.fbx";
+        bool hasKnight = AssetImporter.GetAtPath(knightPath) != null;
+        if (hasKnight)
+            ConfigureImporter(knightPath, animated: true);
 
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
         var dusk = AssetDatabase.LoadAssetAtPath<ThemeData>(DuskPath);
         if (!dusk) throw new Exception($"Could not load ThemeData at {DuskPath}");
 
+        string floor00Path = $"{ModelsRoot}/SM_Tile_Floor_00.fbx";
+        dusk.intactFloorTileModel = AssetDatabase.LoadAssetAtPath<GameObject>(floor00Path);
         dusk.floorTileModels = new[]
         {
             RequireModel($"{ModelsRoot}/SM_Tile_Floor_01.fbx"),
@@ -46,6 +58,14 @@ internal static class ConfigureArtAssets
 
         if (!dusk.mimicBiteClip)
             throw new Exception($"AnimationClip 'A_Mimic_Bite' not found inside {mimicPath}");
+
+        if (hasKnight)
+        {
+            dusk.horseModel = RequireModel(knightPath);
+            dusk.knightLandClip = FindAnimationClip(knightPath, "A_Knight_Land");
+            if (!dusk.knightLandClip)
+                throw new Exception($"AnimationClip 'A_Knight_Land' not found inside {knightPath}");
+        }
 
         // Ensure role colors match dungeon / Dusk palette
         dusk.stoneColor = new Color32(87, 116, 121, 255);
@@ -63,6 +83,7 @@ internal static class ConfigureArtAssets
         EditorUtility.SetDirty(dusk);
         AssetDatabase.SaveAssets();
 
+        if (dusk.intactFloorTileModel) LogModelInfo(dusk.intactFloorTileModel);
         LogModelInfo(dusk.floorTileModels[0]);
         LogModelInfo(dusk.floorTileModels[1]);
         LogModelInfo(dusk.floorTileModels[2]);
@@ -70,7 +91,11 @@ internal static class ConfigureArtAssets
         LogModelInfo(dusk.mimicTileModel);
         LogModelInfo(dusk.wallModel);
         LogModelInfo(dusk.torchModel);
-        Debug.Log($"[ConfigureArtAssets] Wired Dusk.asset successfully! Mimic clip='{dusk.mimicBiteClip.name}' length={dusk.mimicBiteClip.length:F3}s fps={dusk.mimicBiteClip.frameRate:F1} legacy={dusk.mimicBiteClip.legacy}");
+        if (dusk.horseModel) LogModelInfo(dusk.horseModel);
+
+        Debug.Log($"[ConfigureArtAssets] Wired Dusk.asset! Mimic='{dusk.mimicBiteClip.name}' ({dusk.mimicBiteClip.length:F3}s), " +
+                  $"Knight='{(dusk.knightLandClip ? dusk.knightLandClip.name : "none")}' ({(dusk.knightLandClip ? dusk.knightLandClip.length : 0f):F3}s), " +
+                  $"Floor00={(dusk.intactFloorTileModel != null)}");
     }
 
     static void ConfigureImporter(string assetPath, bool animated)

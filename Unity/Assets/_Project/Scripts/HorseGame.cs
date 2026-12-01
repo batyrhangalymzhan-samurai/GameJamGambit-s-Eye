@@ -16,6 +16,8 @@ namespace Horse.Gameplay
 
         const float BufferSeconds = .1f;
         const float FpsBucketSeconds = .5f;
+        const float CameraPitchDeg = 56f;
+        const float CameraFovDeg = 38f;
         readonly GameParams rules = GameParams.CreateDefault();
         PlayerProfile profile;
         string profilePath;
@@ -134,11 +136,12 @@ namespace Horse.Gameplay
             rig.tag = "MainCamera";
             view.clearFlags = CameraClearFlags.SolidColor;
             view.backgroundColor = theme.background;
-            view.orthographic = true;
+            view.orthographic = false;
+            view.fieldOfView = CameraFovDeg;
             view.allowHDR = view.allowMSAA = false;
-            view.nearClipPlane = .3f;
-            view.farClipPlane = 48;
-            rig.transform.rotation = Quaternion.Euler(60, 0, 0);
+            view.nearClipPlane = 1f;
+            view.farClipPlane = 64f;
+            rig.transform.rotation = Quaternion.Euler(CameraPitchDeg, 0, 0);
             FitCamera();
             var sun = new GameObject("Key light").AddComponent<Light>();
             sun.transform.SetParent(transform, false);
@@ -153,15 +156,22 @@ namespace Horse.Gameplay
 
         void FitCamera()
         {
-            // Frame 5 tile columns + left/right sculpted stone walls and torches cleanly in portrait view
-            float size = Mathf.Max(3.9f, (rules.Columns * .5f + .56f) / Mathf.Max(.1f, view.aspect));
-            view.orthographicSize = size;
-            // Place knight squarely in the bottom quarter with at most 1 passed row visible below him
-            float sinPitch = Mathf.Sin(60f * Mathf.Deg2Rad);
-            float rowViewportHeight = sinPitch / (2f * size);
+            // Perspective 56 deg behind-above camera: volumetric walls/torches/jaws/knight,
+            // knight locked in the bottom quarter with at most 1 passed row below him,
+            // and rows +1 / +2 clearly separated for effortless tap readability.
+            float aspect = Mathf.Max(.1f, view.aspect);
+            float tanHalfFov = Mathf.Tan(CameraFovDeg * .5f * Mathf.Deg2Rad);
+            float sinPitch = Mathf.Sin(CameraPitchDeg * Mathf.Deg2Rad);
+            float cosPitch = Mathf.Cos(CameraPitchDeg * Mathf.Deg2Rad);
+
+            float halfWidthAtKnight = rules.Columns * .5f + .62f; // 5 tiles + left/right walls & torches
+            float depthAtKnight = halfWidthAtKnight / (tanHalfFov * aspect);
+            float rowViewportHeight = sinPitch / (2f * depthAtKnight * tanHalfFov);
             float knightViewportY = Mathf.Clamp(.055f + 1.55f * rowViewportHeight, .14f, .21f);
-            float focusZ = (0.5f - knightViewportY) * (2f * size) / sinPitch;
-            cameraHome = new Vector3(0, 0, focusZ) - view.transform.forward * 18f;
+
+            float focusZ = (.5f - knightViewportY) * (2f * depthAtKnight * tanHalfFov) / sinPitch;
+            float camDistance = depthAtKnight + focusZ * cosPitch;
+            cameraHome = new Vector3(0f, 0f, focusZ) - view.transform.forward * camDistance;
         }
 
         void OnEnable() => press?.Enable();
@@ -459,6 +469,7 @@ namespace Horse.Gameplay
             scroll = Mathf.Max(flight.To.Row, session.TapePosition + rules.StartLead);
             ribbon.SweepBefore(Mathf.Max(session.SweepRow, flight.To.Row - 1));
             ribbon.Pose(flight.To.Col, flight.To.Row, 0, 0, scroll);
+            ribbon.TriggerKnightLand();
             impact = .09f;
             if (flight.Predicted)
             {
