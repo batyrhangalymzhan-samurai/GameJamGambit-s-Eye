@@ -54,6 +54,11 @@ ANIMS = {
                           0.4, (0, 4, 9, 12, 15, 24)),
     "SM_Knight.fbx": ("SM_Knight.blend", "A_Knight_Land", ["SM_Knight_Body"], 0.15, (0, 1, 2, 4, 5, 7, 9)),
 }
+DREAM_MIMICS = ("SM_Tile_Mimic_Dream_Eyelid", "SM_Tile_Mimic_Dream_Maw")
+for name in DREAM_MIMICS:
+    lids = [name + "_LidFar", name + "_LidNear"]
+    EXPECT[name + ".fbx"] = ((1000, 2000), [name] + lids, "centre")
+    ANIMS[name + ".fbx"] = (name + ".blend", "A_Mimic_Bite", lids, .4, range(25))
 failures = []
 
 
@@ -233,6 +238,25 @@ def mimic_design_checks():
                                       else "deepest overlap %.1f mm (frame %d)" % (-d * 1000, f)))
 
 
+def game_view_surface():
+    """Sample the first visible FBX surface in the orthographic 60-degree game view."""
+    scene = bpy.context.scene
+    dg = bpy.context.evaluated_depsgraph_get()
+    back = Vector((0, .5, math.sqrt(.75)))
+    up = Vector((0, -back.z, back.y))
+    hits = []
+    for iy in range(-24, 25):
+        for ix in range(-22, 23):
+            origin = Vector((ix*.025, 0, .15)) + up*(iy*.025) + 2*back
+            hit, pos, _, face, obj, _ = scene.ray_cast(dg, origin, -back)
+            if hit:
+                mat = obj.material_slots[obj.data.polygons[face].material_index].material
+                hits.append(((origin-pos).length, mat.name, obj.name))
+            else:
+                hits.append((0., None, None))
+    return hits
+
+
 def main():
     mimic_design_checks()
     references = {}  # reference poses from the source files
@@ -241,6 +265,7 @@ def main():
         references[fname] = sample_parts(EXPECT[fname][1], frames)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    soft_view = None
     for fname, (budget, names, pivot) in EXPECT.items():
         print("\n" + fname)
         path = os.path.join(H.MODELS_DIR, fname)
@@ -300,6 +325,14 @@ def main():
             check(abs(size.x - 1) < 1e-3 and abs(size.y - 1) < 1e-3, "1 x 1 m footprint")
             check(abs(hi.z - H.TILE_H) < 0.03, "top at %.3f m (tile height 0.3)" % hi.z)
 
+        if fname == "SM_Tile_Soft.fbx":
+            soft_view = game_view_surface()
+        if fname.startswith("SM_Island_"):
+            check(size.x >= 2 * size.z, "broad, low plateau including the grove")
+            lawn = [f for f in objs[0].data.polygons
+                    if objs[0].material_slots[f.material_index].material.name == "M_IslandTop"]
+            check(lawn and sum(f.area for f in lawn if f.normal.z > .98) > .3*size.x*size.y,
+                  "substantial level garden surface")
         root = roots[0]
         ident = (root.rotation_euler.to_quaternion().angle < 1e-4 and
                  (root.scale - Vector((1, 1, 1))).length < 1e-4)
@@ -316,6 +349,18 @@ def main():
             end = max(a.frame_range[1] for a in acts)
             check(abs((end - start) / 60.0 - length) < 1e-3, "clip length %.3f s" % ((end - start) / 60.0))
             imported = sample_parts(names, frames, offset=int(round(start)))
+            if names[0] in DREAM_MIMICS:
+                for frame in (0, 24):
+                    sc.frame_set(round(start) + frame)
+                    closed = game_view_surface()
+                    check(all(abs(a[0]-b[0]) < .0001 and a[1] == b[1]
+                              for a,b in zip(closed, soft_view)), f"frame {frame}: disguise matches SM_Tile_Soft")
+                sc.frame_set(round(start) + 10)
+                visible = game_view_surface()
+                check(sum(mat == "M_Eye" for _,mat,_ in visible) >= 12, "amber iris visible at 60 degrees")
+                if names[0].endswith("Maw"):
+                    check(sum(mat == "M_Knight_Accent" and obj in keyed for _,mat,obj in visible) >= 8,
+                          "gold teeth visible at 60 degrees")
             ref = references[fname]
             err = max((imported[k] - ref[k]).length for k in ref)
             check(err < 1e-3, "animated poses match the .blend (max error %.5f m)" % err)

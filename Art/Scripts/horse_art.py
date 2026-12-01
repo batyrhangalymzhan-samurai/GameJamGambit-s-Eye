@@ -125,6 +125,9 @@ THEMES["dream"] = dict(THEMES["dungeon"])
 THEMES["dream"].update({
     "Jelly":         ("#F3EBDD", 0.20),        # light board square; dark squares are tinted in-engine
     "Cloud":         ("#F6DDB8", 0.90),        # warm sunlit cumulus
+    "Eye":           ("#EA902A", 0.23, {"emit": 0.35}),
+    "Flesh":         ("#A04456", 0.32),
+    "Throat":        ("#381526", 0.42),
     "IslandRock":    ("#3E4A86", 0.85),        # cobalt shadowed rock
     "IslandTop":     ("#D9A85A", 0.80),        # gold-lit plateau
     "PreviewGround": ("#14205A", 1.00),        # deep cobalt

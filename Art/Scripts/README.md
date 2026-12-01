@@ -43,8 +43,9 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 | `SM_Bridge_Edge.py` | `SM_Bridge_Edge`: 1 m bridge edge, stone parapet (curb + merlon), rock drop to -1.6 m | 408 | ≤ 1k |
 | `SM_Sarcophagus.py` | `SM_Sarcophagus` (closed gabled lid, gold diamond + laurel) → `SM_Sarcophagus_Candles` (separate, can be switched off on weak phones) | 816 total | ≤ 1k |
 | `SM_Tile_Soft.py` | `SM_Tile_Soft`: jelly board tile (vision-v1), rounded cube, 8×8 top grid for shader sag, smooth normals, `M_Jelly` | 478 | 300–600 |
+| `SM_Tile_Mimic_Dream.py` | `SM_Tile_Mimic_Dream_Eyelid` and `SM_Tile_Mimic_Dream_Maw`; retracting jelly lids with an amber iris or a gold-toothed mouth | 1394 / 1798 | 1–2k |
 | `SM_Cloud.py` | `SM_Cloud_01..04`: Parrish-style cumulus (8–16 m), flat base, smooth normals, `M_Cloud` (one FBX each) | ~1000 each | — |
-| `SM_Island.py` | `SM_Island_01..03`: floating rock islands (4–7 m), domed plateau `M_IslandTop` over a rock cone `M_IslandRock` | ~900 each | — |
+| `SM_Island.py` | `SM_Island_01..03`: low floating garden terraces, flat warm lawns, eroded rock shelves and cypress groves | 1334 each | 400–1500 |
 | `Themes_Preview.py` | preview only: the whole set in every theme → `Art/Source/Themes_preview.png` | | |
 
 `horse_art.py` is the shared toolkit (themes/materials, mesh primitives, export, preview).
@@ -71,9 +72,17 @@ Check the exports (re-imports every FBX, exit code 1 on failure):
 clouds, islands) render with the `dream` preview theme (deep cobalt, warm gold light):
 `--theme dream` is their default. `SM_Tile_Soft` is one material; the black/white board
 squares are tinted in-engine. Its object-space z (0 at the base, 0.3 at the top) works as
-a softness mask for the wobble shader. Clouds and islands have smooth normals and are
-meant to be coloured by shaders; they are built from metaballs (`horse_art.metaball_mesh`),
-decimated to ~1k triangles, pivot bottom centre, sized in metres for the far background.
+a softness mask for the wobble shader. Clouds use decimated metaballs. The three garden islands use stepped coastal contours
+and rounded rock shelves. Both use smooth normals and bottom-centred pivots.
+
+The two Dream Mimics are separate FBX choices. Both use the exterior faces, original
+normals, UVs and `M_Jelly` of `SM_Tile_Soft`. Both export `A_Mimic_Bite` (frames 0–24 at
+60 fps) on `_LidFar` and `_LidNear`. The previews show frames 0, 6 and 10 at 60°.
+`check_exports.py` compares the closed FBX against the soft tile from this view at
+both endpoints, checks iris / fang visibility at peak and compares all 25 poses.
+When selecting a variant for Dream, assign its prefab and its own clip together.
+Map the exterior `M_Jelly` slots to the active square's jelly material. At rest
+the lid meshes share the tile origin, including their local shader coordinates.
 
 ## Materials and themes
 
