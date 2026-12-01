@@ -30,7 +30,9 @@ namespace Horse.Gameplay
             public readonly Transform jawFar;
             public readonly Transform mouthPool;
             public readonly MeshRenderer mouthPoolRenderer;
-            public readonly List<(MeshRenderer renderer, int matIndex)> shellSlots = new List<(MeshRenderer, int)>(4);
+            readonly MeshRenderer closedTile;
+            readonly MeshRenderer[] animatedRenderers;
+            readonly List<(MeshRenderer renderer, int matIndex)> shellSlots = new List<(MeshRenderer, int)>(4);
             public readonly PlayableGraph graph;
             public readonly AnimationClipPlayable clipPlayable;
             public readonly float clipLength;
@@ -44,23 +46,34 @@ namespace Horse.Gameplay
             public float breathClock;
 
             public MimicSlot(Transform parent, GameObject prefab, AnimationClip clip,
-                Action<Transform> applyMaterials, Material stoneRoleMat, Mesh quadMesh, Material poolMat, int index)
+                Action<Transform> applyMaterials, Material jellyRole, Mesh softTile, Mesh quadMesh, Material poolMat, int index)
             {
                 var inst = Object.Instantiate(prefab, parent);
                 inst.name = $"SM_Tile_Mimic_{index}";
                 root = inst.transform;
                 root.localRotation = Quaternion.identity;
                 applyMaterials(root);
-                if (stoneRoleMat)
+                if (jellyRole && softTile)
                 {
-                    foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+                    animatedRenderers = root.GetComponentsInChildren<MeshRenderer>(true);
+                    foreach (var r in animatedRenderers)
                     {
                         var mats = r.sharedMaterials;
                         for (int m = 0; m < mats.Length; m++)
-                            if (mats[m] == stoneRoleMat) shellSlots.Add((r, m));
+                            if (mats[m] == jellyRole) shellSlots.Add((r, m));
+                    }
+                    if (shellSlots.Count > 0)
+                    {
+                        // The board shader is translucent. Use the board mesh at rest so the iris stays concealed.
+                        var tile = Group(root, "ClosedTile");
+                        tile.gameObject.AddComponent<MeshFilter>().sharedMesh = softTile;
+                        closedTile = AddRenderer(tile);
+                        closedTile.sharedMaterial = jellyRole;
+                        closedTile.enabled = false;
+                        shellSlots.Add((closedTile, 0));
                     }
                 }
-                jawFar = FindChildRecursive(root, "SM_Tile_Mimic_JawFar");
+                jawFar = FindChildRecursive(root, prefab.name + "_LidFar") ?? FindChildRecursive(root, "SM_Tile_Mimic_JawFar");
 
                 // Warm amber-crimson mouth glow pool spilling onto the stone in front of the jaws
                 if (quadMesh && poolMat)
@@ -230,6 +243,16 @@ namespace Horse.Gameplay
 
             void Evaluate(float timeSec)
             {
+                if (closedTile)
+                {
+                    bool closed = timeSec <= 0f || timeSec >= clipLength;
+                    if (mouthPool && mouthPool.gameObject.activeSelf == closed) mouthPool.gameObject.SetActive(!closed);
+                    if (closedTile.enabled != closed)
+                    {
+                        closedTile.enabled = closed;
+                        foreach (var renderer in animatedRenderers) renderer.enabled = !closed;
+                    }
+                }
                 if (!graph.IsValid()) return;
                 clipPlayable.SetTime(timeSec);
                 graph.Evaluate(0f);
@@ -271,7 +294,6 @@ namespace Horse.Gameplay
         // Dream theme: smooth pillowed jelly/honey tile mesh, golden diamond mark meshes & live-switchable presets
         readonly Mesh jellyTileMesh, diamondBaseMesh, diamondGoldMesh;
         readonly Material jellyDarkMat, jellyLightMat, dreamDiamondBaseMat, dreamDiamondGoldMat;
-        readonly Material dreamMimicDarkMat, dreamMimicLightMat;
         readonly TileMaterialPreset[] tilePresets;
         int activePresetIndex;
         TileSurfaceStyle activeDarkStyle, activeLightStyle;
@@ -521,7 +543,7 @@ namespace Horse.Gameplay
             RegisterRole("M_Rune", surfaceShader, runeCol, .85f, markGoldHdr, Color.black, 3f, 0f, 0f, .65f);
             if (floatingBoard)
             {
-                // Dream temporary Mimic: black-and-white lacquered jewelry box with 24k golden teeth & glowing amber eye!
+                // Dark socket and warm highlights around the Dream Mimic’s amber iris.
                 var dreamInnerMat = RegisterRole("M_Flesh", surfaceShader, new Color32(14, 16, 24, 255),
                     .34f, Color.black, new Color32(255, 224, 148, 255), 3.0f, .32f, 0f, .94f);
                 dreamInnerMat.SetFloat(LacquerPatternProp, 2f);
@@ -572,13 +594,7 @@ namespace Horse.Gameplay
                 owned.Add(jellyDarkMat);
                 owned.Add(jellyLightMat);
 
-                // Dream Mimic outer shell: glossy black-and-white checkered piano-lacquer casket with gold inlay!
-                dreamMimicDarkMat = MakeRuntimeSurface("DreamMimicLacquerDark", surfaceShader, new Color32(12, 14, 22, 255),
-                    .34f, Color.black, new Color32(255, 222, 142, 255), 3.0f, .44f, 0f, .96f);
-                dreamMimicDarkMat.SetFloat(LacquerPatternProp, 1f);
-                dreamMimicLightMat = MakeRuntimeSurface("DreamMimicLacquerLight", surfaceShader, new Color32(246, 243, 236, 255),
-                    .38f, Color.black, new Color32(255, 234, 174, 255), 3.0f, .38f, 0f, .96f);
-                dreamMimicLightMat.SetFloat(LacquerPatternProp, 1f);
+                roleMaterials["M_Jelly"] = jellyDarkMat;
                 ApplyTilePreset(theme.defaultTilePresetIndex);
             }
 
@@ -962,7 +978,7 @@ namespace Horse.Gameplay
             if (useArtMimic)
             {
                 for (int i = 0; i < mimicSlots.Length; i++)
-                    mimicSlots[i] = new MimicSlot(belt, mimicPrefab, biteClip, ApplyRoleMaterials, stoneMat, quad, mouthPoolMat, i);
+                    mimicSlots[i] = new MimicSlot(belt, mimicPrefab, biteClip, ApplyRoleMaterials, jellyDarkMat, jellyTileMesh, quad, mouthPoolMat, i);
             }
             else
             {
@@ -1378,7 +1394,7 @@ namespace Horse.Gameplay
         void ApplyDreamMimicShell(MimicSlot slot, Cell cell)
         {
             if (!useJellyTiles || slot == null) return;
-            slot.ApplyShellMaterial(IsLightSquare(cell.Row, cell.Col) ? dreamMimicLightMat : dreamMimicDarkMat);
+            slot.ApplyShellMaterial(checkerboardTiles && IsLightSquare(cell.Row, cell.Col) ? jellyLightMat : jellyDarkMat);
         }
 
         public void SetMimicPhase(bool active)

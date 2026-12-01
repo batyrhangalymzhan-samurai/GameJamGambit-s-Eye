@@ -130,8 +130,8 @@ MonoBehaviour:
   intactFloorTileModel: {fileID: 0}
   floorTileModels: []
   runeTileModel: {fileID: 0}
-  mimicTileModel: {fileID: 919132149155446097, guid: bd39c966c86224e2aa5f6055340edafd, type: 3}
-  mimicBiteClip: {fileID: 7082125954720451149, guid: bd39c966c86224e2aa5f6055340edafd, type: 3}
+  mimicTileModel: {fileID: 919132149155446097, guid: 63daea260e8a462eb47ae1312d3bf309, type: 3}
+  mimicBiteClip: {fileID: 7082125954720451149, guid: 63daea260e8a462eb47ae1312d3bf309, type: 3}
   knightLandClip: {fileID: 2082636327407961724, guid: 28d460b1a1e934109aa479db8a8087a3, type: 3}
   wallModel: {fileID: 0}
   torchModel: {fileID: 0}

@@ -15,6 +15,7 @@ internal static class ConfigureArtAssets
     const string BackgroundsDir = ResourcesDir + "/Backgrounds";
     const string DuskPath = ResourcesDir + "/Dusk.asset";
     const string DungeonPath = ResourcesDir + "/Dungeon.asset";
+    const string DreamMimicPath = ModelsRoot + "/SM_Tile_Mimic_Dream_Eyelid.fbx";
     const string DreamPath = ResourcesDir + "/Dream.asset";
     const string ParrishBgPath = BackgroundsDir + "/Parrish.asset";
     const string RideScenePath = "Assets/_Project/Scenes/Ride.unity";
@@ -68,6 +69,7 @@ internal static class ConfigureArtAssets
 
         string mimicPath = $"{ModelsRoot}/SM_Tile_Mimic.fbx";
         ConfigureImporter(mimicPath, animated: true);
+        ConfigureImporter(DreamMimicPath, animated: true);
 
         string knightPath = $"{ModelsRoot}/SM_Knight.fbx";
         bool hasKnight = AssetImporter.GetAtPath(knightPath) != null;
@@ -333,12 +335,13 @@ internal static class ConfigureArtAssets
         };
         dream.defaultTilePresetIndex = 0;
 
-        // Shared 3D Hero Knight (bone + gold), existing one-amber-eye Mimic, and Blender SM_Tile_Soft (8x8 rounded jelly tile)
         dream.softTileModel = RequireModel($"{ModelsRoot}/SM_Tile_Soft.fbx");
         dream.horseModel = sharedSource.horseModel;
         dream.knightLandClip = sharedSource.knightLandClip;
-        dream.mimicTileModel = sharedSource.mimicTileModel;
-        dream.mimicBiteClip = sharedSource.mimicBiteClip;
+        dream.mimicTileModel = RequireModel(DreamMimicPath);
+        dream.mimicBiteClip = FindAnimationClip(DreamMimicPath, "A_Mimic_Bite");
+        if (!dream.mimicBiteClip)
+            throw new Exception($"AnimationClip 'A_Mimic_Bite' not found inside {DreamMimicPath}");
 
         // Clear dungeon architecture references (floating board in the sky!)
         dream.intactFloorTileModel = null;
