@@ -21,14 +21,19 @@ namespace Horse.Core.Tests
                 if (args[i] == "--filter" && i + 1 < args.Length) _filter = args[++i];
 
             Test("Генератор: из любой клетки есть метка на следующий прыжок", GeneratorGuarantee);
-            Test("Генератор: детерминизм по seed", GeneratorDeterminism);
             Test("Директор волн: спокойно → Мимик → передышка, длины блоков, окна короче", WaveDirectorCycle);
             Test("Ходы: только вперёд буквой Г, край ленты, один ход за окно", LegalMoves);
             Test("Энергия: попадание, промах, таймаут, ограничение 0..100", EnergyRules);
             Test("Темп: ход закрывает окно, следующее — после прыжка; таймаут — сразу", EarlyMoveTiming);
             Test("Темп: дистанция не зависит от скорости реакции", TempoNeutralEnergy);
             Test("Обучающий Мимик: 2 открытых прогноза, 6 мягких «ПРОЧИТАН»", TutorialMimic);
-            Test("Мимик: прогноз записан в начале окна и не меняется", MimicCommitBeforeInput);
+            foreach (int columns in new[] { 3, 5, 7 })
+            {
+                Test($"Глава {columns}: детерминизм по seed", () => GeneratorDeterminism(columns));
+                Test($"Глава {columns}: геометрия, маски и достижимость", () => ChapterWidth(columns));
+                Test($"Глава {columns}: развилка Мимика и прогноз до хода", () => MimicCommitBeforeInput(columns));
+            }
+            Test("Глава 5: контрольная лента версии 0.4.1", FiveColumnBaseline);
             Test("Мимик: ПРОЧИТАН = −8 − расход окна", ReadOutcome);
             Test("Мимик: ОБМАНУЛ по серии 6/10/14, очки × серия, блеф, кураж на 4-м", FooledOutcome);
             Test("Мимик: публичная уверенность окна без направления", PublicConfidence);
@@ -111,9 +116,44 @@ namespace Horse.Core.Tests
             Check(Math.Abs(crossPct - p.MimicCrossForkPercent) <= 5, "доля развилок «влево/вправо» " + crossPct + "%, цель " + p.MimicCrossForkPercent);
         }
 
-        private static void GeneratorDeterminism()
+        private static void ChapterWidth(int columns)
         {
-            var p = GameParams.CreateDefault();
+            var p = new GameParams { Columns = columns };
+            for (int seed = 1; seed <= 8; seed++)
+            {
+                var gen = new TrackGenerator(seed, p, new WaveDirector(seed, p));
+                for (int y = 0; y < 256; y++)
+                {
+                    RowData row = gen.GetRow(y);
+                    Eq(columns, row.Columns, "ширина ряда");
+                    Eq(0, row.MarkMask >> columns, "метка за границей поля");
+                    for (int c = 0; c < columns; c++)
+                    {
+                        int targets = 0;
+                        foreach (JumpDir dir in JumpDirs.All)
+                        {
+                            Cell to = dir.Apply(new Cell(c, y));
+                            if (to.Col >= 0 && to.Col < columns && gen.GetRow(to.Row).HasMark(to.Col))
+                                targets++;
+                        }
+                        Check(targets > 0, $"seed {seed}, клетка ({c},{y}) без продолжения");
+                        Eq(targets, gen.CountMarkTargets(c, y), "число достижимых меток");
+                    }
+                }
+            }
+        }
+
+        private static void FiveColumnBaseline()
+        {
+            Eq(5, GameParams.CreateDefault().Columns, "ширина по умолчанию");
+            // Seed 42, первые три фазы в v0.4.1.
+            const string masks = "0,20,6,12,6,12,6,12,6,12,6,12,6,6,22,20,13,12,30,6,15,12,30,19,14,28,22,7,9,14,8,26,";
+            Eq(masks, Masks(42, GameParams.CreateDefault(), 32), "стандартная лента");
+        }
+
+        private static void GeneratorDeterminism(int columns)
+        {
+            var p = new GameParams { Columns = columns };
             string a = Masks(42, p, 400), b = Masks(42, p, 400), c = Masks(43, p, 400);
             Check(a == b, "одинаковый seed дал разную ленту");
             Check(a != c, "разные seed дали одинаковую ленту");
@@ -241,15 +281,25 @@ namespace Horse.Core.Tests
             Check(done, "не нашли seed со стартовой меткой и пустой клеткой");
         }
 
-        private static void MimicCommitBeforeInput()
+        private static void MimicCommitBeforeInput(int columns)
         {
-            var s = new GameSession(7);
+            var s = new GameSession(7, parameters: new GameParams { Columns = columns });
+            Eq(new Cell(columns / 2, 0), s.Horse, "старт в центре главы");
             int mimicWindows = 0, resolved = 0;
             JumpDir? sealedAtOpen = null;
             s.OnWindowStarted += w =>
             {
                 sealedAtOpen = null;
+                var moves = s.GetLegalMoves();
+                var expected = JumpDirs.All.Where(dir =>
+                {
+                    int col = dir.Apply(w.From).Col;
+                    return col >= 0 && col < columns;
+                });
+                Check(expected.SequenceEqual(moves.Select(m => m.Dir)), "легальные ходы окна");
                 if (!w.IsMimic) return;
+                var marks = moves.Where(m => m.HasMark).Select(m => m.Dir);
+                Check(marks.SequenceEqual(new[] { w.ForkA, w.ForkB }), "две достижимые цели Мимика");
                 mimicWindows++;
                 MimicJournalEntry e = s.Journal.Last;
                 Check(e != null && e.WindowIndex == w.Index, "прогноз должен быть в журнале уже при открытии окна");
@@ -257,6 +307,7 @@ namespace Horse.Core.Tests
                 Check(e.CandidateA == w.ForkA && e.CandidateB == w.ForkB, "кандидаты = развилка");
                 Check(s.InputLog.Count == 0 || s.InputLog[s.InputLog.Count - 1].WindowIndex < w.Index, "ввода в этом окне ещё не было");
                 sealedAtOpen = e.SealedPrediction;
+                Check(marks.Contains(e.SealedPrediction), "прогноз ведёт на доступную метку");
             };
             s.OnMoved += m =>
             {
@@ -1012,7 +1063,7 @@ namespace Horse.Core.Tests
                     if (m.Landed)
                     {
                         Check(m.To.Row > m.From.Row, "ход не вперёд");
-                        Check(m.To.Col >= 0 && m.To.Col < 5, "конь вне ленты");
+                        Check(m.To.Col >= 0 && m.To.Col < s.Columns, "конь вне ленты");
                         int dc = m.To.Col - m.From.Col, dr = m.To.Row - m.From.Row;
                         Check((Math.Abs(dc) == 1 && dr == 2) || (Math.Abs(dc) == 2 && dr == 1), "не буква Г");
                     }

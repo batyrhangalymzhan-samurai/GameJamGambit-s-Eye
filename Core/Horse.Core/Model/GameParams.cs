@@ -11,8 +11,10 @@ namespace Horse.Core
     {
         // ---------------- Лента ----------------
 
-        /// <summary>Ширина ленты (по ТЗ 5). Поддерживается 3..8.</summary>
-        public int Columns = 5;
+        public const int DefaultColumns = 5;
+
+        /// <summary>Ширина ленты главы. По умолчанию 5, допустимый диапазон 3..8.</summary>
+        public int Columns = DefaultColumns;
 
         /// <summary>Ряды в блоке генератора. Директор волн оперирует блоками.</summary>
         public int BlockRows = 8;

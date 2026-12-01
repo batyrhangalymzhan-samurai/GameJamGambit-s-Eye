@@ -26,7 +26,6 @@ namespace Horse.Core
     /// </summary>
     public sealed class TrackGenerator
     {
-        private const int HardPenalty = 1000;
         private const int ExactPenalty = 10;
         private const int FuturePenalty = 4;
         private const int CountPenalty = 3;
@@ -132,7 +131,7 @@ namespace Horse.Core
                 _rngBlock = plan.Block;
             }
             int mask = r == 0 ? 0 : ChooseMask(r, plan); // ряд 0 — старт, конь стоит в центре
-            _rows.Add(new RowData(r, mask, plan.Phase, plan.Block, plan.Cycle));
+            _rows.Add(new RowData(r, mask, plan.Phase, plan.Block, plan.Cycle, _cols));
         }
 
         private int ChooseMask(int r, BlockPlan plan)
@@ -156,17 +155,25 @@ namespace Horse.Core
             bool mix = mimic2 || mimic1 || calm2;
             MarksRange(plan.Phase, out int minMarks, out int maxMarks);
 
+            // Обратные ходы: из каких колонок ряда r-2 можно попасть на метку.
+            int allColumns = _patterns - 1;
+            int coveredByNear = (m1 << 2) | (m1 >> 2);
             int best = int.MaxValue;
             for (int m = 0; m < _patterns; m++)
             {
                 int pen = 0;
-                if (hasPrev2)
+                int covered = coveredByNear | (m << 1) | (m >> 1);
+                if (hasPrev2 && (covered & allColumns) != allColumns)
+                {
+                    _penalty[m] = int.MaxValue;
+                    continue;
+                }
+                if (hasPrev2 && t2 > 0)
                 {
                     for (int c = 0; c < _cols; c++)
                     {
                         int t = _pop[m1 & _near[c]] + _pop[m & _far[c]];
-                        if (t == 0) pen += HardPenalty;
-                        else if (t2 > 0 && ((m2 >> c) & 1) != 0 && !TargetsOk(t, t2, flex2, c)) pen += ExactPenalty;
+                        if (((m2 >> c) & 1) != 0 && !TargetsOk(t, t2, flex2, c)) pen += ExactPenalty;
                     }
                 }
                 if (!FutureFeasible(m1, t1, flex1, m)) pen += FuturePenalty;

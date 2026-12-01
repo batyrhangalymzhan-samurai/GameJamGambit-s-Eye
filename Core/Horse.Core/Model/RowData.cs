@@ -24,8 +24,14 @@ namespace Horse.Core
         /// <summary>Номер цикла волн (растёт со сложностью).</summary>
         public readonly int Cycle;
 
+        public readonly int Columns;
+
         public RowData(int index, int markMask, WavePhase phase, int block, int cycle)
+            : this(index, markMask, phase, block, cycle, GameParams.DefaultColumns) { }
+
+        public RowData(int index, int markMask, WavePhase phase, int block, int cycle, int columns)
         {
+            Columns = columns;
             Index = index;
             MarkMask = markMask;
             Phase = phase;
@@ -45,6 +51,6 @@ namespace Horse.Core
             return sb.ToString();
         }
 
-        public override string ToString() => "Row " + Index + " [" + ToPattern(5) + "] " + Phase;
+        public override string ToString() => "Row " + Index + " [" + ToPattern(Columns) + "] " + Phase;
     }
 }
