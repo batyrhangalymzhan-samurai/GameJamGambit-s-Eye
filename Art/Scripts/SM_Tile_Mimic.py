@@ -246,6 +246,13 @@ def main():
             print("[horse_art] WARNING: %s has %d inconsistent normals" % (o.name, H.flipped_faces(o)))
     H.report(NAME + " total", parts, BUDGET)
     animate(far, near)
+    # AO: the frame/throat is baked with the jaws open (so it isn't shadowed by closed lids);
+    # each jaw only against itself, so its underside doesn't go black when it opens.
+    bpy.context.scene.frame_set(9)
+    print("[horse_art] AO %s min %.2f mean %.2f" % ((base.name,) + H.bake_ao(base, parts, distance=0.25)))
+    bpy.context.scene.frame_set(0)
+    for jaw in (far, near):
+        print("[horse_art] AO %s min %.2f mean %.2f" % ((jaw.name,) + H.bake_ao(jaw, distance=0.2)))
 
     if opt.export:
         H.export_fbx([base], NAME + ".fbx", animated=True, take_name=ANIM)

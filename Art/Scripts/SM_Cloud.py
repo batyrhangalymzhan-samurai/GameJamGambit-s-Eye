@@ -85,7 +85,8 @@ def cloud_elements(seed, width, height, billows, depth):
 def build_cloud(index, coll=None, location=(0, 0, 0)):
     seed, width, height, billows, depth, cut = CLOUDS[index]   # Parrish clouds sit on a flat base
     return H.metaball_mesh("%s_%02d" % (NAME, index), cloud_elements(seed, width, height, billows, depth),
-                           resolution=0.35, target_tris=TARGET_TRIS, threshold=0.6, cut_below=cut,
+                           resolution=0.35, target_tris=TARGET_TRIS, threshold=0.6, cut_below=cut, relax=2,
+                           rough=(0.18, 0.3, seed, lambda co, c=cut: H.smoothstep(c, c + 1.2, co.z)),
                            roles=["Cloud"], coll=coll, location=location)
 
 
@@ -101,6 +102,7 @@ def main():
         c.location = (-(x + w / 2), 0, 0)      # in-game view looks toward -Y: left-to-right 01..04
         x += w + 2.0
         clouds.append(c)
+        H.bake_ao(c, distance=2.5, strength=1.2, floor=0.45)   # soft creases between billows
         H.report(c.name, [c], BUDGET)
 
     if opt.export:

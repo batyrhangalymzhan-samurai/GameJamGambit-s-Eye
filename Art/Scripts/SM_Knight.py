@@ -106,7 +106,7 @@ def outline():
     return H.smooth_outline(ctrl, 0.03)
 
 
-def mane_polygon(out, marks, tufts=9):
+def mane_polygon(out, marks, tufts=9, rng=None):
     """Saw-toothed crest following the back of the head and neck (profile space)."""
     back = out[marks[POLL]:marks[MANE_END] + 1]
     seglen = [(b - a).length for a, b in zip(back, back[1:])]
@@ -126,8 +126,9 @@ def mane_polygon(out, marks, tufts=9):
         nrm = Vector((tan.y, -tan.x))            # outward (right of travel on a CCW loop)
         inner.append(p - nrm * 0.05)
         if k % 2:
-            size = 0.055 + 0.05 * math.sin(math.pi * t)
-            outer.append(p + nrm * size + tan * 0.05)    # tuft tips swept down the neck
+            size = (0.055 + 0.05 * math.sin(math.pi * t)) * (rng.uniform(0.78, 1.18) if rng else 1)
+            sweep = 0.05 * (rng.uniform(0.6, 1.35) if rng else 1)   # uneven, hand-carved tufts
+            outer.append(p + nrm * size + tan * sweep)       # tuft tips swept down the neck
         else:
             outer.append(p + nrm * 0.015)
     return inner + outer[::-1]
@@ -144,11 +145,16 @@ def build_body(coll, parent):
 
     out, marks = outline()
     prof = H.add_profile_solid(mb, out, half_width, bevel=0.02, rim_in=0.016, role=BODY,
-                               spacing=0.04, bulge=0.035, reach=0.12, rng=rng,
+                               spacing=0.04, bulge=0.035, reach=0.12, rng=rng, chisel=0.0035,
                                matrix=PROFILE_TO_WORLD)
 
-    H.add_profile_solid(mb, mane_polygon(prof.outline, marks), lambda u, v: 0.036,
+    mane_first = len(mb.verts)
+    H.add_profile_solid(mb, mane_polygon(prof.outline, marks, rng=random.Random(7)), lambda u, v: 0.036,
                         bevel=0.010, rim_in=0.008, role=ACCENT, matrix=PROFILE_TO_WORLD)
+    # slight asymmetry: the mane leans a little to the knight's left as it rises
+    for k in range(mane_first, len(mb.verts)):
+        v = mb.verts[k]
+        v.x += 0.022 * H.smoothstep(0.45, 1.1, v.z)
 
     first = len(mb.verts)
     # Ears: up and a little forward and outward, thin across, wide front to back.
@@ -198,6 +204,8 @@ def main():
     coll = H.collection("Export")
     root, body = build_knight(coll)
     H.report(NAME, [body], BUDGET)
+    lo, mean = H.bake_ao(body, distance=0.3, ground_z=0.0)   # self + floor contact
+    print("[horse_art] %s AO min %.2f mean %.2f" % (body.name, lo, mean))
     if H.flipped_faces(body):
         print("[horse_art] WARNING: %s has %d inconsistent normals" % (body.name, H.flipped_faces(body)))
     animate(body)

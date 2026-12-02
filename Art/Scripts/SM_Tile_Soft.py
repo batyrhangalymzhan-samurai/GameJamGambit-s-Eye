@@ -53,6 +53,7 @@ HALF = 0.5
 HEIGHT = H.TILE_H
 ROUND = 0.10            # bevel radius: strong, jelly-like
 TOP_CELLS = 8           # flat top grid is TOP_CELLS x TOP_CELLS (plus the rounded ring)
+TOP_WOBBLE = 0.002      # amplitude of the barely uneven top (peaks ~3 mm)
 
 
 def axis_samples():
@@ -98,6 +99,10 @@ def build_tile(coll=None, location=(0, 0, 0), name=NAME):
     mb.face(list(reversed(ring)), "Jelly")               # bottom (normal -Z)
     for i in set(ring):        # the ring sits on the 45-degree point of the arc: drop it to the
         mb.verts[i].z = 0.0    # floor so the base is flat and the pivot is exactly at z = 0
+    for v in mb.verts:         # a barely uneven top (+-3 mm, soft and low-frequency): not machined
+        if v.z > HEIGHT - 1e-4:
+            v.z += TOP_WOBBLE * (math.sin(6.1 * v.x + 0.7) * math.cos(4.7 * v.y - 0.3)
+                                 + 0.5 * math.sin(9.3 * (v.x + v.y) + 1.9))
     return mb.build(name, coll, location=location, smooth=True)
 
 
@@ -117,6 +122,8 @@ def main():
     coll = H.collection("Export")
     tile = build_tile(coll)
     H.report(NAME, [tile], BUDGET)
+    lo, mean = H.bake_ao(tile, distance=0.25, ground_z=0.0)  # self + floor contact
+    print("[horse_art] %s AO min %.2f mean %.2f" % (tile.name, lo, mean))
     if H.flipped_faces(tile):
         print("[horse_art] WARNING: %s has %d inconsistent normals" % (NAME, H.flipped_faces(tile)))
 

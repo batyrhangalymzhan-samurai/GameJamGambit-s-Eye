@@ -52,6 +52,11 @@ EXPECT = {
     "SM_LevelPath.fbx": ((10, 200), ["SM_LevelPath"], "path"),
     "SM_Star.fbx": ((20, 200), ["SM_Star"], "centre"),
 }
+# Files that must carry baked ambient occlusion in a vertex colour (RGB = AO, linear).
+AO_FILES = {"SM_Knight.fbx", "SM_Tile_Soft.fbx", "SM_Tile_Mimic.fbx", "SM_Tile_Mimic_Dream_Eyelid.fbx",
+            "SM_Tile_Mimic_Dream_Maw.fbx", "SM_Island_01.fbx", "SM_Island_02.fbx", "SM_Island_03.fbx",
+            "SM_Cloud_01.fbx", "SM_Cloud_02.fbx", "SM_Cloud_03.fbx", "SM_Cloud_04.fbx",
+            "SM_LevelIsland.fbx", "SM_LevelIsland_Boss.fbx", "SM_LevelPath.fbx", "SM_Star.fbx"}
 # Animated files: source .blend, take, objects that must carry keys, clip length, frames to compare.
 ANIMS = {
     "SM_Tile_Mimic.fbx": ("SM_Tile_Mimic.blend", "A_Mimic_Bite",
@@ -346,6 +351,15 @@ def main():
                     if objs[0].material_slots[f.material_index].material.name == "M_IslandTop"]
             check(lawn and sum(f.area for f in lawn if f.normal.z > .98) > .3*size.x*size.y,
                   "substantial level garden surface")
+        if fname in AO_FILES:
+            meshes = [o for o in objs if o.type == 'MESH']
+            with_ao = [o for o in meshes if len(o.data.color_attributes)]
+            # color_srgb = the raw values stored in the file (Blender's importer assumes FBX colours
+            # are sRGB and converts them; Unity reads them raw, which is what the export intends)
+            vals = [d.color_srgb[0] for o in with_ao for d in o.data.color_attributes[0].data]
+            check(len(with_ao) == len(meshes) and vals and 0.0 < min(vals) < 0.97 and max(vals) <= 1.0001,
+                  "baked AO in vertex colours (%d/%d meshes, AO %.2f..%.2f)"
+                  % (len(with_ao), len(meshes), min(vals) if vals else -1, max(vals) if vals else -1))
         root = roots[0]
         ident = (root.rotation_euler.to_quaternion().angle < 1e-4 and
                  (root.scale - Vector((1, 1, 1))).length < 1e-4)

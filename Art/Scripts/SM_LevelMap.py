@@ -204,6 +204,8 @@ def main():
     boss = build_island("SM_LevelIsland_Boss", coll, location=(0, 0, 0))
     path = build_path(coll, location=(-2.6, 0.5, 0))
     star = build_star(coll, location=(-3.4, 0, 0))
+    for o, dist in ((island, 0.45), (boss, 0.6), (path, 0.08), (star, 0.06)):
+        H.bake_ao(o, distance=dist)
     H.report(island.name, [island], ISLAND_BUDGET)
     H.report(boss.name, [boss], ISLAND_BUDGET)
     H.report(path.name, [path], PATH_BUDGET)

@@ -116,6 +116,10 @@ def main():
         o.location = (-(x + w / 2), 0, 0)      # in-game view looks toward -Y: left-to-right 01..03
         x += w + 2.5
         islands.append(o)
+        # less "perfect": low-frequency noise on the silhouette (the flat base stays flat), then AO
+        H.roughen(o, 0.12, 0.8, seed=i, mask=lambda co: H.smoothstep(0.0, 0.4, co.z))
+        H.recenter_xy(o)
+        H.bake_ao(o, distance=1.2)
         H.report(o.name, [o], BUDGET)
 
     if opt.export:

@@ -194,6 +194,12 @@ def main():
         parts = list(H.descendants(root))
         sc.frame_set(0)
         H.report(name, parts, BUDGET)
+        # AO (vertex colour "Col"): body baked with the lids open, each lid against itself
+        sc.frame_set(10)
+        H.bake_ao(root, parts, distance=0.25)
+        sc.frame_set(0)
+        for lid in parts[1:]:
+            H.bake_ao(lid, distance=0.2)
         if opt.export:
             H.export_fbx([root], name+".fbx", animated=True, take_name=TAKE)
         if opt.render:

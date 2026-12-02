@@ -85,6 +85,24 @@ When selecting a variant for Dream, assign its prefab and its own clip together.
 Map the exterior `M_Jelly` slots to the active square's jelly material. At rest
 the lid meshes share the tile origin, including their local shader coordinates.
 
+## Baked ambient occlusion (vertex colours)
+
+The knight, `SM_Tile_Soft`, both mimic families, the islands, the clouds and the level-map
+pieces carry baked AO in the vertex colour **`Col`**: RGB = AO (the same value in all three
+channels, linear 0..1, 1 = open), A = 1. Unity multiplies the **albedo** by it, not the
+emission (the mimic's eye sits deep in the throat and must keep glowing).
+`horse_art.bake_ao()` casts deterministic cosine-weighted rays from every vertex, with a
+linear falloff, an optional floor for contact shadow (knight and soft tile), a minimum
+(0.3; clouds 0.45) and one smoothing pass. The mimic frames are baked with the jaws/lids
+open, the jaws/lids only against themselves, so their undersides don't go black when they
+open. The FBX export writes vertex colours as linear values. `check_exports.py` verifies
+every one of these files has AO.
+
+Less "perfect" shapes (budgets unchanged): low-frequency noise on the silhouettes of islands
+and clouds (`horse_art.roughen`, flat bases kept flat), chisel facets on the knight's flanks
+and an uneven, slightly leaning mane, a ±3 mm uneven top on `SM_Tile_Soft` (which also
+reaches the Dream mimics built from it).
+
 ## Materials and themes
 
 Materials are named by **role**, never by colour: `M_Stone`, `M_StoneDark` (crack floor,

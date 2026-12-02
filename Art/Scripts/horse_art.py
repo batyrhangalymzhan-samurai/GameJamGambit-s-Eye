@@ -212,6 +212,9 @@ def _configure(mat, spec):
     col = srgb_to_linear(hexcol)
     bsdf = _principled(mat)
     bsdf.inputs["Base Color"].default_value = col
+    mix = mat.node_tree.nodes.get("HorseAO_Mix")
+    if mix is not None:                      # preview AO multiply: its A input carries the colour
+        _mix_socket(mix, "A").default_value = col
     bsdf.inputs["Roughness"].default_value = rough
     bsdf.inputs["Metallic"].default_value = extra.get("metal", 0.0)
     emit = extra.get("emit", 0.0)
@@ -736,7 +739,8 @@ def add_lathe(mb, profile, seg, roles, phase=0.0):
 
 
 def add_profile_solid(mb, outline, half_width, bevel=0.02, rim_in=0.016, role="Stone",
-                      bevel_role=None, spacing=None, bulge=0.0, reach=0.12, rng=None, matrix=None):
+                      bevel_role=None, spacing=None, bulge=0.0, reach=0.12, rng=None, matrix=None,
+                      chisel=0.0):
     """Extrude a 2D profile (local XY) symmetrically along local Z with bevelled edges.
     half_width(x, y) gives the half-thickness. With `spacing`, interior points are scattered
     over the side faces (constrained Delaunay) and pushed out by up to `bulge` toward the
@@ -776,7 +780,9 @@ def add_profile_solid(mb, outline, half_width, bevel=0.02, rim_in=0.016, role="S
             top[k], bot[k] = Tp[src[0]], Tn[src[0]]
         else:
             z = half_width(co.x, co.y) + bulge * smoothstep(0.0, reach, dist_to_polygon(co, cap))
-            top[k], bot[k] = mb.vert((co.x, co.y, z)), mb.vert((co.x, co.y, -z))
+            zt = z + (rng.uniform(-chisel, chisel) if chisel else 0.0)   # carved, hand-cut facets
+            zb = z + (rng.uniform(-chisel, chisel) if chisel else 0.0)
+            top[k], bot[k] = mb.vert((co.x, co.y, zt)), mb.vert((co.x, co.y, -zb))
     bevel_role = bevel_role or role
     for i in range(n):
         j = (i + 1) % n
@@ -824,7 +830,8 @@ def wall_matrix(y_front, x=0.0, z=0.0):
 
 # ----------------------------------------------------------------------------- soft organic shapes
 def metaball_mesh(name, elements, resolution=0.12, target_tris=900, threshold=0.6,
-                  shape=None, roles=None, coll=None, location=(0, 0, 0), cut_below=None):
+                  shape=None, roles=None, coll=None, location=(0, 0, 0), cut_below=None,
+                  rough=None, relax=0):
     """Rounded blob from metaballs, polygonised, decimated to ~target_tris, smooth-shaded.
     elements: [(type, (x, y, z), radius, (size_x, size_y, size_z))] with type 'BALL' or
     'ELLIPSOID'. shape(v) may move vertices afterwards (e.g. flatten a cloud's base).
@@ -891,9 +898,25 @@ def metaball_mesh(name, elements, resolution=0.12, target_tris=900, threshold=0.
     bpy.data.meshes.remove(dense)
     me.name = name
 
+    if relax:  # Laplacian passes: irons out pinched vertices left by decimation (flat base kept)
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        base_z = min(v.co.z for v in bm.verts) + 0.05
+        movable = [v for v in bm.verts if v.co.z > base_z]
+        for _ in range(relax):
+            bmesh.ops.smooth_vert(bm, verts=movable, factor=0.5,
+                                  use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        bm.to_mesh(me)
+        bm.free()
+
     if shape:
         for v in me.vertices:
             v.co = shape(v.co.copy())
+    if rough:  # (amount, scale, seed, mask): irregular silhouette, applied before the pivot
+        tmp_ob = bpy.data.objects.new(name + "_rough", me)
+        me.update()
+        roughen(tmp_ob, *rough)
+        bpy.data.objects.remove(tmp_ob)
     # pivot: bottom centre
     xs = [v.co.x for v in me.vertices]
     ys = [v.co.y for v in me.vertices]
@@ -925,6 +948,130 @@ def metaball_mesh(name, elements, resolution=0.12, target_tris=900, threshold=0.
     (coll or bpy.context.scene.collection).objects.link(ob)
     ob.location = location
     return ob
+
+
+# ----------------------------------------------------------------------------- ambient occlusion
+AO_ATTR = "Col"   # vertex colour that carries the baked AO (RGB = AO, linear 0..1; A = 1)
+
+
+def _hemisphere_dirs(n):
+    """Deterministic cosine-weighted hemisphere directions (Fibonacci spiral), z up."""
+    golden = math.pi * (3 - math.sqrt(5))
+    out = []
+    for i in range(n):
+        u = (i + 0.5) / n
+        r = math.sqrt(u)
+        out.append((r * math.cos(i * golden), r * math.sin(i * golden), math.sqrt(1 - u)))
+    return out
+
+
+def bake_ao(target, occluders=None, distance=0.3, samples=48, ground_z=None, strength=1.4,
+            floor=0.3, smooth_passes=1):
+    """Bake ambient occlusion into the vertex colour AO_ATTR of `target` (world space, at the
+    current frame). occluders: meshes that cast occlusion (default: the target alone).
+    ground_z: also occlude with an infinite floor at that height (contact shadow).
+    Rays use a linear falloff over `distance`, so the result stays soft and shader-friendly."""
+    from mathutils.bvhtree import BVHTree
+    bpy.context.view_layer.update()
+    verts, polys = [], []
+    for o in (occluders or [target]):
+        base = len(verts)
+        verts.extend(o.matrix_world @ v.co for v in o.data.vertices)
+        polys.extend([base + i for i in p.vertices] for p in o.data.polygons)
+    bvh = BVHTree.FromPolygons(verts, polys)
+    mw = target.matrix_world
+    nm = mw.to_3x3().inverted_safe().transposed()
+    dirs = _hemisphere_dirs(samples)
+    eps = max(distance * 0.004, 1e-4)
+    values = []
+    for v in target.data.vertices:
+        p = mw @ v.co
+        n = (nm @ v.normal).normalized()
+        t1 = n.orthogonal().normalized()
+        t2 = n.cross(t1)
+        origin = p + n * eps
+        occl = 0.0
+        for dx, dy, dz in dirs:
+            d = t1 * dx + t2 * dy + n * dz
+            hit = bvh.ray_cast(origin, d, distance)
+            dist = hit[3] if hit[0] is not None else None
+            if ground_z is not None and d.z < -1e-6:
+                tg = (ground_z - origin.z) / d.z
+                if 0.0 < tg < distance and (dist is None or tg < dist):
+                    dist = tg
+            if dist is not None:
+                occl += 1.0 - dist / distance
+        values.append(max(floor, 1.0 - strength * occl / samples))
+    me = target.data
+    # soften: blend each vertex with its neighbours (removes single-vertex spikes in dimples)
+    links = [[] for _ in me.vertices]
+    for e in me.edges:
+        a, b = e.vertices
+        links[a].append(b)
+        links[b].append(a)
+    for _ in range(smooth_passes):
+        values = [0.5 * values[i] + 0.5 * (sum(values[j] for j in nb) / len(nb)) if nb else values[i]
+                  for i, nb in enumerate(links)]
+    attr = me.color_attributes.get(AO_ATTR) or me.color_attributes.new(AO_ATTR, 'FLOAT_COLOR', 'POINT')
+    for i, a in enumerate(values):
+        attr.data[i].color = (a, a, a, 1.0)
+    me.color_attributes.active_color = attr
+    me.color_attributes.render_color_index = me.color_attributes.active_color_index
+    return min(values), sum(values) / len(values)
+
+
+def roughen(target, amount, scale, seed=0, mask=None):
+    """Break the 'perfect' look: push vertices along their normals by low-frequency noise.
+    amount in metres, scale = noise frequency per metre, mask(co) -> 0..1 (e.g. keep a flat
+    base untouched)."""
+    from mathutils import noise
+    offset = Vector((seed * 17.31, seed * 5.77, seed * 11.13))
+    me = target.data
+    moves = []
+    for v in me.vertices:
+        w = 1.0 if mask is None else mask(v.co)
+        n = noise.noise(v.co * scale + offset) + 0.5 * noise.noise(v.co * scale * 2.3 + offset * 1.7)
+        moves.append(v.normal * (amount * w * n))
+    for v, d in zip(me.vertices, moves):
+        v.co += d
+    me.update()
+
+
+def recenter_xy(target):
+    """Put the bounding-box centre back on the pivot in X/Y (after roughen moved the silhouette)."""
+    me = target.data
+    xs = [v.co.x for v in me.vertices]
+    ys = [v.co.y for v in me.vertices]
+    dx, dy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    for v in me.vertices:
+        v.co.x -= dx
+        v.co.y -= dy
+    me.update()
+
+
+def _mix_socket(node, name):
+    return next(s for s in node.inputs if s.name == name and s.type == 'RGBA')
+
+
+def show_vertex_ao(mat):
+    """Preview only: multiply the base colour by the AO vertex colour (render_panels gives
+    meshes without baked AO a white one first)."""
+    if mat.node_tree is None or mat.node_tree.nodes.get("HorseAO_Mix") is not None:
+        return
+    nt = mat.node_tree
+    bsdf = _principled(mat)
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.name = "HorseAO_Attr"
+    attr.attribute_name = AO_ATTR
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.name = "HorseAO_Mix"
+    mix.data_type = 'RGBA'
+    mix.blend_type = 'MULTIPLY'
+    _mix_socket(mix, "A").default_value = bsdf.inputs["Base Color"].default_value[:]
+    nt.links.new(attr.outputs["Color"], _mix_socket(mix, "B"))
+    nt.links.new(attr.outputs["Alpha"], mix.inputs[0])
+    result = next(s for s in mix.outputs if s.name == "Result" and s.type == 'RGBA')
+    nt.links.new(result, bsdf.inputs["Base Color"])
 
 
 # ----------------------------------------------------------------------------- checks / stats
@@ -999,7 +1146,7 @@ def export_fbx(roots, filename, animated=False, take_name=None):
             # round-trips exactly (Art/Scripts/check_exports.py verifies it).
             bake_space_transform=True,
             use_mesh_modifiers=True, mesh_smooth_type='FACE', use_triangles=True,
-            use_tspace=False, colors_type='NONE', use_custom_props=False,
+            use_tspace=False, colors_type='LINEAR', use_custom_props=False,
             add_leaf_bones=False,
             bake_anim=animated, bake_anim_use_all_bones=False,
             bake_anim_use_nla_strips=False, bake_anim_use_all_actions=False,
@@ -1170,6 +1317,14 @@ def render_panels(rig, panels, out_path, gap=8, vertical=False):
     Each panel: dict(objs=[framed objects], show=[objects visible] or None (= all),
                      res=(w, h), yaw=0, elev=60, frame=None, camera_frame=None,
                      margin=1.08, before=callable)."""
+    for me in bpy.data.meshes:          # meshes without baked AO count as fully lit (AO = 1)
+        if me.color_attributes.get(AO_ATTR) is None and len(me.vertices):
+            attr = me.color_attributes.new(AO_ATTR, 'FLOAT_COLOR', 'POINT')
+            for d in attr.data:
+                d.color = (1.0, 1.0, 1.0, 1.0)
+    for mat in bpy.data.materials:
+        if mat.name.startswith("M_"):
+            show_vertex_ao(mat)
     tmp = tempfile.mkdtemp(prefix="horse_preview_")
     scene_objs = [o for o in bpy.context.scene.objects if o.name not in rig.coll.objects]
     paths = []
