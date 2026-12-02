@@ -12,19 +12,19 @@ namespace Horse.Core
         public const int Chapter1Columns = 5;
 
         /// <summary>
-        /// Глава 1, 20 уровней, ширина 5. 1–3 — ход и метки (без энергии и Мимика); 4–6 — энергия;
-        /// 7–9 — открытый Мимик; 10–12 — закрытый; 13–15 — Око и Блеф; 16–18 — кураж и скорость;
-        /// 19 — всё вместе; 20 — длинный финал с долгой фазой Мимика.
+        /// Глава 1, 20 уровней, ширина 5. 1–3 — ход и метки (CollectMarks: 8 / 12 / 15 меток, без энергии и Мимика,
+        /// лента догоняет при промахах и медлительности); 4–6 — энергия; 7–9 — открытый Мимик; 10–12 — закрытый;
+        /// 13–15 — Око и Блеф; 16–18 — кураж и скорость; 19 — всё вместе; 20 — длинный финал с долгой фазой Мимика.
         /// Длины и пороги подобраны симулятором (бот-новичок, см. README «Уровни»): 2 звезды — примерно
         /// 40-й перцентиль очков новичка при прохождении, 3 звезды — 85-й (и блефы с 13-го уровня).
         /// </summary>
         public static List<LevelDefinition> Chapter1()
         {
             var list = new List<LevelDefinition>(20);
-            // ---- 1–3: ход и метки
-            list.Add(Level(1, "Первые шаги", goal: 70, Basics(), stars: (890, 920)));
-            list.Add(Level(2, "Буква Г", goal: 75, Basics(), stars: (960, 985)));
-            list.Add(Level(3, "Тропа", goal: 85, Basics(), stars: (1090, 1120)));
+            // ---- 1–3: ход и метки (CollectMarks: нельзя пройти, прыгая мимо меток)
+            list.Add(MarksLevel(1, "Первые шаги", marks: 8, Basics(), stars: (180, 220)));
+            list.Add(MarksLevel(2, "Буква Г", marks: 12, Basics(), stars: (270, 320)));
+            list.Add(MarksLevel(3, "Тропа", marks: 15, Basics(), stars: (315, 375)));
             // ---- 4–6: энергия
             list.Add(Level(4, "Свет в фонаре", goal: 80, Energy(), stars: (1030, 1060)));
             list.Add(Level(5, "Не мимо", goal: 95, Energy(), stars: (1230, 1260)));
@@ -54,6 +54,15 @@ namespace Horse.Core
             return list;
         }
 
+        private static LevelDefinition MarksLevel(int n, string title, int marks, LevelMechanics mechanics, (int two, int three) stars,
+            int bluffs = 0, LevelTempo tempo = null, LevelDirector director = null, int? startEnergy = null)
+        {
+            LevelDefinition l = Level(n, title, goal: 1, mechanics, stars, bluffs, tempo, director, startEnergy);
+            l.GoalType = LevelGoalType.CollectMarks;
+            l.GoalMarks = marks;
+            return l;
+        }
+
         private static LevelDefinition Level(int n, string title, int goal, LevelMechanics mechanics, (int two, int three) stars,
             int bluffs = 0, LevelTempo tempo = null, LevelDirector director = null, int? startEnergy = null)
         {
@@ -63,6 +72,7 @@ namespace Horse.Core
                 Title = title,
                 Seed = 1000 + n,
                 Columns = Chapter1Columns,
+                GoalType = LevelGoalType.ReachRow,
                 GoalRow = goal,
                 StartEnergy = startEnergy,
                 Mechanics = mechanics,

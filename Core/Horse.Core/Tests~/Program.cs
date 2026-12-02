@@ -62,9 +62,12 @@ namespace Horse.Core.Tests
             Test("Уровень: JSON туда-обратно, умолчания, ошибки", LevelJson);
             Test("Уровень: механики → параметры (энергия, Мимик, Око и Блеф, кураж)", LevelMechanicsMapping);
             Test("Уровень: цель → OnLevelComplete, звёзды, неудача, бесконечный режим", LevelCompletion);
+            Test("Уровень: CollectMarks, прогресс в WindowInfo/MoveResult, лента при медлительности", LevelGoalCollectMarks);
             Test("Уровень: лента не зависит от ввода, повтор воспроизводит", LevelTrackAndReplay);
             Test("Прогресс: уровни, звёзды, рекорды, JSON отдельно от профиля", ProgressRecords);
-            Test("Глава 1: 20 уровней по плану, проходимы, 30–90 с", Chapter1Plan);
+            Test("Глава 1: 20 уровней по плану, проходимы, длины", Chapter1Plan);
+            Test("Глава 1: бот «хитрец» (короткие влево-вправо мимо меток) не проходит ни один уровень", CheaterBotFailsAllChapter1);
+            Test("Глава 1: бот-новичок проходит уровни 1–10 за 1–2 попытки", NewbieBotPasses1To10);
 
             if (_filter == null || "report".Contains(_filter)) BalanceReport();
 

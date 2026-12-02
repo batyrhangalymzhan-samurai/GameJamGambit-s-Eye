@@ -3,6 +3,15 @@ using System.Collections.Generic;
 
 namespace Horse.Core
 {
+    /// <summary>Тип цели уровня.</summary>
+    public enum LevelGoalType : byte
+    {
+        /// <summary>Дойти до ряда ≥ GoalRow.</summary>
+        ReachRow = 0,
+        /// <summary>Попасть на ≥ GoalMarks меток.</summary>
+        CollectMarks = 1,
+    }
+
     /// <summary>Режим Мимика на уровне.</summary>
     public enum MimicMode : byte
     {
@@ -62,9 +71,9 @@ namespace Horse.Core
     }
 
     /// <summary>
-    /// Уровень: лента (seed, ширина, директор, темп), цель «дойти до ряда GoalRow», стартовая энергия,
-    /// включённые механики и пороги звёзд. Чистые данные: сессия переводит их в GameParams
-    /// (<see cref="ApplyTo"/>) и следит за целью. Сериализуется в JSON без внешних библиотек.
+    /// Уровень: лента (seed, ширина, директор, темп), цель (дойти до ряда <see cref="GoalRow"/> или собрать
+    /// <see cref="GoalMarks"/> меток), стартовая энергия, включённые механики и пороги звёзд. Чистые данные:
+    /// сессия переводит их в GameParams (<see cref="ApplyTo"/>) и следит за целью. Сериализуется в JSON без внешних библиотек.
     /// </summary>
     public sealed class LevelDefinition
     {
@@ -77,8 +86,14 @@ namespace Horse.Core
         public int Seed;
         /// <summary>Ширина ленты, 3..8.</summary>
         public int Columns = GameParams.DefaultColumns;
-        /// <summary>Цель: конь приземлился на ряд ≥ GoalRow — уровень пройден.</summary>
+        /// <summary>Тип цели: ReachRow (дойти до ряда GoalRow) или CollectMarks (собрать GoalMarks меток).</summary>
+        public LevelGoalType GoalType = LevelGoalType.ReachRow;
+        /// <summary>Цель для ReachRow: конь приземлился на ряд ≥ GoalRow — уровень пройден.</summary>
         public int GoalRow = 60;
+        /// <summary>Цель для CollectMarks: конь попал на ≥ GoalMarks меток — уровень пройден.</summary>
+        public int GoalMarks = 10;
+        /// <summary>Целевое значение текущей цели (GoalRow при ReachRow, GoalMarks при CollectMarks).</summary>
+        public int GoalTarget => GoalType == LevelGoalType.CollectMarks ? GoalMarks : GoalRow;
         /// <summary>Стартовая энергия; null — из базовых GameParams.</summary>
         public int? StartEnergy;
         public LevelMechanics Mechanics = new LevelMechanics();
@@ -150,6 +165,7 @@ namespace Horse.Core
                 p.HitGain = 0; p.MissPenalty = 0; p.WindowCost = 0; p.WindowCostIncrease = 0;
                 p.TimeoutPenalty = 0; p.ReadPenalty = 0; p.BluffBonusEnergy = 0;
                 p.FooledGains = new int[p.FooledGains.Length];
+                p.MissTapeSurge = true;
             }
             switch (Mechanics.Mimic)
             {
@@ -176,7 +192,9 @@ namespace Horse.Core
         {
             Require(!string.IsNullOrEmpty(Id), "пустой Id");
             Require(Columns >= 3 && Columns <= 8, "Columns 3..8");
-            Require(GoalRow >= 1, "GoalRow ≥ 1");
+            Require(Enum.IsDefined(typeof(LevelGoalType), GoalType), "неизвестный GoalType");
+            if (GoalType == LevelGoalType.CollectMarks) Require(GoalMarks >= 1, "GoalMarks ≥ 1");
+            else Require(GoalRow >= 1, "GoalRow ≥ 1");
             Require(!StartEnergy.HasValue || StartEnergy.Value > 0, "StartEnergy > 0");
             Require(Mechanics != null && Tempo != null && Director != null, "секции mechanics/tempo/director");
             Require(StarScores != null && StarScores.Length == StarCount && StarBluffs != null && StarBluffs.Length == StarCount, "по 3 порога звёзд");
@@ -232,7 +250,9 @@ namespace Horse.Core
                 .Field("title", Title ?? string.Empty)
                 .Field("seed", Seed)
                 .Field("columns", Columns)
-                .Field("goalRow", GoalRow);
+                .Field("goalType", GoalType.ToString());
+            if (GoalType == LevelGoalType.CollectMarks) w.Field("goalMarks", GoalMarks);
+            else w.Field("goalRow", GoalRow);
             Opt(w, "startEnergy", StartEnergy);
             w.Name("mechanics").BeginObject()
                 .Field("energy", Mechanics.Energy)
@@ -269,13 +289,18 @@ namespace Horse.Core
         /// <summary>Отсутствующие поля — по умолчанию; неизвестные игнорируются. Результат проверяется Validate().</summary>
         private static LevelDefinition Read(Dictionary<string, object> o)
         {
+            string goalTypeStr = JsonReader.Str(o, "goalType", LevelGoalType.ReachRow.ToString());
+            if (!Enum.TryParse(goalTypeStr, true, out LevelGoalType goalType) || !Enum.IsDefined(typeof(LevelGoalType), goalType))
+                throw new FormatException("Уровень " + JsonReader.Str(o, "id") + ": неизвестный тип цели «" + goalTypeStr + "»");
             var l = new LevelDefinition
             {
                 Id = JsonReader.Str(o, "id"),
                 Title = JsonReader.Str(o, "title"),
                 Seed = JsonReader.Int(o, "seed"),
                 Columns = JsonReader.Int(o, "columns", GameParams.DefaultColumns),
+                GoalType = goalType,
                 GoalRow = JsonReader.Int(o, "goalRow", 60),
+                GoalMarks = JsonReader.Int(o, "goalMarks", 10),
                 StartEnergy = JsonReader.OptInt(o, "startEnergy"),
             };
             Dictionary<string, object> m = JsonReader.Obj(o, "mechanics");

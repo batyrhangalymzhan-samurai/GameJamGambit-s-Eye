@@ -40,7 +40,7 @@ namespace Horse.Core
         /// </summary>
         public event Action<int> OnMercy;
         /// <summary>
-        /// Уровень пройден (конь приземлился на ряд ≥ GoalRow). Приходит после OnMoved этого хода и перед
+        /// Уровень пройден (цель ReachRow или CollectMarks достигнута). Приходит после OnMoved этого хода и перед
         /// OnGameOver (Reason = LevelComplete). Итог неудачной попытки — в <see cref="LevelResult"/>.
         /// </summary>
         public event Action<LevelResult> OnLevelComplete;
@@ -73,6 +73,7 @@ namespace Horse.Core
         private long _windowDeadline;
         private bool _windowMoved;
         private bool _jumped;          // окно закрыто ходом (а не таймаутом); конь в прыжке до _nextOpenAt
+        private int _moveExtraSweep;   // доп. сдвиг края ленты при промахе (MissTapeSurge)
         private long _moveAt;
         private long _nextOpenAt;
         private bool _softRead;
@@ -179,9 +180,9 @@ namespace Horse.Core
             {
                 if (_state != SessionState.Running) return _sweepRow;
                 if (!_jumped) return _sweepRow + WindowProgress;
-                // во время прыжка лента плавно едет туда, где окажется при приземлении (с учётом догона MaxLead)
+                // во время прыжка лента плавно едет туда, где окажется при приземлении (с учётом догона MaxLead и промаха)
                 float from = _sweepRow + WindowProgress;
-                int target = Math.Max(_sweepRow + _p.TapeRowsPerWindow, _horse.Row - _p.MaxLead);
+                int target = Math.Max(_sweepRow + _p.TapeRowsPerWindow + _moveExtraSweep, _horse.Row - _p.MaxLead);
                 return from + (target - from) * JumpProgress;
             }
         }
@@ -254,8 +255,18 @@ namespace Horse.Core
         /// <summary>Уровень (копия; null — бесконечный режим).</summary>
         public LevelDefinition Level => _level?.Clone();
         public bool IsLevel => _level != null;
-        /// <summary>Ряд цели уровня (0 — бесконечный режим).</summary>
-        public int GoalRow => _level != null ? _level.GoalRow : 0;
+        /// <summary>Тип цели уровня (ReachRow в бесконечном режиме).</summary>
+        public LevelGoalType GoalType => _level != null ? _level.GoalType : LevelGoalType.ReachRow;
+        /// <summary>Текущий прогресс цели (ряд коня при ReachRow, собранные метки при CollectMarks; 0 — бесконечный режим).</summary>
+        public int GoalProgress => _level == null ? 0 : (_level.GoalType == LevelGoalType.CollectMarks ? _hits : _horse.Row);
+        /// <summary>Целевое значение уровня (GoalRow при ReachRow, GoalMarks при CollectMarks; 0 — бесконечный режим).</summary>
+        public int GoalTarget => _level != null ? _level.GoalTarget : 0;
+        /// <summary>Ряд цели уровня при ReachRow (0 — бесконечный режим или CollectMarks).</summary>
+        public int GoalRow => _level != null && _level.GoalType == LevelGoalType.ReachRow ? _level.GoalRow : 0;
+        /// <summary>Число меток цели при CollectMarks (0 — бесконечный режим или ReachRow).</summary>
+        public int GoalMarks => _level != null && _level.GoalType == LevelGoalType.CollectMarks ? _level.GoalMarks : 0;
+        /// <summary>Сколько меток собрал конь в этом забеге.</summary>
+        public int Hits => _hits;
         /// <summary>Итог попытки уровня: null до конца забега и в бесконечном режиме.</summary>
         public LevelResult LevelResult => _levelResult;
 
@@ -318,14 +329,14 @@ namespace Horse.Core
         /// <summary>Попытка хода. Один ход за окно; за край ленты нельзя.</summary>
         public MoveResult TryMove(JumpDir dir)
         {
-            if (_state != SessionState.Running) return MoveResult.Rejected(MoveReject.NotRunning, dir, _horse, _energy, _windowIndex);
-            if (!dir.IsValid()) return MoveResult.Rejected(MoveReject.InvalidDirection, dir, _horse, _energy, _windowIndex);
-            if (_windowMoved) return MoveResult.Rejected(MoveReject.AlreadyMoved, dir, _horse, _energy, _windowIndex);
+            if (_state != SessionState.Running) return MoveResult.Rejected(MoveReject.NotRunning, dir, _horse, _energy, _windowIndex, GoalType, GoalProgress, GoalTarget);
+            if (!dir.IsValid()) return MoveResult.Rejected(MoveReject.InvalidDirection, dir, _horse, _energy, _windowIndex, GoalType, GoalProgress, GoalTarget);
+            if (_windowMoved) return MoveResult.Rejected(MoveReject.AlreadyMoved, dir, _horse, _energy, _windowIndex, GoalType, GoalProgress, GoalTarget);
 
             int li = -1;
             for (int i = 0; i < _legal.Count; i++)
                 if (_legal[i].Dir == dir) { li = i; break; }
-            if (li < 0) return MoveResult.Rejected(MoveReject.OffBoard, dir, _horse, _energy, _windowIndex);
+            if (li < 0) return MoveResult.Rejected(MoveReject.OffBoard, dir, _horse, _energy, _windowIndex, GoalType, GoalProgress, GoalTarget);
 
             LegalMove move = _legal[li];
             Cell from = _horse;
@@ -334,6 +345,7 @@ namespace Horse.Core
             _horse = to;
             _windowMoved = true;
             _jumped = true;
+            _moveExtraSweep = (!hit && _p.MissTapeSurge) ? dir.DeltaRow() : 0;
             _moveAt = _clock;
             _nextOpenAt = _clock + _p.JumpDurationMs * 1000L;
 
@@ -388,15 +400,23 @@ namespace Horse.Core
 
             var result = new MoveResult(true, hit, outcome == MoveOutcome.Read, outcome == MoveOutcome.Fooled, _energy,
                 outcome, MoveReject.None, dir, from, to, applied, _windowIndex, _isFork, _pendingMimic != null,
-                _costWaived, courageTriggered, mercyTriggered, bluff, streak);
+                _costWaived, courageTriggered, mercyTriggered, bluff, streak, GoalType, GoalProgress, GoalTarget);
 
             SpawnRows();
             OnMoved?.Invoke(result);
             if (mercyTriggered && _state == SessionState.Running) OnMercy?.Invoke(_director.MercyUntilRow);
-            // цель уровня важнее нуля энергии: дошёл последним прыжком — пройден
-            if (_state == SessionState.Running && _level != null && _horse.Row >= _level.GoalRow) EndGame(GameOverReason.LevelComplete);
+            // цель уровня важнее нуля энергии: дошёл / собрал последнюю метку — пройден
+            if (_state == SessionState.Running && IsGoalReached()) EndGame(GameOverReason.LevelComplete);
             if (_state == SessionState.Running && _energy <= 0) EndGame(GameOverReason.Exhausted);
             return result;
+        }
+
+        private bool IsGoalReached()
+        {
+            if (_level == null) return false;
+            return _level.GoalType == LevelGoalType.CollectMarks
+                ? _hits >= _level.GoalMarks
+                : _horse.Row >= _level.GoalRow;
         }
 
         /// <summary>Завершить забег досрочно.</summary>
@@ -423,6 +443,7 @@ namespace Horse.Core
             _windowCost = baseCost + (plan.Cycle >= _p.WindowCostIncreaseFromCycle ? _p.WindowCostIncrease : 0);
             _windowMoved = false;
             _jumped = false;
+            _moveExtraSweep = 0;
             BuildLegalMoves();
 
             bool courage = at >= _courageStart && at < _courageEnd;
@@ -456,7 +477,7 @@ namespace Horse.Core
 
             _window = new WindowInfo(_windowIndex, at, _windowDeadline, plan.Phase, plan.Cycle, _horse, _markTargets,
                 _isFork, _pendingMimic != null, _forkA, _forkB, courage, mercy, _p.ShowMimicConfidence ? mimicConfidence : 0, _costWaived ? 0 : _windowCost,
-                openPrediction, _missPenalty, _readPenalty, softStart);
+                openPrediction, _missPenalty, _readPenalty, softStart, GoalType, GoalProgress, GoalTarget);
 
             if (courageChanged) OnCourageChanged?.Invoke(courage);
             if (_state == SessionState.Running) OnWindowStarted?.Invoke(_window);
@@ -507,15 +528,17 @@ namespace Horse.Core
                     _mimicMissed++;
                 }
                 var result = new MoveResult(false, false, false, false, _energy, MoveOutcome.Timeout, MoveReject.None,
-                    default, _horse, _horse, applied, _windowIndex, _isFork, _pendingMimic != null, _costWaived, false);
+                    default, _horse, _horse, applied, _windowIndex, _isFork, _pendingMimic != null, _costWaived, false,
+                    false, false, 0, GoalType, GoalProgress, GoalTarget);
                 _windowMoved = true;
                 OnMoved?.Invoke(result);
                 if (_state != SessionState.Running) return;
                 if (_energy <= 0) { EndGame(GameOverReason.Exhausted); return; }
             }
 
-            // Лента едет на игрока.
-            _sweepRow += _p.TapeRowsPerWindow;
+            // Лента едет на игрока (на уровнях без энергии промах дополнительно двигает ленту — запас падает на 1).
+            _sweepRow += _p.TapeRowsPerWindow + _moveExtraSweep;
+            _moveExtraSweep = 0;
             if (_horse.Row - _sweepRow > _p.MaxLead) _sweepRow = _horse.Row - _p.MaxLead;
             if (_horse.Row < _sweepRow) { EndGame(GameOverReason.Swept); return; }
 
@@ -608,7 +631,11 @@ namespace Horse.Core
                     GuessedPercent = _summary.GuessedPercent,
                     DurationMs = _summary.DurationMs,
                     Distance = _summary.Distance,
-                    GoalRow = _level.GoalRow,
+                    Hits = _summary.Hits,
+                    GoalType = _level.GoalType,
+                    GoalProgress = GoalProgress,
+                    GoalTarget = _level.GoalTarget,
+                    GoalRow = _level.GoalType == LevelGoalType.ReachRow ? _level.GoalRow : 0,
                     Reason = reason,
                 };
                 if (done) OnLevelComplete?.Invoke(_levelResult);

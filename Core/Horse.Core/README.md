@@ -53,7 +53,7 @@ public class HorseRunner : MonoBehaviour
 
 `Core/Horse.Core` — локальный пакет Unity Package Manager:
 
-* `package.json`: `"name": "com.horse.core"`, версия `0.6.0`, `"unity": "6000.0"`.
+* `package.json`: `"name": "com.horse.core"`, версия `0.6.1`, `"unity": "6000.0"`.
 * `Horse.Core.asmdef`: сборка `Horse.Core`, `noEngineReferences: true`, так что случайно использовать
   UnityEngine в ядре не получится. `autoReferenced: true`: скрипты из `Assets/` видят ядро без
   ручных ссылок.
@@ -284,10 +284,11 @@ P  = (100·Pg + 50·Pp) / 150                             — PairWeightPercent 
 
 ---
 
-## Уровни (v0.6.0)
+## Уровни (v0.6.0, цели CollectMarks — v0.6.1)
 
-Кроме бесконечного режима есть уровни: лента с целью «дойти до ряда N». Уровень — чистые данные
-(`LevelDefinition`). Сессия переводит их в `GameParams` и следит за целью.
+Кроме бесконечного режима есть уровни: лента с целью `ReachRow` («дойти до ряда N») или `CollectMarks`
+(«попасть на N меток»). Уровень — чистые данные (`LevelDefinition`). Сессия переводит их в `GameParams`
+и следит за целью.
 
 ```csharp
 List<LevelDefinition> chapter = LevelCatalog.Chapter1();       // 20 уровней, ширина 5
@@ -295,6 +296,8 @@ PlayerProgress progress = PlayerProgress.FromJson(saved);       // или new Pl
 if (!progress.IsUnlocked(chapter, i)) return;
 
 GameSession s = chapter[i].CreateSession(profile);              // = new GameSession(level.Seed, profile, null, null, level)
+s.OnWindowStarted += w => UpdateGoalHud(w.GoalType, w.GoalProgress, w.GoalTarget);
+s.OnMoved         += m => UpdateGoalHud(m.GoalType, m.GoalProgress, m.GoalTarget);
 s.OnLevelComplete += r => ShowStars(r.Stars, r.Score, r.BluffCount, r.GuessedPercent);
 s.OnGameOver += _ =>
 {
@@ -312,7 +315,10 @@ s.Start();
 | `Id`, `Title` | id — ключ прогресса (`"1-07"`) |
 | `Seed` | лента уровня. Используйте её (`CreateSession`), тогда у всех игроков и во всех попытках лента одна |
 | `Columns` | ширина 3..8 |
-| `GoalRow` | цель: конь приземлился на ряд ≥ `GoalRow` — пройден |
+| `GoalType` | `ReachRow` (по умолчанию) или `CollectMarks` |
+| `GoalRow` | цель для `ReachRow`: конь приземлился на ряд ≥ `GoalRow` — пройден |
+| `GoalMarks` | цель для `CollectMarks`: конь попал на ≥ `GoalMarks` меток — пройден |
+| `GoalTarget` | вычисляемое целевое значение (`GoalRow` при `ReachRow`, `GoalMarks` при `CollectMarks`) |
 | `StartEnergy` | `null` — из `GameParams` |
 | `Mechanics` | `Energy`, `Mimic` (`Off` / `Open` / `Sealed`), `EyeAndBluff`, `Courage` |
 | `Tempo` | `BaseWindowMs`, `MinWindowMs`, `WindowStepMsPerCycle`; `null` — из `GameParams` |
@@ -320,8 +326,10 @@ s.Start();
 | `StarScores[3]`, `StarBluffs[3]` | звезда k — пройден, очки ≥ `StarScores[k−1]` и блефов ≥ `StarBluffs[k−1]`; звёзды идут по порядку |
 
 Как механики переходят в параметры (`level.ApplyTo(baseParams)`, база не меняется):
-* **энергия выключена** — все приходы и расходы энергии 0: энергия стоит на старте и не кончается.
-  Проиграть можно, только если ленту накроет (`Swept`);
+* **энергия выключена** — все приходы и расходы энергии 0 (энергия стоит на старте и не кончается) и
+  включается `MissTapeSurge = true`: каждый промах мимо метки дополнительно сдвигает край ленты на длину
+  прыжка (запас `Lead` падает на 1), как и таймаут при медлительности. Поэтому уровень без энергии нельзя
+  пройти, прыгая мимо меток: промахи и медлительность приводят к `Swept`;
 * **Мимик `Off`** — фазы Мимика нет (`MimicBlocksStart = MimicBlocksMax = 0`); **`Open`** — все прогнозы
   открыты до хода (`GameParams.MimicOpenPredictions`, без бонуса блефа); **`Sealed`** — как в
   бесконечном режиме;
@@ -337,14 +345,19 @@ s.Start();
 **Лента не зависит от ввода.** Это функция `(Seed, ApplyTo(params))`, тест сравнивает её с
 `TrackGenerator` напрямую. Повтор: `GameSession.Replay(level.Seed, inputs, endClock, profile, params, runsPlayed, level)`.
 
-### Конец уровня и `LevelResult`
-* Конь приземлился на ряд ≥ `GoalRow` — `OnMoved`, затем `OnLevelComplete(LevelResult)`, затем `OnGameOver`
-  с `Reason = LevelComplete`. Цель важнее нуля энергии: дошёл последним прыжком — пройден.
+### Конец уровня, прогресс цели и `LevelResult`
+* Цель достигнута (`Horse.Row ≥ GoalRow` для `ReachRow`, либо `Hits ≥ GoalMarks` для `CollectMarks`) —
+  `OnMoved`, затем `OnLevelComplete(LevelResult)`, затем `OnGameOver` с `Reason = LevelComplete`.
+  Цель важнее нуля энергии: выполнил последним прыжком — пройден.
+* Прогресс цели доступен интерфейсу на каждом окне (`WindowInfo.GoalType / GoalProgress / GoalTarget / HasGoal`),
+  на каждом ходе (`MoveResult.GoalType / GoalProgress / GoalTarget / HasGoal`) и в сессии
+  (`session.GoalType`, `session.GoalProgress`, `session.GoalTarget`, `session.GoalRow`, `session.GoalMarks`, `session.Hits`).
+  В бесконечном режиме `GoalTarget == 0`, `HasGoal == false`.
 * `session.LevelResult` есть после любого конца уровня, и при неудаче тоже (`Completed = false`, `Stars = 0`,
   `Reason` — `Exhausted` / `Swept` / `Quit`). В бесконечном режиме — `null`.
-* Поля: `LevelId, Completed, Stars, Score, BluffCount, GuessedPercent, DurationMs, Distance, GoalRow, Reason`, `ToJson()`.
-* `session.IsLevel`, `session.Level` (копия), `session.GoalRow` (0 — бесконечный режим); в `RunSummary`
-  есть `LevelId` (в JSON — только у уровней).
+* Поля `LevelResult`: `LevelId, Completed, Stars, Score, BluffCount, GuessedPercent, DurationMs, Distance,
+  Hits, GoalType, GoalProgress, GoalTarget, GoalRow, Reason`, `ToJson()`.
+* `session.IsLevel`, `session.Level` (копия); в `RunSummary` есть `LevelId` (в JSON — только у уровней).
 
 ### `PlayerProgress` — прогресс в JSON
 Прогресс хранится отдельно от `PlayerProfile`: в профиле — знание Мимика о привычках, в прогрессе —
@@ -383,19 +396,26 @@ s.Start();
 
 ### Глава 1 (`LevelCatalog.Chapter1()`)
 
-| уровни | что нового | цели (ряды) |
+| уровни | что нового | цели |
 |---|---|---|
-| 1–3 | ход и метки: без энергии и Мимика | 70, 75, 85 |
-| 4–6 | энергия | 80, 95, 110 |
-| 7–9 | Мимик с открытым прогнозом, разминка 1 блок | 100, 110, 115 |
-| 10–12 | закрытый Мимик | 110, 115, 125 |
-| 13–15 | Око и Блеф (третья звезда требует 2–3 блефа) | 120, 125, 135 |
-| 16–18 | кураж и скорость: окно 780 → 740 мс, минимум 580 → 560; на 18-м стартовая энергия 55 | 135, 140, 150 |
-| 19 | всё вместе, фаза Мимика растёт каждый цикл, энергия 55 | 160 |
-| 20 | финал: фаза Мимика 2 блока, разминка 1 блок, энергия 75 | 180 |
+| 1–3 | ход и метки: без энергии и Мимика (`CollectMarks`, лента догоняет при промахах и медлительности) | 8, 12, 15 меток |
+| 4–6 | энергия (`ReachRow`) | 80, 95, 110 рядов |
+| 7–9 | Мимик с открытым прогнозом, разминка 1 блок (`ReachRow`) | 100, 110, 115 рядов |
+| 10–12 | закрытый Мимик (`ReachRow`) | 110, 115, 125 рядов |
+| 13–15 | Око и Блеф (третья звезда требует 2–3 блефа) | 120, 125, 135 рядов |
+| 16–18 | кураж и скорость: окно 780 → 740 мс, минимум 580 → 560; на 18-м стартовая энергия 55 | 135, 140, 150 рядов |
+| 19 | всё вместе, фаза Мимика растёт каждый цикл, энергия 55 | 160 рядов |
+| 20 | финал: фаза Мимика 2 блока, разминка 1 блок, энергия 75 | 180 рядов |
 
 Звёзды: 1 — пройти; 2 — очки не ниже ~40-го перцентиля новичка; 3 — не ниже ~85-го и, с 13-го уровня,
 блефы.
+
+**Проверка v0.6.1 (тесты `Tests~`):**
+* **Бот «хитрец»** (игнорирует метки, прыгает только короткими ходами `WideLeft`/`WideRight`, реакции 100/300/450 мс):
+  **0 прохождений из 420 забегов** по всем 20 уровням главы 1 (на 1–3 его накрывает лента `Swept`, на 4–20 — кончается энергия `Exhausted`).
+* **Бот-новичок** (реакция 450 ± 150 мс, 15% промахов, 70% вправо на развилках, общий `PlayerProfile`, 100 игроков):
+  медиана попыток на каждом уровне 1–10 равна **1**, за 1–2 попытки проходят **93–100%** новичков
+  (1–3: 6 / 9 / 11 с, 99–100% за 1–2 попытки; 4–10: 39–54 с, 93–100% за 1–2 попытки).
 
 **Замер.** Копия `Horse.Sim` в scratchpad, бот «Новичок» есть только в копии: реакция 450 ± 150 мс
 (равномерно), 15% прыжков мимо меток, на развилках 70% вправо. 500 «игроков» проходят главу по порядку:
@@ -503,6 +523,7 @@ new GameSession(int seed, PlayerProfile profile = null, GameParams parameters = 
 | `IsBluff` | «блеф»: «ОБМАНУЛ» при уверенности Мимика ≥ 70% |
 | `FooledStreak` | для «ОБМАНУЛ» — длина серии подряд с этим ходом (1, 2, 3...), иначе 0 |
 | `WindowIndex`, `WasFork`, `WasMimic`, `CostWaived`, `CourageTriggered`, `MercyTriggered` | контекст |
+| `GoalType`, `GoalProgress`, `GoalTarget`, `HasGoal` | прогресс цели уровня после этого хода (`GoalTarget == 0` в бесконечном режиме) |
 
 ### `MimicJournal` / `MimicJournalEntry`
 `IReadOnlyList<MimicJournalEntry>`; запись создаётся в начале окна с Мимиком.
@@ -569,11 +590,12 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 * `Cell` — `(Col, Row)`. `RowData` — `Index, MarkMask, HasMark(col), MarkCount, Phase, Block, Cycle`.
 * `WindowInfo` — `Index, OpenMicros, DeadlineMicros, DurationSeconds, Phase, Cycle, From, MarkTargets,
   IsFork, IsMimic, ForkA, ForkB, CourageActive, MercyActive, MimicConfidencePercent, WindowCost,
-  MissPenalty, ReadPenalty, SoftStart, IsOpenPrediction, OpenPrediction`. `DeadlineMicros` — край
+  MissPenalty, ReadPenalty, SoftStart, IsOpenPrediction, OpenPrediction, GoalType, GoalProgress,
+  GoalTarget, HasGoal`. `DeadlineMicros` — край
   максимума на решение. `WindowCost`, `MissPenalty`, `ReadPenalty` — сколько стоит это окно с учётом
   мягкого старта, обучения и забега новичка; `SoftStart` — значения ещё не вернулись к обычным.
 * `InputRecord` — `WindowIndex, ClockMicros, Dir`.
-* `LevelDefinition`, `LevelMechanics`, `MimicMode`, `LevelTempo`, `LevelDirector`, `LevelResult`, `LevelCatalog`,
+* `LevelDefinition`, `LevelGoalType`, `LevelMechanics`, `MimicMode`, `LevelTempo`, `LevelDirector`, `LevelResult`, `LevelCatalog`,
   `PlayerProgress`, `LevelProgress` — см. «Уровни».
 * `GameParams` — все числа игры (см. ниже). `WaveDirector`, `TrackGenerator`, `MimicPredictor`, `Pcg32`
   — публичные, их можно использовать отдельно (инструменты, редактор уровней, ботов).
@@ -617,7 +639,7 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 | Новичок | `NewbieRuns=3` (0 — выключено), `NewbieReadPenalty=4` |
 | Обучение | `TutorialOpenForks=2`, `TutorialSoftReadForks=6`, `TutorialReadPenaltyPercent=50` |
 | Кураж | `CourageStreak=4`, `CourageMinMs=4000`, `CourageMaxMs=5000`, `CourageStreakResetOnMiss=true` |
-| Механики (для уровней) | `CourageEnabled=true`, `ShowMimicConfidence=true` (Око), `MimicOpenPredictions=false` |
+| Механики (для уровней) | `CourageEnabled=true`, `ShowMimicConfidence=true` (Око), `MimicOpenPredictions=false`, `MissTapeSurge=false` |
 | Предсказатель | `PriorRightPercent=60`, `PriorLongPercent=62`, `GlobalSmoothing={6,6,8,10}`, `PairSmoothing={3,6,10,14}`, `PredictorDecayPermille=900` (×0.90 на развилку; 1000 — без забывания), `PredictorMoveDecayPermille=900` (на остальных ходах), `PairWeightPercent=50` (вес пары к глобальной), `PredictorLearnForcedMoves=false`, `ProfileCarryOverPercent=30` |
 | Очки | `ScorePerRow=10`, `ScorePerHit=5` (кроме «ПРОЧИТАН»), `ScorePerFooled=25` × длина серии (× `BluffScoreMultiplier` за блеф) |
 | Стиль | `StyleMinMoves=12`, `StyleMinMimicForks=4`, `StyleDominancePercent=62`, `StyleTricksterPercent=65`, `StyleOpenBookPercent=65`, `StyleChaosMaxSharePercent=31` |
@@ -634,7 +656,7 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 встроенные в Unity Editor, и компилирует ядро против `netstandard.dll` 2.1 из Unity с
 `-warnaserror`; это заодно проверяет совместимость с Unity. Фильтр: `./Tests~/run-tests.sh --filter Мимик`.
 
-Тесты (48) проверяют:
+Тесты (51) проверяют:
 * темп: ход закрывает окно, следующее открывается после прыжка, таймаут — сразу; лента плавная;
   дистанция не зависит от скорости реакции; повтор с разной реакцией на каждом ходу;
 * обучающий Мимик: 2 открытых прогноза, 6 мягких «ПРОЧИТАН», счёт по жизни профиля, без профиля — нет;
@@ -658,12 +680,14 @@ ReadCount, FooledCount, BestDistance, BestScore, BestFooledStreak, LastStyle`,
 * профиль JSON туда-обратно;
 * стили;
 * фазз на 300 забегах;
-* уровни: JSON туда-обратно, умолчания и ошибки; механики → параметры (энергия, Мимик выкл./открытый,
-  Око и Блеф, кураж); цель → `OnLevelComplete` → `OnGameOver`, звёзды, неудача, выход, цель при нуле
+* уровни: JSON туда-обратно, умолчания и ошибки; механики → параметры (энергия и `MissTapeSurge`, Мимик выкл./открытый,
+  Око и Блеф, кураж); цели `ReachRow` и `CollectMarks`, прогресс в `WindowInfo`/`MoveResult`/`LevelResult`,
+  `OnLevelComplete` → `OnGameOver`, звёзды, неудача (`Swept` при медлительности/промахах), выход, цель при нуле
   энергии; бесконечный режим без изменений; лента уровня не зависит от ввода и равна генератору;
   повтор уровня;
 * прогресс: попытки, лучшие звёзды, открытие уровней, рекорды бесконечного режима, JSON, отдельно от профиля;
-* главу 1: 20 уровней по плану, каждый проходим, медиана длины 30–90 с у «небрежного» бота (450 мс).
+* главу 1: 20 уровней по плану, каждый проходим; бот «хитрец» (короткие прыжки влево-вправо мимо меток)
+  не проходит ни один уровень главы 1; бот-новичок проходит уровни 1–10 за 1–2 попытки.
 
 ### Баланс
 

@@ -34,15 +34,20 @@ namespace Horse.Core.Tests
 
             // умолчания: отсутствующее поле ≠ 0
             LevelDefinition d = LevelDefinition.FromJson("{\"id\": \"x\"}");
-            Check(d.Columns == 5 && d.GoalRow == 60 && d.StartEnergy == null, "умолчания: ширина, цель, энергия из параметров");
+            Check(d.Columns == 5 && d.GoalType == LevelGoalType.ReachRow && d.GoalRow == 60 && d.GoalMarks == 10 && d.StartEnergy == null, "умолчания: ширина, цель, энергия из параметров");
             Check(d.Mechanics.Energy && d.Mechanics.Mimic == MimicMode.Sealed && d.Mechanics.EyeAndBluff && d.Mechanics.Courage, "умолчания механик");
             Check(d.Tempo.BaseWindowMs == null && d.Director.MimicBlocks == null, "умолчания темпа и директора — из GameParams");
             Check(d.StarScores.SequenceEqual(new[] { 0, 0, 0 }), "звёзды по умолчанию");
+            LevelDefinition cm = LevelDefinition.FromJson("{\"id\": \"m\", \"goalType\": \"collectMarks\", \"goalMarks\": 12}");
+            Check(cm.GoalType == LevelGoalType.CollectMarks && cm.GoalMarks == 12 && cm.GoalTarget == 12, "CollectMarks из JSON без учёта регистра");
+            Check(cm.ToJson(false).Contains("\"goalType\":\"CollectMarks\"") && cm.ToJson(false).Contains("\"goalMarks\":12"), "CollectMarks в JSON");
             LevelDefinition t = LevelDefinition.FromJson("{\"id\": \"x\", \"tempo\": {\"baseWindowMs\": 700, \"minWindowMs\": 0}, \"mechanics\": {\"mimic\": \"open\"}}");
             Check(t.Tempo.BaseWindowMs == 700 && t.Tempo.WindowStepMsPerCycle == null, "поле темпа есть / нет");
             Eq(MimicMode.Open, t.Mechanics.Mimic, "режим Мимика без учёта регистра");
             Check(t.ToJson(false).Contains("\"minWindowMs\":0") && !t.ToJson(false).Contains("windowStepMsPerCycle"), "null не пишется, 0 пишется");
 
+            Throws<FormatException>(() => LevelDefinition.FromJson("{\"id\": \"x\", \"goalType\": \"Survive\"}"), "неизвестный тип цели");
+            Throws<ArgumentException>(() => LevelDefinition.FromJson("{\"id\": \"x\", \"goalType\": \"CollectMarks\", \"goalMarks\": 0}"), "goalMarks = 0");
             Throws<FormatException>(() => LevelDefinition.FromJson("{\"id\": \"x\", \"mechanics\": {\"mimic\": \"Maybe\"}}"), "неизвестный режим Мимика");
             Throws<FormatException>(() => LevelDefinition.FromJson("[1]"), "не объект");
             Throws<FormatException>(() => LevelDefinition.ListFromJson("{}"), "глава — не массив");
@@ -67,14 +72,16 @@ namespace Horse.Core.Tests
             Eq(7, baseP.HitGain, "база не изменена");
             Eq(GameParams.CreateDefault().BaseWindowMs, baseP.BaseWindowMs, "база не изменена (темп)");
 
-            // энергия выключена: энергия стоит, не кончается, окна ничего не стоят
-            var noEnergy = TestLevel(goal: 400, mechanics: new LevelMechanics { Energy = false, Mimic = MimicMode.Sealed });
+            // энергия выключена: энергия стоит, не кончается, окна ничего не стоят; промах сдвигает ленту (MissTapeSurge)
+            var noEnergy = TestLevel(goal: 200, mechanics: new LevelMechanics { Energy = false, Mimic = MimicMode.Sealed });
+            Check(noEnergy.ApplyTo().MissTapeSurge, "без энергии включается MissTapeSurge");
             GameSession s = noEnergy.CreateSession(new PlayerProfile());
             s.OnWindowStarted += w => Check(w.WindowCost == 0 && w.MissPenalty == 0 && w.ReadPenalty == 0, "окно без энергии бесплатно");
             s.OnMoved += m => Eq(0, m.EnergyDelta, "энергия не меняется");
-            Play(s, SloppyBot(3, 3), maxSeconds: 400);
-            Eq(GameOverReason.LevelComplete, s.Summary.Reason, "без энергии уровень проходится");
+            Play(s, SloppyBot(3, 8), maxSeconds: 300);
+            Eq(GameOverReason.LevelComplete, s.Summary.Reason, "без энергии уровень проходится при игре по меткам");
             Eq(60, s.Summary.FinalEnergy, "энергия на старте и в конце");
+            Check(s.Summary.Misses > 0, "промахи были, но энергия не менялась");
 
             // Мимик выключен: фазы Мимика нет, журнал пуст
             var noMimic = TestLevel(goal: 150, mechanics: new LevelMechanics { Mimic = MimicMode.Off });
@@ -170,8 +177,112 @@ namespace Horse.Core.Tests
             // бесконечный режим не изменился
             s = new GameSession(1);
             Play(s, MarkBot(1), maxSeconds: 60);
-            Check(!s.IsLevel && s.GoalRow == 0 && s.LevelResult == null && s.Summary.LevelId == null, "бесконечный режим");
+            Check(!s.IsLevel && s.GoalRow == 0 && s.GoalTarget == 0 && s.GoalProgress == 0 && s.LevelResult == null && s.Summary.LevelId == null, "бесконечный режим");
             Check(!s.Summary.ToJson(false).Contains("levelId"), "в сводке бесконечного режима нет levelId");
+        }
+
+        private static void LevelGoalCollectMarks()
+        {
+            var lv = new LevelDefinition
+            {
+                Id = "cm-01",
+                Title = "Метки",
+                Seed = 77,
+                GoalType = LevelGoalType.CollectMarks,
+                GoalMarks = 10,
+                Mechanics = new LevelMechanics { Energy = false, Mimic = MimicMode.Off, EyeAndBluff = false, Courage = false },
+                StarScores = new[] { 0, 180, 220 },
+                StarBluffs = new[] { 0, 0, 0 },
+            };
+
+            GameSession s = lv.CreateSession();
+            Check(s.IsLevel && s.GoalType == LevelGoalType.CollectMarks && s.GoalMarks == 10 && s.GoalTarget == 10 && s.GoalProgress == 0 && s.GoalRow == 0, "начальное состояние CollectMarks");
+
+            int lastWinProg = -1;
+            int lastMoveProg = -1;
+            int moveHitsSeen = 0;
+            s.OnWindowStarted += w =>
+            {
+                Eq(LevelGoalType.CollectMarks, w.GoalType, "WindowInfo.GoalType");
+                Eq(10, w.GoalTarget, "WindowInfo.GoalTarget");
+                Check(w.HasGoal, "WindowInfo.HasGoal");
+                Eq(s.Hits, w.GoalProgress, "WindowInfo.GoalProgress = Hits");
+                Check(w.GoalProgress >= lastWinProg, "прогресс в WindowInfo не убывает");
+                lastWinProg = w.GoalProgress;
+            };
+            s.OnMoved += m =>
+            {
+                Eq(LevelGoalType.CollectMarks, m.GoalType, "MoveResult.GoalType");
+                Eq(10, m.GoalTarget, "MoveResult.GoalTarget");
+                Check(m.HasGoal, "MoveResult.HasGoal");
+                if (m.Hit) moveHitsSeen++;
+                Eq(moveHitsSeen, m.GoalProgress, "MoveResult.GoalProgress совпадает с собранными метками");
+                lastMoveProg = m.GoalProgress;
+            };
+
+            Play(s, MarkBot(1));
+            Eq(GameOverReason.LevelComplete, s.Summary.Reason, "CollectMarks пройден");
+            Eq(10, s.Hits, "ровно 10 собранных меток");
+            Eq(10, lastMoveProg, "последний MoveResult.GoalProgress == 10");
+            LevelResult r = s.LevelResult;
+            Check(r.Completed && r.GoalType == LevelGoalType.CollectMarks && r.GoalProgress == 10 && r.GoalTarget == 10 && r.Hits == 10 && r.GoalRow == 0, "LevelResult CollectMarks: " + r);
+            Check(r.ToJson(false).Contains("\"goalType\":\"CollectMarks\"") && r.ToJson(false).Contains("\"goalProgress\":10") && r.ToJson(false).Contains("\"goalTarget\":10"), "JSON LevelResult CollectMarks");
+
+            // ReachRow тоже отдаёт прогресс цели в WindowInfo и MoveResult
+            var reach = TestLevel(goal: 20, mechanics: new LevelMechanics { Mimic = MimicMode.Off });
+            GameSession sr = reach.CreateSession();
+            sr.OnWindowStarted += w =>
+            {
+                Eq(LevelGoalType.ReachRow, w.GoalType, "ReachRow WindowInfo.GoalType");
+                Eq(20, w.GoalTarget, "ReachRow WindowInfo.GoalTarget");
+                Eq(w.From.Row, w.GoalProgress, "ReachRow WindowInfo.GoalProgress = ряд");
+            };
+            sr.OnMoved += m =>
+            {
+                Eq(LevelGoalType.ReachRow, m.GoalType, "ReachRow MoveResult.GoalType");
+                Eq(20, m.GoalTarget, "ReachRow MoveResult.GoalTarget");
+                Eq(m.To.Row, m.GoalProgress, "ReachRow MoveResult.GoalProgress = ряд приземления");
+            };
+            Play(sr, MarkBot(2));
+            Check(sr.LevelResult.Completed && sr.LevelResult.GoalType == LevelGoalType.ReachRow && sr.LevelResult.GoalProgress == sr.LevelResult.Distance && sr.LevelResult.GoalTarget == 20, "ReachRow LevelResult");
+
+            // Бесконечный режим: HasGoal == false, GoalTarget == 0
+            var endless = new GameSession(5);
+            endless.OnWindowStarted += w => Check(!w.HasGoal && w.GoalTarget == 0 && w.GoalProgress == 0, "бесконечный WindowInfo без цели");
+            endless.OnMoved += m => Check(!m.HasGoal && m.GoalTarget == 0 && m.GoalProgress == 0, "бесконечный MoveResult без цели");
+            Play(endless, MarkBot(5), maxSeconds: 15);
+
+            // Медлительность на CollectMarks без энергии: лента догоняет → Swept
+            GameSession slow = lv.CreateSession();
+            slow.Start();
+            while (slow.IsRunning) slow.Tick(0.1f);
+            Eq(GameOverReason.Swept, slow.Summary.Reason, "медлительность на CollectMarks → Swept");
+            Check(!slow.LevelResult.Completed && slow.LevelResult.GoalProgress == 0, "не пройден при бездействии");
+
+            // Промахи на CollectMarks без энергии: лента догоняет → Swept
+            GameSession blind = lv.CreateSession();
+            Play(blind, MissBot(9), reactionMs: 200);
+            Eq(GameOverReason.Swept, blind.Summary.Reason, "промахи мимо меток → Swept");
+            Check(!blind.LevelResult.Completed, "промахами CollectMarks не пройти");
+
+            // Цель CollectMarks важнее нуля энергии на последнем прыжке
+            var lastEnergy = new LevelDefinition
+            {
+                Id = "cm-edge",
+                Title = "Последняя метка",
+                Seed = 77,
+                GoalType = LevelGoalType.CollectMarks,
+                GoalMarks = 1,
+                StartEnergy = 1,
+                Mechanics = new LevelMechanics { Energy = true, Mimic = MimicMode.Off },
+                StarScores = new[] { 0, 0, 0 },
+                StarBluffs = new[] { 0, 0, 0 },
+            };
+            var pZeroGain = GameParams.CreateDefault();
+            pZeroGain.HitGain = 0; // расход окна 2 обнулит энергию 1 в том же ходе
+            GameSession se = lastEnergy.CreateSession(null, pZeroGain);
+            Play(se, MarkBot(1));
+            Check(se.LevelResult.Completed && se.Summary.FinalEnergy == 0 && se.Hits == 1, "CollectMarks с нулём энергии: " + se.LevelResult);
         }
 
         private static string LevelRows(LevelDefinition lv, Bot bot, out GameSession session)
@@ -282,6 +393,7 @@ namespace Horse.Core.Tests
                 Check(l.StarScores[1] <= l.StarScores[2] && l.StarScores[0] == 0, l.Id + ": пороги звёзд по возрастанию");
                 LevelMechanics m = l.Mechanics;
                 bool energy = n >= 4, mimic = n >= 7, eye = n >= 13, courage = n >= 16;
+                Eq(n <= 3 ? LevelGoalType.CollectMarks : LevelGoalType.ReachRow, l.GoalType, l.Id + " тип цели");
                 Eq(energy, m.Energy, l.Id + " энергия");
                 Eq(!mimic ? MimicMode.Off : n <= 9 ? MimicMode.Open : MimicMode.Sealed, m.Mimic, l.Id + " Мимик");
                 Eq(eye, m.EyeAndBluff, l.Id + " Око и Блеф");
@@ -290,7 +402,7 @@ namespace Horse.Core.Tests
                 if (n >= 16) Check(l.ApplyTo().BaseWindowMs < def.BaseWindowMs, l.Id + ": быстрее обычного темпа");
             }
             LevelDefinition final = ch[19];
-            Check(ch.Take(19).All(l => l.GoalRow < final.GoalRow), "финал — самый длинный");
+            Check(ch.Take(19).Where(l => l.GoalType == LevelGoalType.ReachRow).All(l => l.GoalRow < final.GoalRow), "финал — самый длинный");
             Check(final.ApplyTo().MimicBlocksStart > def.MimicBlocksStart, "в финале долгая фаза Мимика");
 
             // проходимость и длина: «небрежный» бот (каждый 7-й ход мимо метки, реакция 450 мс), до 12 попыток
@@ -311,9 +423,184 @@ namespace Horse.Core.Tests
                 durations.Sort();
                 long med = durations[durations.Count / 2] / 1000;
                 lines.Add(l.Id + " " + med + "с/" + durations.Count + "из12");
-                Check(med >= 30 && med <= 90, l.Id + ": длина " + med + " с вне 30–90");
+                if (l.GoalType == LevelGoalType.CollectMarks)
+                    Check(med >= 5 && med <= 45, l.Id + ": длина CollectMarks " + med + " с вне 5–45");
+                else
+                    Check(med >= 30 && med <= 90, l.Id + ": длина " + med + " с вне 30–90");
             }
             Info(string.Join(", ", lines));
+        }
+
+        /// <summary>
+        /// Бот «хитрец»: полностью игнорирует метки, прыгает только самыми короткими ходами влево-вправо
+        /// (WideLeft / WideRight, Δrow = +1).
+        /// </summary>
+        private static Bot CheaterBot(int mode, int seed = 1)
+        {
+            var rng = new Pcg32((ulong)seed, 131);
+            bool preferRight = (mode & 1) == 1;
+            return s =>
+            {
+                IReadOnlyList<LegalMove> moves = s.GetLegalMoves();
+                bool hasLeft = false, hasRight = false;
+                for (int i = 0; i < moves.Count; i++)
+                {
+                    if (moves[i].Dir == JumpDir.WideLeft) hasLeft = true;
+                    else if (moves[i].Dir == JumpDir.WideRight) hasRight = true;
+                }
+                if (hasLeft && hasRight)
+                {
+                    if (mode == 2) return rng.NextInt(2) == 0 ? JumpDir.WideLeft : JumpDir.WideRight;
+                    bool goRight = preferRight;
+                    preferRight = !preferRight;
+                    return goRight ? JumpDir.WideRight : JumpDir.WideLeft;
+                }
+                if (hasLeft) { preferRight = true; return JumpDir.WideLeft; }
+                if (hasRight) { preferRight = false; return JumpDir.WideRight; }
+                return moves[0].Dir;
+            };
+        }
+
+        private static void CheaterBotFailsAllChapter1()
+        {
+            List<LevelDefinition> ch = LevelCatalog.Chapter1();
+            int totalRuns = 0;
+            foreach (LevelDefinition l in ch)
+            {
+                // Проверяем все варианты «хитреца» (лево-право, право-лево, случайный короткий) на разных скоростях реакции
+                foreach (int reaction in new[] { 100, 300, 450 })
+                {
+                    for (int mode = 0; mode < 3; mode++)
+                    {
+                        int repeats = mode == 2 ? 5 : 1;
+                        for (int r = 0; r < repeats; r++)
+                        {
+                            GameSession s = l.CreateSession();
+                            Play(s, CheaterBot(mode, seed: r * 17 + 3), reactionMs: reaction, maxSeconds: 300);
+                            totalRuns++;
+                            Check(!s.LevelResult.Completed,
+                                l.Id + ": хитрец (mode=" + mode + ", react=" + reaction + "мс) прошёл уровень! " + s.LevelResult);
+                        }
+                    }
+                }
+            }
+            Info("Проверено " + totalRuns + " забегов хитреца по всем 20 уровням главы 1 — 0 прохождений");
+        }
+
+        /// <summary>
+        /// Бот-новичок (как в README): реакция 450 ± 150 мс (равномерно 300..600 мс), 15% прыжков мимо меток,
+        /// на развилках 70% вправо.
+        /// </summary>
+        private static RunSummary PlayNewbie(GameSession s, Pcg32 rng)
+        {
+            if (s.State == SessionState.NotStarted) s.Start();
+            int lastWin = -1;
+            long reactUs = 0;
+            while (s.IsRunning && s.ClockSeconds < 300f)
+            {
+                if (s.WindowIndex != lastWin)
+                {
+                    lastWin = s.WindowIndex;
+                    reactUs = rng.Range(300, 600) * 1000L;
+                }
+                if (s.CanMove && s.ClockMicros - s.CurrentWindow.OpenMicros >= reactUs)
+                {
+                    IReadOnlyList<LegalMove> moves = s.GetLegalMoves();
+                    var marks = new List<LegalMove>(4);
+                    var empty = new List<LegalMove>(4);
+                    for (int i = 0; i < moves.Count; i++)
+                    {
+                        if (moves[i].HasMark) marks.Add(moves[i]);
+                        else empty.Add(moves[i]);
+                    }
+                    JumpDir chosen;
+                    if (empty.Count > 0 && rng.NextInt(100) < 15)
+                    {
+                        chosen = empty[rng.NextInt(empty.Count)].Dir;
+                    }
+                    else if (marks.Count == 1)
+                    {
+                        chosen = marks[0].Dir;
+                    }
+                    else if (marks.Count >= 2)
+                    {
+                        var right = marks.Where(m => m.Dir.IsRight()).ToList();
+                        var left = marks.Where(m => !m.Dir.IsRight()).ToList();
+                        if (right.Count > 0 && left.Count > 0)
+                        {
+                            List<LegalMove> pool = rng.NextInt(100) < 70 ? right : left;
+                            chosen = pool[rng.NextInt(pool.Count)].Dir;
+                        }
+                        else chosen = marks[rng.NextInt(marks.Count)].Dir;
+                    }
+                    else
+                    {
+                        chosen = moves[rng.NextInt(moves.Count)].Dir;
+                    }
+                    s.TryMove(chosen);
+                }
+                s.Tick(1f / 60f);
+            }
+            if (s.IsRunning) s.Quit();
+            return s.Summary;
+        }
+
+        private static void NewbieBotPasses1To10()
+        {
+            List<LevelDefinition> ch = LevelCatalog.Chapter1();
+            const int players = 100;
+            var attempts = new int[10][];
+            var scores = new List<int>[10];
+            var durations = new List<long>[10];
+            for (int i = 0; i < 10; i++)
+            {
+                attempts[i] = new int[players];
+                scores[i] = new List<int>(players);
+                durations[i] = new List<long>(players);
+            }
+
+            for (int p = 0; p < players; p++)
+            {
+                var profile = new PlayerProfile();
+                var rng = new Pcg32((ulong)(p + 1) * 997UL, 42);
+                for (int i = 0; i < 10; i++)
+                {
+                    int att = 0;
+                    bool won = false;
+                    while (att < 15 && !won)
+                    {
+                        att++;
+                        GameSession s = ch[i].CreateSession(profile);
+                        PlayNewbie(s, rng);
+                        profile.RecordRun(s);
+                        if (s.LevelResult.Completed)
+                        {
+                            won = true;
+                            scores[i].Add(s.LevelResult.Score);
+                            durations[i].Add(s.LevelResult.DurationMs);
+                        }
+                    }
+                    attempts[i][p] = won ? att : 99;
+                }
+            }
+
+            var report = new List<string>();
+            for (int i = 0; i < 10; i++)
+            {
+                int[] arr = attempts[i];
+                Array.Sort(arr);
+                int med = arr[players / 2];
+                int inTwo = arr.Count(a => a <= 2);
+                scores[i].Sort();
+                durations[i].Sort();
+                int p40 = scores[i].Count > 0 ? scores[i][(int)(scores[i].Count * 0.40)] : 0;
+                int p85 = scores[i].Count > 0 ? scores[i][(int)(scores[i].Count * 0.85)] : 0;
+                long medSec = durations[i].Count > 0 ? durations[i][durations[i].Count / 2] / 1000 : 0;
+                report.Add(ch[i].Id + " med=" + med + " ≤2:" + inTwo + "% " + medSec + "с (sc40=" + p40 + "/sc85=" + p85 + ")");
+                Check(med <= 2, ch[i].Id + ": медиана попыток новичка " + med + " > 2");
+                Check(inTwo >= 90, ch[i].Id + ": за 1–2 попытки прошли только " + inTwo + "% новичков");
+            }
+            Info(string.Join("; ", report));
         }
     }
 }

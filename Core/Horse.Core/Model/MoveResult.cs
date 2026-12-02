@@ -65,11 +65,19 @@ namespace Horse.Core
         public bool IsBluff { get; }
         /// <summary>Для «ОБМАНУЛ»: длина серии подряд вместе с этим ходом (1, 2, 3...); иначе 0.</summary>
         public int FooledStreak { get; }
+        /// <summary>Тип цели уровня (ReachRow в бесконечном режиме).</summary>
+        public LevelGoalType GoalType { get; }
+        /// <summary>Прогресс цели после этого хода (ряд коня или собранные метки; 0 в бесконечном режиме).</summary>
+        public int GoalProgress { get; }
+        /// <summary>Целевое значение уровня (0 в бесконечном режиме).</summary>
+        public int GoalTarget { get; }
+        /// <summary>Есть ли у сессии цель уровня.</summary>
+        public bool HasGoal => GoalTarget > 0;
 
         internal MoveResult(bool landed, bool hit, bool predicted, bool fooled, int energy, MoveOutcome outcome,
             MoveReject reject, JumpDir dir, Cell from, Cell to, int energyDelta, int windowIndex, bool wasFork,
             bool wasMimic, bool costWaived, bool courageTriggered, bool mercyTriggered = false, bool isBluff = false,
-            int fooledStreak = 0)
+            int fooledStreak = 0, LevelGoalType goalType = LevelGoalType.ReachRow, int goalProgress = 0, int goalTarget = 0)
         {
             Landed = landed;
             Hit = hit;
@@ -90,12 +98,16 @@ namespace Horse.Core
             MercyTriggered = mercyTriggered;
             IsBluff = isBluff;
             FooledStreak = fooledStreak;
+            GoalType = goalType;
+            GoalProgress = goalProgress;
+            GoalTarget = goalTarget;
         }
 
-        internal static MoveResult Rejected(MoveReject reason, JumpDir dir, Cell at, int energy, int window)
+        internal static MoveResult Rejected(MoveReject reason, JumpDir dir, Cell at, int energy, int window,
+            LevelGoalType goalType = LevelGoalType.ReachRow, int goalProgress = 0, int goalTarget = 0)
         {
             return new MoveResult(false, false, false, false, energy, MoveOutcome.Rejected, reason, dir, at, at, 0,
-                window, false, false, false, false);
+                window, false, false, false, false, false, false, 0, goalType, goalProgress, goalTarget);
         }
 
         public override string ToString()
@@ -164,16 +176,28 @@ namespace Horse.Core
         public readonly int ReadPenalty;
         /// <summary>Мягкий старт: расход окна и/или штраф за промах в этом окне ещё не вернулись к обычным.</summary>
         public readonly bool SoftStart;
+        /// <summary>Тип цели уровня (ReachRow в бесконечном режиме).</summary>
+        public readonly LevelGoalType GoalType;
+        /// <summary>Текущий прогресс цели на момент открытия окна (ряд коня или собранные метки; 0 в бесконечном режиме).</summary>
+        public readonly int GoalProgress;
+        /// <summary>Целевое значение уровня (GoalRow при ReachRow, GoalMarks при CollectMarks; 0 в бесконечном режиме).</summary>
+        public readonly int GoalTarget;
+        /// <summary>Есть ли у сессии цель уровня.</summary>
+        public bool HasGoal => GoalTarget > 0;
 
         internal WindowInfo(int index, long openMicros, long deadlineMicros, WavePhase phase, int cycle, Cell from,
             int markTargets, bool isFork, bool isMimic, JumpDir forkA, JumpDir forkB, bool courageActive, bool mercyActive,
             int mimicConfidencePercent, int windowCost, JumpDir? openPrediction = null, int missPenalty = 0,
-            int readPenalty = 0, bool softStart = false)
+            int readPenalty = 0, bool softStart = false, LevelGoalType goalType = LevelGoalType.ReachRow,
+            int goalProgress = 0, int goalTarget = 0)
         {
             OpenPrediction = openPrediction;
             MissPenalty = missPenalty;
             ReadPenalty = readPenalty;
             SoftStart = softStart;
+            GoalType = goalType;
+            GoalProgress = goalProgress;
+            GoalTarget = goalTarget;
             Index = index;
             OpenMicros = openMicros;
             DeadlineMicros = deadlineMicros;
