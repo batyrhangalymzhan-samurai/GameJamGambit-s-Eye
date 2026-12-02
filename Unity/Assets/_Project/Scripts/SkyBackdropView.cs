@@ -110,6 +110,7 @@ namespace Horse.Gameplay
         float clock;
         bool visible;
         bool isMapMode;
+        bool simpleClouds;
 
         public SkyBackdropView(Transform root, Camera cam)
         {
@@ -132,6 +133,14 @@ namespace Horse.Gameplay
         }
 
         public BackgroundTheme CurrentBackground => currentBg;
+
+        public void SetSimpleClouds(bool simple)
+        {
+            if (simpleClouds == simple) return;
+            simpleClouds = simple;
+            if (currentBg && visible)
+                RebuildSkyProps(currentBg);
+        }
 
         public void SetBoardWidth(int columns)
         {
@@ -523,10 +532,10 @@ namespace Horse.Gameplay
                 cloudMeshes.Add(fallback);
             }
 
-            // Mobile-optimized lean count: 4 flank clouds (2 near fast-parallax + 2 mid-parallax) + 3 horizon clouds = 7 opaque clouds!
-            int totalClouds = Mathf.Clamp(bg.cloudClusterCount, 5, 9);
-            int horizonCloudCount = 3;
-            int flankCount = Mathf.Clamp(totalClouds - horizonCloudCount, 3, 6);
+            // Light mode ("Лёгкий" for Galaxy A06): simplified cloud layer (2 flank + 1 horizon, 2 islands)
+            int totalClouds = simpleClouds ? 3 : Mathf.Clamp(bg.cloudClusterCount, 5, 9);
+            int horizonCloudCount = simpleClouds ? 1 : 3;
+            int flankCount = simpleClouds ? 2 : Mathf.Clamp(totalClouds - horizonCloudCount, 3, 6);
 
             // 1. Flank Clouds gliding visibly past the board (nearer clouds faster, mid clouds gentler)
             for (int i = 0; i < flankCount; i++)
@@ -591,7 +600,7 @@ namespace Horse.Gameplay
                 for (int i = 0; i < bg.islandModels.Length; i++)
                     if (bg.islandModels[i]) validIslands.Add(bg.islandModels[i]);
 
-                int count = Mathf.Clamp(bg.islandCount, 0, 5);
+                int count = simpleClouds ? Mathf.Min(2, bg.islandCount) : Mathf.Clamp(bg.islandCount, 0, 5);
                 for (int i = 0; i < count && validIslands.Count > 0; i++)
                 {
                     bool rightSide = (i & 1) == 1;

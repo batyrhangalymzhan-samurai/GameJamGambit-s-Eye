@@ -516,9 +516,13 @@ namespace Horse.Gameplay
             public float arcHeight;
         }
 
-        // 3D Knight visual rotation & landing squash animation (A_Knight_Land on child SM_Knight_Body)
+        // 3D Knight visual rotation, projected blob shadow & landing squash animation (A_Knight_Land on child SM_Knight_Body)
+        static readonly int ShadowOpacityProp = Shader.PropertyToID("_Opacity");
         readonly Transform knightVisual;
         readonly Transform knightBody;
+        readonly Transform knightShadow;
+        readonly Material knightShadowMat;
+        readonly Vector2 shadowCastDirXZ;
         readonly PlayableGraph knightGraph;
         readonly AnimationClipPlayable knightLandPlayable;
         readonly float knightLandLength;
@@ -1204,9 +1208,36 @@ namespace Horse.Gameplay
             for (int i = 0; i < closedEyes.Length; i++)
                 closedEyes[i] = MakeClosedEye(ink, ivory);
 
-            // Knight actor: SM_Knight + A_Knight_Land on child SM_Knight_Body + soft cool floor glow pool
+            // Knight actor: SM_Knight + A_Knight_Land on child SM_Knight_Body + cheap projected blob shadow (A06-safe!)
             actor = Group(belt, "Knight");
-            MakeLightPoolQuad(actor, "KnightGlowPool", new Vector3(0, .010f, 0), 1.35f, knightFloorPoolMat);
+            if (!floatingBoard)
+                MakeLightPoolQuad(actor, "KnightGlowPool", new Vector3(0, .010f, 0), 1.35f, knightFloorPoolMat);
+
+            Vector3 sunAngles = (floatingBoard && theme.backgroundTheme) ? theme.backgroundTheme.keyLightAngles : theme.lightAngles;
+            Vector3 sunFwd = Quaternion.Euler(sunAngles) * Vector3.forward;
+            Vector2 castXZ = new Vector2(sunFwd.x, sunFwd.z);
+            shadowCastDirXZ = castXZ.sqrMagnitude > .001f ? castXZ.normalized : new Vector2(-.65f, -.76f);
+
+            Shader shadowShader = theme.blobShadowShader ? theme.blobShadowShader
+                : (defaults && defaults.blobShadowShader ? defaults.blobShadowShader : Shader.Find("Horse/Ride Blob Shadow"));
+            if (shadowShader && quad)
+            {
+                knightShadowMat = new Material(shadowShader) { name = "KnightBlobShadow" };
+                knightShadowMat.SetColor(SurfaceColor, floatingBoard
+                    ? new Color(.025f, .040f, .125f, .74f)
+                    : new Color(.012f, .022f, .038f, .68f));
+                knightShadowMat.SetFloat(FalloffProp, 1.95f);
+                knightShadowMat.SetFloat(ShadowOpacityProp, 1f);
+                owned.Add(knightShadowMat);
+
+                knightShadow = Group(belt, "KnightBlobShadow");
+                float yaw = Mathf.Atan2(shadowCastDirXZ.x, shadowCastDirXZ.y) * Mathf.Rad2Deg;
+                knightShadow.localPosition = new Vector3(0f, .024f, 0f);
+                knightShadow.localRotation = Quaternion.Euler(90f, yaw, 0f);
+                knightShadow.localScale = new Vector3(.92f, 1.48f, 1f);
+                knightShadow.gameObject.AddComponent<MeshFilter>().sharedMesh = quad;
+                AddRenderer(knightShadow).sharedMaterial = knightShadowMat;
+            }
             GameObject knightPrefab = theme.horseModel ? theme.horseModel : (defaults ? defaults.horseModel : null);
             AnimationClip landClip = theme.knightLandClip ? theme.knightLandClip : (defaults ? defaults.knightLandClip : null);
             if (knightPrefab)
@@ -1546,6 +1577,7 @@ namespace Horse.Gameplay
         public void SetKnightVisible(bool visible)
         {
             if (actor) actor.gameObject.SetActive(visible);
+            if (knightShadow) knightShadow.gameObject.SetActive(visible);
         }
         public int TilePresetCount => tilePresets != null ? tilePresets.Length : 0;
         public int CurrentTilePresetIndex => activePresetIndex;
@@ -2884,6 +2916,18 @@ namespace Horse.Gameplay
             knightTiltDeg = tiltDeg;
             if (knightVisual)
                 knightVisual.localRotation = Quaternion.Euler(knightTiltDeg, knightYaw, 0f);
+            if (knightShadow && knightShadowMat)
+            {
+                float hNorm = Mathf.Clamp01(height / 1.45f);
+                float offsetDist = .22f + height * .34f;
+                knightShadow.localPosition = new Vector3(
+                    x + shadowCastDirXZ.x * offsetDist,
+                    .024f,
+                    row + shadowCastDirXZ.y * offsetDist);
+                float sc = Mathf.Lerp(1.00f, 1.36f, hNorm);
+                knightShadow.localScale = new Vector3(sc * .92f, sc * 1.48f, 1f);
+                knightShadowMat.SetFloat(ShadowOpacityProp, Mathf.Lerp(1.0f, .24f, hNorm));
+            }
             Vector3 heroPos = actor.position;
             Shader.SetGlobalVector(HeroPosGlobalProp, new Vector4(heroPos.x, heroPos.y, heroPos.z, fastMode ? 1f : 0f));
         }

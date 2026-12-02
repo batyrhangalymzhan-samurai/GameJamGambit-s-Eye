@@ -25,22 +25,22 @@ MonoBehaviour:
     displayName: "\u0416\u0435\u043B\u0435 (\u043E\u0431\u0430 \u0446\u0432\u0435\u0442\u0430)"
     shortLabel: "\u0416\u0415\u041B\u0415"
     darkTile:
-      baseColor: {r: 0.007843138, g: 0.011764706, b: 0.03529412, a: 1}
-      sssColor: {r: 0.11764706, g: 0.32156864, b: 0.8784314, a: 1}
-      rimColor: {r: 0.9647059, g: 0.8862745, b: 0.68235296, a: 1}
-      specColor: {r: 1, g: 0.9882353, b: 0.9490196, a: 1}
+      baseColor: {r: 0.015686275, g: 0.023529412, b: 0.047058824, a: 1}
+      sssColor: {r: 0.13333334, g: 0.25882354, b: 0.59607846, a: 1}
+      rimColor: {r: 0.8784314, g: 0.80784315, b: 0.65882355, a: 1}
+      specColor: {r: 0.9647059, g: 0.9411765, b: 0.8862745, a: 1}
       centerAlpha: 0.97
-      edgeAlpha: 0.5
-      sssStrength: 0.95
-      sssWrap: 0.36
+      edgeAlpha: 0.54
+      sssStrength: 0.82
+      sssWrap: 0.34
       sssPower: 2.6
-      sssDistortion: 0.52
-      smoothness: 0.96
-      specStrength: 1.65
-      broadSpecStrength: 0.22
-      rimPower: 2.4
-      rimStrength: 0.92
-      envReflectStrength: 0.78
+      sssDistortion: 0.5
+      smoothness: 0.94
+      specStrength: 1.55
+      broadSpecStrength: 0.2
+      rimPower: 2.5
+      rimStrength: 0.78
+      envReflectStrength: 0.68
       viscosity: 0.06
       wobbleDurationScale: 1.28
       wobbleCyclesScale: 1.35
@@ -48,22 +48,22 @@ MonoBehaviour:
       wobbleAmplitudeScale: 1.48
       jellyJiggleStrength: 1.5
     lightTile:
-      baseColor: {r: 0.9882353, g: 0.9764706, b: 0.9490196, a: 1}
-      sssColor: {r: 1, g: 0.95686275, b: 0.8392157, a: 1}
-      rimColor: {r: 1, g: 1, b: 1, a: 1}
-      specColor: {r: 1, g: 1, b: 1, a: 1}
-      centerAlpha: 0.92
-      edgeAlpha: 0.48
-      sssStrength: 1.05
-      sssWrap: 0.52
-      sssPower: 2.2
-      sssDistortion: 0.48
-      smoothness: 0.95
-      specStrength: 1.45
-      broadSpecStrength: 0.26
-      rimPower: 2.2
-      rimStrength: 0.95
-      envReflectStrength: 0.68
+      baseColor: {r: 0.9254902, g: 0.9019608, b: 0.85490197, a: 1}
+      sssColor: {r: 0.9098039, g: 0.85490197, b: 0.74509805, a: 1}
+      rimColor: {r: 0.98039216, g: 0.95686275, b: 0.9019608, a: 1}
+      specColor: {r: 1, g: 0.98039216, b: 0.93333334, a: 1}
+      centerAlpha: 0.93
+      edgeAlpha: 0.52
+      sssStrength: 0.88
+      sssWrap: 0.48
+      sssPower: 2.3
+      sssDistortion: 0.46
+      smoothness: 0.92
+      specStrength: 1.38
+      broadSpecStrength: 0.24
+      rimPower: 2.3
+      rimStrength: 0.8
+      envReflectStrength: 0.6
       viscosity: 0.08
       wobbleDurationScale: 1.28
       wobbleCyclesScale: 1.35
@@ -76,22 +76,22 @@ MonoBehaviour:
       \u0431\u0435\u043B\u044B\u0439 \u043C\u0451\u0434"
     shortLabel: "\u041C\u0401\u0414"
     darkTile:
-      baseColor: {r: 0.007843138, g: 0.011764706, b: 0.03529412, a: 1}
-      sssColor: {r: 0.11764706, g: 0.32156864, b: 0.8784314, a: 1}
-      rimColor: {r: 0.9647059, g: 0.8862745, b: 0.68235296, a: 1}
-      specColor: {r: 1, g: 0.9882353, b: 0.9490196, a: 1}
+      baseColor: {r: 0.015686275, g: 0.023529412, b: 0.047058824, a: 1}
+      sssColor: {r: 0.13333334, g: 0.25882354, b: 0.59607846, a: 1}
+      rimColor: {r: 0.8784314, g: 0.80784315, b: 0.65882355, a: 1}
+      specColor: {r: 0.9647059, g: 0.9411765, b: 0.8862745, a: 1}
       centerAlpha: 0.97
-      edgeAlpha: 0.5
-      sssStrength: 0.95
-      sssWrap: 0.36
+      edgeAlpha: 0.54
+      sssStrength: 0.82
+      sssWrap: 0.34
       sssPower: 2.6
-      sssDistortion: 0.52
-      smoothness: 0.96
-      specStrength: 1.65
-      broadSpecStrength: 0.22
-      rimPower: 2.4
-      rimStrength: 0.92
-      envReflectStrength: 0.78
+      sssDistortion: 0.5
+      smoothness: 0.94
+      specStrength: 1.55
+      broadSpecStrength: 0.2
+      rimPower: 2.5
+      rimStrength: 0.78
+      envReflectStrength: 0.68
       viscosity: 0.06
       wobbleDurationScale: 1.28
       wobbleCyclesScale: 1.35
@@ -99,22 +99,22 @@ MonoBehaviour:
       wobbleAmplitudeScale: 1.48
       jellyJiggleStrength: 1.5
     lightTile:
-      baseColor: {r: 0.29803923, g: 0.078431375, b: 0, a: 1}
-      sssColor: {r: 1, g: 0.5254902, b: 0.03137255, a: 1}
-      rimColor: {r: 1, g: 0.8156863, b: 0.2901961, a: 1}
-      specColor: {r: 1, g: 0.91764706, b: 0.6117647, a: 1}
+      baseColor: {r: 0.26666668, g: 0.09411765, b: 0.015686275, a: 1}
+      sssColor: {r: 0.8392157, g: 0.47843137, b: 0.10980392, a: 1}
+      rimColor: {r: 0.9411765, g: 0.76862746, b: 0.38431373, a: 1}
+      specColor: {r: 0.9882353, g: 0.91764706, b: 0.69803923, a: 1}
       centerAlpha: 0.96
-      edgeAlpha: 0.56
-      sssStrength: 0.96
-      sssWrap: 0.68
-      sssPower: 2
-      sssDistortion: 0.56
-      smoothness: 0.82
-      specStrength: 1.2
-      broadSpecStrength: 0.9
-      rimPower: 1.9
-      rimStrength: 0.92
-      envReflectStrength: 0.68
+      edgeAlpha: 0.58
+      sssStrength: 0.86
+      sssWrap: 0.64
+      sssPower: 2.1
+      sssDistortion: 0.54
+      smoothness: 0.8
+      specStrength: 1.18
+      broadSpecStrength: 0.82
+      rimPower: 2
+      rimStrength: 0.8
+      envReflectStrength: 0.58
       viscosity: 0.88
       wobbleDurationScale: 1.92
       wobbleCyclesScale: 0.62
@@ -144,6 +144,7 @@ MonoBehaviour:
   levelStarModel: {fileID: 919132149155446097, guid: 74951fb1e14ec4deba95264e9704d753, type: 3}
   postProcessProfile: {fileID: 11400000, guid: f83d167a30f7a40c3817292dca7dd138, type: 2}
   lightPoolShader: {fileID: 4800000, guid: 25eae4c4e01d64b45a3a8de499e1d66a, type: 3}
+  blobShadowShader: {fileID: 4800000, guid: 84ebfb88123f844c7bd60bff5991bdb8, type: 3}
   jellyTileShader: {fileID: 4800000, guid: d2fe6320b06ba4308918bb846839bd1b, type: 3}
   dreamMimicEyeShader: {fileID: 4800000, guid: 89200dbdbd3d44bd09f9c8a47f86ea81, type: 3}
   tileDark: {fileID: 2100000, guid: aa859fe09c2b4cfba3ab3b1a101d9724, type: 2}
@@ -154,7 +155,7 @@ MonoBehaviour:
   inkMaterial: {fileID: 2100000, guid: d1749afd208e478d99ef579ce00552e9, type: 2}
   runeMaterial: {fileID: 2100000, guid: dfecc0d8dc2949e68ef9625393df54a6, type: 2}
   background: {r: 0.047058824, g: 0.10980392, b: 0.32941177, a: 1}
-  fogColor: {r: 0.93333334, g: 0.7921569, b: 0.5411765, a: 1}
+  fogColor: {r: 0.8862745, g: 0.7607843, b: 0.57254905, a: 1}
   fogMimicColor: {r: 0.22745098, g: 0.10980392, b: 0.28235295, a: 1}
   dark: {r: 0.078431375, g: 0.101960786, b: 0.17254902, a: 1}
   lightTile: {r: 0.9490196, g: 0.9372549, b: 0.9098039, a: 1}
@@ -179,9 +180,9 @@ MonoBehaviour:
   candleFlameColor: {r: 1, g: 0.7372549, b: 0.2901961, a: 1}
   torchWarmGlow: {r: 1, g: 0.7372549, b: 0.3372549, a: 1}
   torchCoolGlow: {r: 1, g: 0.8784314, b: 0.5568628, a: 1}
-  knightBodyColor: {r: 0.972549, g: 0.94509804, b: 0.8862745, a: 1}
-  knightAccentColor: {r: 1, g: 0.7372549, b: 0.21960784, a: 1}
-  knightRimColor: {r: 1, g: 0.8862745, b: 0.5803922, a: 1}
+  knightBodyColor: {r: 0.9254902, g: 0.8862745, b: 0.80784315, a: 1}
+  knightAccentColor: {r: 0.8862745, g: 0.68235296, b: 0.28235295, a: 1}
+  knightRimColor: {r: 0.9490196, g: 0.83137256, b: 0.5803922, a: 1}
   hudTopBackdrop: {r: 0.045, g: 0.1, b: 0.285, a: 0.72}
   hudPanelColor: {r: 0.055, g: 0.115, b: 0.315, a: 0.86}
   hudTrackColor: {r: 0.165, g: 0.255, b: 0.505, a: 0.9}
@@ -189,9 +190,9 @@ MonoBehaviour:
   hudButtonAltBg: {r: 0.285, g: 0.185, b: 0.065, a: 0.92}
   hudDividerColor: {r: 0.865, g: 0.7, b: 0.375, a: 0.65}
   hudTutorialBg: {r: 0.055, g: 0.115, b: 0.32, a: 0.92}
-  sunlight: {r: 1, g: 0.93333334, b: 0.7921569, a: 1}
-  intensity: 1.28
-  lightAngles: {x: 40, y: 142, z: 0}
+  sunlight: {r: 1, g: 0.8784314, b: 0.68235296, a: 1}
+  intensity: 1.38
+  lightAngles: {x: 34, y: 126, z: 0}
   jump: {fileID: 8300000, guid: acf7a9e2b707e488d8f92b4b49afd1ae, type: 3}
   land: {fileID: 8300000, guid: f53367f622507459f8a88e108cf583c7, type: 3}
   read: {fileID: 8300000, guid: a1ac001bf456d413c8f8f48332befd79, type: 3}

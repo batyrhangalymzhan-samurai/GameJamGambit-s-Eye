@@ -29,9 +29,9 @@ namespace Horse.Gameplay
         const float LevelCompleteOrbitDuration = .38f;
         const float QualityProbeWarmup = .35f;
         const float QualityProbeDuration = 5.0f;
-        const float QualityAutoThresholdFps = 50f;
-        const float MobileRenderScaleHigh = .80f;
-        const float MobileRenderScaleFast = .75f;
+        const float QualityAutoThresholdFps = 40f;
+        const float MobileRenderScaleNormal = .80f;
+        const float LightModeRenderScale = .70f;
         const string PrefQualityManual = "HorseQualityManual";
         const string PrefFastMode = "HorseFastMode";
         const string PrefThemeIsDream = "HorseThemeIsDream";
@@ -178,7 +178,7 @@ namespace Horse.Gameplay
             hud.ShowLevelCompletePreview(activeLevel, idx, stars, score, bluffs, guessedPct, isRecord, idx + 1 < chapter1.Count);
         }
 
-        public void DemoShowLevelFailed(int levelIndex, int distance, int score, int bluffs, int guessedPct, string styleTitle)
+        public void DemoShowLevelFailed(int levelIndex, int progress, int score, int bluffs, int guessedPct, string styleTitle)
         {
             int idx = Mathf.Clamp(levelIndex, 0, chapter1.Count - 1);
             activeLevelIndex = idx;
@@ -187,8 +187,14 @@ namespace Horse.Gameplay
             summary = true;
             pendingEnd = true;
             inDeathOrbit = false;
-            hud.ShowLevelFailedPreview(activeLevel, idx, GameOverReason.Exhausted, distance, activeLevel.GoalRow, score, guessedPct, bluffs, styleTitle);
+            hud.ShowLevelFailedPreview(activeLevel, idx, GameOverReason.Exhausted, activeLevel.GoalType, progress, activeLevel.GoalTarget, score, guessedPct, bluffs, styleTitle);
             PlaySfx(audioSynth.LevelFailTone, .72f, 1f);
+        }
+
+        public void DemoSetLightQuality(bool lightMode)
+        {
+            qualityUserManual = true;
+            ApplyQualityMode(lightMode, "demo", 0f);
         }
 
         public void OpenSettings(bool open)
@@ -469,52 +475,51 @@ namespace Horse.Gameplay
             ApplyQualityMode(savedFast, qualityUserManual ? "saved" : "init", 0f);
         }
 
-        void ApplyQualityMode(bool fast, string reason, float measuredFps)
+        void ApplyQualityMode(bool lightMode, string reason, float measuredFps)
         {
-            fastMode = fast;
+            fastMode = lightMode;
             bool isMobile = Application.isMobilePlatform;
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
                 urp.msaaSampleCount = 1;
                 urp.maxAdditionalLightsCount = 0;
-                if (isMobile)
-                    urp.renderScale = fast ? MobileRenderScaleFast : MobileRenderScaleHigh;
+                // Light tier ("Лёгкий" for weak phones like Galaxy A06): Render Scale 0.70, no post-processing, simplified clouds!
+                urp.renderScale = lightMode ? LightModeRenderScale : (isMobile ? MobileRenderScaleNormal : 1.0f);
             }
             if (urpCam)
             {
-                // On mobile: disable FXAA pass completely; disable full post-processing in Fast mode
-                urpCam.renderPostProcessing = !fast;
-                urpCam.antialiasing = (fast || isMobile)
+                urpCam.renderPostProcessing = !lightMode;
+                urpCam.antialiasing = (lightMode || isMobile)
                     ? AntialiasingMode.None
                     : AntialiasingMode.FastApproximateAntialiasing;
             }
-            // On mobile or Fast mode: 32-bit LDR framebuffer (half GPU memory bandwidth!) + Bloom disabled on mobile
-            bool useHdr = !fast && !isMobile;
+            bool useHdr = !lightMode && !isMobile;
             if (view) view.allowHDR = useHdr;
             if (postVolume)
             {
-                postVolume.enabled = !fast;
+                postVolume.enabled = !lightMode;
                 if (postVolume.profile && postVolume.profile.TryGet(out Bloom bloom))
-                    bloom.active = !fast && !isMobile;
+                    bloom.active = !lightMode && !isMobile;
             }
             if (keyLight)
             {
                 BackgroundTheme bg = ActiveBackground;
                 float baseIntensity = (theme.floatingBoard && bg != null) ? bg.keyLightIntensity : theme.intensity;
-                keyLight.intensity = fast ? baseIntensity * 1.10f : baseIntensity;
+                keyLight.intensity = lightMode ? baseIntensity * 1.06f : baseIntensity;
             }
-            ribbon?.SetFastMode(fast);
+            skyBackdrop?.SetSimpleClouds(lightMode);
+            ribbon?.SetFastMode(lightMode);
             SyncSettingsHud();
 #if DEVELOPMENT_BUILD
             var culture = System.Globalization.CultureInfo.InvariantCulture;
             float scale = GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urpLog ? urpLog.renderScale : 1f;
-            Debug.Log($"RideQuality mode={(fast ? "Fast" : "High")} mobile={isMobile} renderScale={scale.ToString("0.00", culture)} hdr={useHdr} reason={reason} avgFps={measuredFps.ToString("0.0", culture)}");
+            Debug.Log($"RideQuality mode={(lightMode ? "Light" : "Normal")} mobile={isMobile} renderScale={scale.ToString("0.00", culture)} hdr={useHdr} simpleClouds={lightMode} reason={reason} avgFps={measuredFps.ToString("0.0", culture)}");
 #endif
         }
 
         void SampleQualityAutoGuard(float unscaledDt)
         {
-            if (fastMode || qualityAutoChecked || qualityUserManual) return;
+            if (fastMode || qualityAutoChecked || qualityUserManual || Time.captureFramerate > 0) return;
             if (qualityWarmupSeconds < QualityProbeWarmup)
             {
                 qualityWarmupSeconds += unscaledDt;
@@ -1698,13 +1703,13 @@ namespace Horse.Gameplay
         void UpdateStatus()
         {
             if (session == null) return;
-            float energyNorm = (activeLevel != null && !activeLevel.Mechanics.Energy)
-                ? 1f
-                : (float)session.Energy / Mathf.Max(1, session.MaxEnergy);
-            int goalRow = activeLevel != null ? activeLevel.GoalRow : 0;
-            int currentRow = session.Horse.Row;
+            bool energyEnabled = activeLevel == null || activeLevel.Mechanics.Energy;
+            float energyNorm = energyEnabled
+                ? (float)session.Energy / Mathf.Max(1, session.MaxEnergy)
+                : 1f;
             hud.Status(session.Score, energyNorm, session.FooledStreak,
-                !pendingEnd && (courageArmed || session.IsCourageActive), goalRow, currentRow);
+                !pendingEnd && (courageArmed || session.IsCourageActive),
+                energyEnabled, session.GoalType, session.GoalProgress, session.GoalTarget);
         }
 
         void AnimateJump()

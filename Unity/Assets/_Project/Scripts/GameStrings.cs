@@ -1,7 +1,9 @@
+using Horse.Core;
+
 namespace Horse.Gameplay
 {
     /// <summary>
-    /// Единый файл всех текстовых заглушек UI (версия 0.7.0).
+    /// Единый файл всех текстовых заглушек UI (версия 0.7.2).
     /// Финальные формулировки пишет капитан — достаточно отредактировать строки здесь.
     /// </summary>
     public static class GameStrings
@@ -21,7 +23,8 @@ namespace Horse.Gameplay
         public const string BtnBackToMenu = "Меню";
         public const string MapScrollHint = "Тяни вверх и вниз, чтобы прокрутить карту";
         public const string MapLevelHeaderFormat = "Уровень {0}  •  {1}";
-        public const string MapGoalFormat = "Цель: {0} рядов";
+        public const string MapGoalFormat = "Цель: дойди до ряда {0}";
+        public const string MapGoalMarksFormat = "Цель: собери {0}";
         public const string MapBestScoreFormat = "Лучший счёт: {0}";
         public const string MapNotPlayedYet = "Ещё не пройден";
         public const string MapLockedHint = "Пройди предыдущий остров, чтобы открыть";
@@ -40,8 +43,8 @@ namespace Horse.Gameplay
         public const string OptTileHoney = "Мёд";
         public const string OptBgParrish = "Пэрриш";
         public const string OptBgDungeon = "Подземелье";
-        public const string OptQualityHigh = "Макс";
-        public const string OptQualityFast = "Быстр";
+        public const string OptQualityHigh = "Обычн";
+        public const string OptQualityFast = "Лёгкий";
         public const string BtnClose = "Закрыть";
 
         // ---- Пауза в игре (иконка шестерёнки)
@@ -58,7 +61,10 @@ namespace Horse.Gameplay
         public const string HudScore = "СЧЁТ";
         public const string HudStreakFormat = "СЕРИЯ {0}/{1}";
         public const string HudCourageFormat = "КУРАЖ  •  СЕРИЯ {0}";
-        public const string HudGoalFormat = "ЦЕЛЬ {0}/{1}";
+        public const string HudGoalFormat = "Дойди до ряда {1}  •  {0}/{1}";
+        public const string HudGoalMarksTitleFormat = "Собери {0}";
+        public const string HudGoalMarksProgressFormat = "Собрано {0} из {1}";
+        public const string HudGoalMarksInlineFormat = "Собери {2}  •  {0}/{1}";
         public const string HudTutorial = "Нажми на светящуюся клетку";
         public const string FeedbackPredicted = "ПРОЧИТАН!";
         public const string FeedbackFooled = "ОБМАНУЛ!";
@@ -75,6 +81,7 @@ namespace Horse.Gameplay
         // ---- Экран «Не вышло»
         public const string LevelFailedTitle = "НЕ ВЫШЛО";
         public const string FailProgressFormat = "Пройдено {0} из {1} рядов";
+        public const string FailProgressMarksFormat = "Собрано {0} из {1}";
         public const string FailReasonEnergy = "Закончилась энергия";
         public const string FailReasonSwept = "Доска ушла вперёд";
         public const string FailReasonQuit = "Попытка прервана";
@@ -93,5 +100,36 @@ namespace Horse.Gameplay
         public const string StatsSaveError = "Статистику пока не удалось записать";
         public const string StatsExportError = "Не удалось экспортировать статистику";
         public const string StatsJsonCopied = "JSON скопирован";
+
+        // ---- Склонение и форматирование целей уровня (Horse.Core 0.6.1: ReachRow / CollectMarks)
+        public static string FormatMarksCount(int count)
+        {
+            int mod100 = count % 100;
+            int mod10 = count % 10;
+            if (mod100 >= 11 && mod100 <= 14) return $"{count} меток";
+            if (mod10 == 1) return $"{count} метку";
+            if (mod10 >= 2 && mod10 <= 4) return $"{count} метки";
+            return $"{count} меток";
+        }
+
+        public static string FormatMapGoal(LevelGoalType type, int target) =>
+            type == LevelGoalType.CollectMarks
+                ? string.Format(MapGoalMarksFormat, FormatMarksCount(target))
+                : string.Format(MapGoalFormat, target);
+
+        public static string FormatHudGoalTitle(LevelGoalType type, int target) =>
+            type == LevelGoalType.CollectMarks
+                ? string.Format(HudGoalMarksTitleFormat, FormatMarksCount(target))
+                : $"Дойди до ряда {target}";
+
+        public static string FormatHudGoalInline(LevelGoalType type, int progress, int target) =>
+            type == LevelGoalType.CollectMarks
+                ? string.Format(HudGoalMarksInlineFormat, progress, target, FormatMarksCount(target))
+                : string.Format(HudGoalFormat, progress, target);
+
+        public static string FormatFailProgress(LevelGoalType type, int progress, int target) =>
+            type == LevelGoalType.CollectMarks
+                ? string.Format(FailProgressMarksFormat, progress, FormatMarksCount(target))
+                : string.Format(FailProgressFormat, progress, target);
     }
 }

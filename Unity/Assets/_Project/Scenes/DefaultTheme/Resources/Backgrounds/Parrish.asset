@@ -26,44 +26,44 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 18dc6aa9a9aa046dcaf52c35920c29ea, type: 3}
   - {fileID: 919132149155446097, guid: 5cddb62510eef458cbd37de2e8f4ffef, type: 3}
   - {fileID: 919132149155446097, guid: fd614bae31b614e72b21585e44587b7c, type: 3}
-  zenithColor: {r: 0.023529412, g: 0.10980392, b: 0.49411765, a: 1}
-  midSkyColor: {r: 0.07058824, g: 0.30588236, b: 0.7764706, a: 1}
-  horizonGlowColor: {r: 1, g: 0.7294118, b: 0.29803923, a: 1}
-  sunCoreColor: {r: 1, g: 0.9490196, b: 0.72156864, a: 1}
-  abyssSkyColor: {r: 0.03137255, g: 0.09411765, b: 0.32156864, a: 1}
-  mimicTintColor: {r: 0.17254902, g: 0.0627451, b: 0.23529412, a: 1}
-  horizonFogColor: {r: 0.93333334, g: 0.7921569, b: 0.5411765, a: 1}
+  zenithColor: {r: 0.047058824, g: 0.101960786, b: 0.38431373, a: 1}
+  midSkyColor: {r: 0.10980392, g: 0.27450982, b: 0.61960787, a: 1}
+  horizonGlowColor: {r: 0.93333334, g: 0.69803923, b: 0.3764706, a: 1}
+  sunCoreColor: {r: 0.9882353, g: 0.9098039, b: 0.7137255, a: 1}
+  abyssSkyColor: {r: 0.039215688, g: 0.08627451, b: 0.25882354, a: 1}
+  mimicTintColor: {r: 0.16470589, g: 0.07058824, b: 0.21960784, a: 1}
+  horizonFogColor: {r: 0.8862745, g: 0.7607843, b: 0.57254905, a: 1}
   horizonHeight: 0.6
   horizonBandWidth: 0.2
   sunPosition: {x: 0.56, y: 0.63}
   sunRadius: 0.34
   painterlyGrain: 0.012
-  horizonFadeStartRow: 6.8
-  horizonAlphaStartRow: 9
-  horizonFadeEndRow: 11.6
-  cloudLitColor: {r: 1, g: 0.8784314, b: 0.5254902, a: 1}
-  cloudMidColor: {r: 0.6117647, g: 0.69803923, b: 0.89411765, a: 1}
-  cloudShadowColor: {r: 0.13333334, g: 0.28235295, b: 0.6509804, a: 1}
-  cloudRimColor: {r: 1, g: 0.9098039, b: 0.57254905, a: 1}
+  horizonFadeStartRow: 6.4
+  horizonAlphaStartRow: 8.8
+  horizonFadeEndRow: 11.4
+  cloudLitColor: {r: 0.93333334, g: 0.8392157, b: 0.6117647, a: 1}
+  cloudMidColor: {r: 0.5568628, g: 0.6039216, b: 0.7607843, a: 1}
+  cloudShadowColor: {r: 0.14117648, g: 0.21960784, b: 0.4627451, a: 1}
+  cloudRimColor: {r: 0.95686275, g: 0.8627451, b: 0.6117647, a: 1}
   cloudOpacity: 1
   cloudDriftSpeed: 0.28
   cloudParallax: 0.48
   cloudClusterCount: 7
   cloudSeed: 1922
-  islandTopColor: {r: 0.68235296, g: 0.65882355, b: 0.5176471, a: 1}
-  islandRockColor: {r: 0.13333334, g: 0.22745098, b: 0.49411765, a: 1}
-  islandShadowColor: {r: 0.05490196, g: 0.10980392, b: 0.32156864, a: 1}
-  islandRimColor: {r: 1, g: 0.84705883, b: 0.5254902, a: 1}
+  islandTopColor: {r: 0.61960787, g: 0.59607846, b: 0.4862745, a: 1}
+  islandRockColor: {r: 0.14901961, g: 0.21176471, b: 0.4, a: 1}
+  islandShadowColor: {r: 0.05490196, g: 0.08627451, b: 0.22745098, a: 1}
+  islandRimColor: {r: 0.9254902, g: 0.78431374, b: 0.5254902, a: 1}
   islandParallax: 0.34
   islandCount: 4
-  keyLightColor: {r: 1, g: 0.93333334, b: 0.7921569, a: 1}
-  keyLightIntensity: 1.28
-  keyLightAngles: {x: 40, y: 142, z: 0}
-  ambientSkyColor: {r: 0.1882353, g: 0.38431373, b: 0.7764706, a: 1}
-  ambientEquatorColor: {r: 0.8862745, g: 0.65882355, b: 0.38431373, a: 1}
-  ambientGroundColor: {r: 0.078431375, g: 0.14901961, b: 0.3764706, a: 1}
-  envZenithColor: {r: 0.08627451, g: 0.34509805, b: 0.8235294, a: 1}
-  envHorizonColor: {r: 1, g: 0.7764706, b: 0.39215687, a: 1}
-  envNadirColor: {r: 0.047058824, g: 0.101960786, b: 0.29803923, a: 1}
-  fogStartDistance: 24
-  fogEndDistance: 42
+  keyLightColor: {r: 1, g: 0.8784314, b: 0.68235296, a: 1}
+  keyLightIntensity: 1.38
+  keyLightAngles: {x: 34, y: 126, z: 0}
+  ambientSkyColor: {r: 0.16470589, g: 0.2901961, b: 0.5803922, a: 1}
+  ambientEquatorColor: {r: 0.76862746, g: 0.59607846, b: 0.40784314, a: 1}
+  ambientGroundColor: {r: 0.0627451, g: 0.101960786, b: 0.25882354, a: 1}
+  envZenithColor: {r: 0.101960786, g: 0.27450982, b: 0.6117647, a: 1}
+  envHorizonColor: {r: 0.9254902, g: 0.72156864, b: 0.42352942, a: 1}
+  envNadirColor: {r: 0.047058824, g: 0.08627451, b: 0.24313726, a: 1}
+  fogStartDistance: 20
+  fogEndDistance: 38

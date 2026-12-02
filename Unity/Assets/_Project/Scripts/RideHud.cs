@@ -90,7 +90,9 @@ namespace Horse.Gameplay
         bool stIsDream = true, stFastMode;
         int stPresetIdx, stBoardWidth = 5;
         string stBgName = GameStrings.OptBgParrish;
-        int displayedGoalRow = -1, displayedGoalDist = -1;
+        int displayedGoalTarget = -1, displayedGoalProgress = -1;
+        LevelGoalType displayedGoalType = LevelGoalType.ReachRow;
+        bool displayedEnergyEnabled = true;
         GameScreen currentScreen = GameScreen.MainMenu;
 
         public bool IsSettingsOpen => settingsOverlay && settingsOverlay.activeSelf;
@@ -142,10 +144,10 @@ namespace Horse.Gameplay
             header.offsetMin = new Vector2(12, -HeaderBottom);
             header.offsetMax = new Vector2(-12, -8);
             energyLabel = Label(header, GameStrings.HudEnergy, 12, theme.mint, TextAnchor.MiddleLeft);
-            Place(energyLabel.rectTransform, new Vector2(0, 1), new Vector2(14, -20), new Vector2(140, 24), new Vector2(0, .5f));
+            Place(energyLabel.rectTransform, new Vector2(0, 1), new Vector2(14, -20), new Vector2(210, 24), new Vector2(0, .5f));
             trackImg = Panel(header, "Reserve", theme.hudTrackColor);
             track = trackImg.rectTransform;
-            Place(track, new Vector2(0, 0), new Vector2(14, 41), new Vector2(168, 8), new Vector2(0, .5f));
+            Place(track, new Vector2(0, 0), new Vector2(14, 41), new Vector2(180, 8), new Vector2(0, .5f));
             fillImg = Panel(track, "Energy", theme.mint);
             fill = fillImg.rectTransform;
             Stretch(fill);
@@ -153,8 +155,8 @@ namespace Horse.Gameplay
             Place(scoreLabel.rectTransform, Vector2.one, new Vector2(-14, -15), new Vector2(105, 20), new Vector2(1, .5f));
             counter = Label(header, "0", 28, Color.white, TextAnchor.MiddleRight);
             Place(counter.rectTransform, Vector2.one, new Vector2(-14, -44), new Vector2(120, 34), new Vector2(1, .5f));
-            streak = Label(header, "", 12, theme.ivory, TextAnchor.MiddleLeft);
-            Place(streak.rectTransform, Vector2.zero, new Vector2(14, 15), new Vector2(226, 19), new Vector2(0, .5f));
+            streak = Label(header, "", 11, theme.ivory, TextAnchor.MiddleLeft);
+            Place(streak.rectTransform, Vector2.zero, new Vector2(14, 15), new Vector2(248, 19), new Vector2(0, .5f));
 
             // Dedicated Mimic Eye docked cleanly above the board
             eyeFrameImg = Panel(hudGroupRect, "Mimic eye frame", theme.hudPanelColor);
@@ -468,13 +470,13 @@ namespace Horse.Gameplay
         }
 
         public void ShowLevelFailedPreview(LevelDefinition level, int levelIndex, GameOverReason reason,
-            int distance, int goalRow, int score, int guessedPercent, int bluffs, string styleTitle)
+            LevelGoalType goalType, int goalProgress, int goalTarget, int score, int guessedPercent, int bluffs, string styleTitle)
         {
             OpenSettings(false);
             feedbackTime = 0;
             result.enabled = flash.enabled = false;
             SetScreen(GameScreen.LevelFailed);
-            menus?.ShowLevelFailedValues(level, levelIndex, reason, distance, goalRow, score, guessedPercent, bluffs, styleTitle);
+            menus?.ShowLevelFailedValues(level, levelIndex, reason, goalType, goalProgress, goalTarget, score, guessedPercent, bluffs, styleTitle);
         }
 
         public void UpdateLevelMapBadges(LevelMapView mapView, Camera cam) => menus?.UpdateLevelMapBadges(mapView, cam);
@@ -706,6 +708,10 @@ namespace Horse.Gameplay
             feedbackTime = 0;
             courageFlashRemaining = 0;
             burstTime = 1;
+            displayedGoalTarget = -1;
+            displayedGoalProgress = -1;
+            displayedEnergyEnabled = true;
+            displayedEnergy = -1;
             foreach (var spark in sparks) spark.gameObject.SetActive(false);
             SetMimicEye(0, false, theme.hudTopBackdrop.a > .01f ? theme.hudTopBackdrop : theme.background);
         }
@@ -715,38 +721,69 @@ namespace Horse.Gameplay
         public void PlaceTutorial(float viewportY) =>
             tutorial.anchorMin = tutorial.anchorMax = new Vector2(.5f, viewportY);
 
-        public void Status(int score, float energy, int fooledStreak, bool courage, int goalRow = 0, int currentRow = 0)
+        public void Status(int score, float energy, int fooledStreak, bool courage, bool energyEnabled = true,
+            LevelGoalType goalType = LevelGoalType.ReachRow, int goalProgress = 0, int goalTarget = 0)
         {
             if (score != displayedScore)
             {
                 displayedScore = score;
                 counter.text = score.ToString();
             }
-            if (goalRow > 0)
+
+            // On levels without energy (e.g. Chapter 1 Levels 1-3 CollectMarks), turn the top-left bar into a live Goal bar!
+            bool goalBarMode = !energyEnabled && goalTarget > 0;
+            if (goalTarget > 0)
             {
-                int clamped = Mathf.Clamp(currentRow, 0, goalRow);
-                if (goalRow != displayedGoalRow || clamped != displayedGoalDist || courage != displayedCourage)
+                int clamped = Mathf.Clamp(goalProgress, 0, goalTarget);
+                bool dirty = goalTarget != displayedGoalTarget || clamped != displayedGoalProgress
+                    || goalType != displayedGoalType || courage != displayedCourage
+                    || energyEnabled != displayedEnergyEnabled;
+                if (dirty)
                 {
-                    displayedGoalRow = goalRow;
-                    displayedGoalDist = clamped;
+                    displayedGoalTarget = goalTarget;
+                    displayedGoalProgress = clamped;
+                    displayedGoalType = goalType;
                     displayedCourage = courage;
-                    streak.text = courage
-                        ? string.Format(GameStrings.HudCourageFormat, fooledStreak)
-                        : string.Format(GameStrings.HudGoalFormat, clamped, goalRow);
-                    streak.color = courage ? theme.amber : theme.ivory;
+                    displayedEnergyEnabled = energyEnabled;
+
+                    if (goalBarMode)
+                    {
+                        energyLabel.text = GameStrings.FormatHudGoalTitle(goalType, goalTarget);
+                        energyLabel.color = theme.amber;
+                        fillImg.color = theme.amber;
+                        streak.text = string.Format(GameStrings.HudGoalMarksProgressFormat, clamped, goalTarget);
+                        streak.color = theme.ivory;
+                    }
+                    else
+                    {
+                        energyLabel.text = GameStrings.HudEnergy;
+                        energyLabel.color = theme.mint;
+                        fillImg.color = theme.mint;
+                        streak.text = courage
+                            ? string.Format(GameStrings.HudCourageFormat, fooledStreak)
+                            : GameStrings.FormatHudGoalInline(goalType, clamped, goalTarget);
+                        streak.color = courage ? theme.amber : theme.ivory;
+                    }
                 }
             }
-            else if (fooledStreak != displayedStreak || courage != displayedCourage || displayedGoalRow > 0)
+            else if (fooledStreak != displayedStreak || courage != displayedCourage || displayedGoalTarget > 0 || !displayedEnergyEnabled)
             {
-                displayedGoalRow = 0;
+                displayedGoalTarget = 0;
+                displayedGoalProgress = 0;
+                displayedEnergyEnabled = true;
                 displayedStreak = fooledStreak;
                 displayedCourage = courage;
+                energyLabel.text = GameStrings.HudEnergy;
+                energyLabel.color = theme.mint;
+                fillImg.color = theme.mint;
                 streak.text = courage
                     ? string.Format(GameStrings.HudCourageFormat, fooledStreak)
                     : string.Format(GameStrings.HudStreakFormat, fooledStreak, courageThreshold);
                 streak.color = courage ? theme.amber : theme.ivory;
             }
-            float level = Mathf.Round(Mathf.Clamp01(energy) * 168f) / 168f;
+
+            float barValue = goalBarMode ? Mathf.Clamp01(goalProgress / (float)Mathf.Max(1, goalTarget)) : energy;
+            float level = Mathf.Round(Mathf.Clamp01(barValue) * 180f) / 180f;
             if (level == displayedEnergy) return;
             displayedEnergy = level;
             fill.anchorMax = new Vector2(level, 1);

@@ -26,6 +26,7 @@ internal static class ConfigureArtAssets
     const string DreamVolumeProfilePath = SettingsDir + "/HorseDreamPostProcessProfile.asset";
     const string MaterialsDir = "Assets/_Project/Scenes/DefaultTheme/Materials";
     const string LightPoolShaderPath = MaterialsDir + "/RideLightPool.shader";
+    const string BlobShadowShaderPath = MaterialsDir + "/RideBlobShadow.shader";
     const string JellyShaderPath = MaterialsDir + "/RideJelly.shader";
     const string ParrishSkyShaderPath = MaterialsDir + "/ParrishSky.shader";
     const string PainterlyCloudShaderPath = MaterialsDir + "/PainterlyCloud.shader";
@@ -84,6 +85,7 @@ internal static class ConfigureArtAssets
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
         Shader lightPoolShader = RequireShader(LightPoolShaderPath);
+        Shader blobShadowShader = RequireShader(BlobShadowShaderPath);
         Shader jellyShader = RequireShader(JellyShaderPath);
         Shader parrishSkyShader = RequireShader(ParrishSkyShaderPath);
         Shader cloudShader = RequireShader(PainterlyCloudShaderPath);
@@ -91,16 +93,16 @@ internal static class ConfigureArtAssets
         Shader dreamEyeShader = RequireShader(DreamMimicEyeShaderPath);
         Shader surfaceShader = RequireShader(SurfaceShaderPath);
 
-        EnsureAlwaysIncludedShaders(surfaceShader, lightPoolShader, jellyShader, parrishSkyShader, cloudShader, islandShader, dreamEyeShader);
+        EnsureAlwaysIncludedShaders(surfaceShader, lightPoolShader, blobShadowShader, jellyShader, parrishSkyShader, cloudShader, islandShader, dreamEyeShader);
 
         // 1. Ensure Backgrounds/Parrish.asset (switchable BackgroundTheme with Blender clouds & floating islands)
         BackgroundTheme parrishBg = EnsureParrishBackground(parrishSkyShader, cloudShader, islandShader);
 
         // 2. Preserve legacy Dungeon theme cleanly as Dungeon.asset (migrating Dusk.asset if needed)
-        ThemeData dungeon = EnsureDungeonTheme(dungeonPostProfile, lightPoolShader, jellyShader, mimicPath, knightPath, hasKnight);
+        ThemeData dungeon = EnsureDungeonTheme(dungeonPostProfile, lightPoolShader, blobShadowShader, jellyShader, mimicPath, knightPath, hasKnight);
 
         // 3. Create & wire the new primary Dream theme ("Surreal Chess Dream")
-        ThemeData dream = EnsureDreamTheme(dungeon, parrishBg, dreamPostProfile, lightPoolShader, jellyShader, dreamEyeShader);
+        ThemeData dream = EnsureDreamTheme(dungeon, parrishBg, dreamPostProfile, lightPoolShader, blobShadowShader, jellyShader, dreamEyeShader);
 
         // 4. Wire Ride.unity so Dream is the active default theme and Dungeon is the second theme
         WireRideScene(dream, dungeon);
@@ -148,61 +150,61 @@ internal static class ConfigureArtAssets
             RequireModel($"{ModelsRoot}/SM_Island_03.fbx")
         };
 
-        // Deep Maxfield Parrish cobalt-ultramarine zenith + warm sunlit gold horizon
-        bg.zenithColor = new Color32(6, 28, 126, 255);
-        bg.midSkyColor = new Color32(18, 78, 198, 255);
-        bg.horizonGlowColor = new Color32(255, 186, 76, 255);
-        bg.sunCoreColor = new Color32(255, 242, 184, 255);
-        bg.abyssSkyColor = new Color32(8, 24, 82, 255);
-        bg.mimicTintColor = new Color32(44, 16, 60, 255);
-        bg.horizonFogColor = new Color32(238, 202, 138, 255); // Luminous warm horizon haze matching sky so far rows melt seamlessly!
+        // Refined Maxfield Parrish palette (0.7.2: slightly muted chroma, richer value contrast, soft distant haze)
+        bg.zenithColor = new Color32(12, 26, 98, 255);
+        bg.midSkyColor = new Color32(28, 70, 158, 255);
+        bg.horizonGlowColor = new Color32(238, 178, 96, 255);
+        bg.sunCoreColor = new Color32(252, 232, 182, 255);
+        bg.abyssSkyColor = new Color32(10, 22, 66, 255);
+        bg.mimicTintColor = new Color32(42, 18, 56, 255);
+        bg.horizonFogColor = new Color32(226, 194, 146, 255);
 
         bg.horizonHeight = 0.60f;
         bg.horizonBandWidth = 0.20f;
         bg.sunPosition = new Vector2(0.56f, 0.63f);
         bg.sunRadius = 0.34f;
         bg.painterlyGrain = 0.012f;
-        bg.horizonFadeStartRow = 6.8f;
-        bg.horizonAlphaStartRow = 9.0f;
-        bg.horizonFadeEndRow = 11.6f;
+        bg.horizonFadeStartRow = 6.4f;
+        bg.horizonAlphaStartRow = 8.8f;
+        bg.horizonFadeEndRow = 11.4f;
 
-        // Painterly Maxfield Parrish cloud palette: warm golden sunlit tops, cool periwinkle midtone (less beige!), rich bluish-cobalt undersides
-        bg.cloudLitColor = new Color32(255, 224, 134, 255);
-        bg.cloudMidColor = new Color32(156, 178, 228, 255);
-        bg.cloudShadowColor = new Color32(34, 72, 166, 255);
-        bg.cloudRimColor = new Color32(255, 232, 146, 255);
+        // Muted painterly Parrish clouds (harmonious cream-gold tops, slate-periwinkle mids, deep twilight-blue undersides)
+        bg.cloudLitColor = new Color32(238, 214, 156, 255);
+        bg.cloudMidColor = new Color32(142, 154, 194, 255);
+        bg.cloudShadowColor = new Color32(36, 56, 118, 255);
+        bg.cloudRimColor = new Color32(244, 220, 156, 255);
         bg.cloudOpacity = 1.0f;
         bg.cloudDriftSpeed = 0.28f;
         bg.cloudParallax = 0.48f;
         bg.cloudClusterCount = 7;
         bg.cloudSeed = 1922;
 
-        // Floating garden terrace islands (SM_Island_01..03) for distant Parrish depth & parallax
-        bg.islandTopColor = new Color32(174, 168, 132, 255);
-        bg.islandRockColor = new Color32(34, 58, 126, 255);
-        bg.islandShadowColor = new Color32(14, 28, 82, 255);
-        bg.islandRimColor = new Color32(255, 216, 134, 255);
+        // Floating garden terrace islands (SM_Island_01..03) with stronger value contrast & aerial haze
+        bg.islandTopColor = new Color32(158, 152, 124, 255);
+        bg.islandRockColor = new Color32(38, 54, 102, 255);
+        bg.islandShadowColor = new Color32(14, 22, 58, 255);
+        bg.islandRimColor = new Color32(236, 200, 134, 255);
         bg.islandParallax = 0.34f;
         bg.islandCount = 4;
 
-        // Warm golden Parrish sunlight angled from upper-right horizon ahead of the board
-        bg.keyLightColor = new Color32(255, 238, 202, 255);
-        bg.keyLightIntensity = 1.28f;
-        bg.keyLightAngles = new Vector3(40f, 142f, 0f);
-        bg.ambientSkyColor = new Color32(48, 98, 198, 255);
-        bg.ambientEquatorColor = new Color32(226, 168, 98, 255);
-        bg.ambientGroundColor = new Color32(20, 38, 96, 255);
-        bg.envZenithColor = new Color32(22, 88, 210, 255);
-        bg.envHorizonColor = new Color32(255, 198, 100, 255);
-        bg.envNadirColor = new Color32(12, 26, 76, 255);
-        bg.fogStartDistance = 24.0f;
-        bg.fogEndDistance = 42.0f;
+        // Single warm oblique directional sunlight (34 deg pitch, 126 deg yaw: carves crisp sunlit vs shaded planes!)
+        bg.keyLightColor = new Color32(255, 224, 174, 255);
+        bg.keyLightIntensity = 1.38f;
+        bg.keyLightAngles = new Vector3(34f, 126f, 0f);
+        bg.ambientSkyColor = new Color32(42, 74, 148, 255);
+        bg.ambientEquatorColor = new Color32(196, 152, 104, 255);
+        bg.ambientGroundColor = new Color32(16, 26, 66, 255);
+        bg.envZenithColor = new Color32(26, 70, 156, 255);
+        bg.envHorizonColor = new Color32(236, 184, 108, 255);
+        bg.envNadirColor = new Color32(12, 22, 62, 255);
+        bg.fogStartDistance = 20.0f;
+        bg.fogEndDistance = 38.0f;
 
         EditorUtility.SetDirty(bg);
         return bg;
     }
 
-    static ThemeData EnsureDungeonTheme(VolumeProfile postProfile, Shader lightPoolShader, Shader jellyShader,
+    static ThemeData EnsureDungeonTheme(VolumeProfile postProfile, Shader lightPoolShader, Shader blobShadowShader, Shader jellyShader,
         string mimicPath, string knightPath, bool hasKnight)
     {
         var dungeon = AssetDatabase.LoadAssetAtPath<ThemeData>(DungeonPath);
@@ -251,6 +253,7 @@ internal static class ConfigureArtAssets
         dungeon.mimicBiteClip = FindAnimationClip(mimicPath, "A_Mimic_Bite");
         dungeon.postProcessProfile = postProfile;
         dungeon.lightPoolShader = lightPoolShader;
+        dungeon.blobShadowShader = blobShadowShader;
         dungeon.jellyTileShader = jellyShader;
 
         if (!dungeon.mimicBiteClip)
@@ -315,7 +318,7 @@ internal static class ConfigureArtAssets
     }
 
     static ThemeData EnsureDreamTheme(ThemeData sharedSource, BackgroundTheme parrishBg,
-        VolumeProfile dreamPostProfile, Shader lightPoolShader, Shader jellyShader, Shader dreamEyeShader)
+        VolumeProfile dreamPostProfile, Shader lightPoolShader, Shader blobShadowShader, Shader jellyShader, Shader dreamEyeShader)
     {
         var dream = AssetDatabase.LoadAssetAtPath<ThemeData>(DreamPath);
         if (!dream)
@@ -373,6 +376,7 @@ internal static class ConfigureArtAssets
         dream.runeMaterial = sharedSource.runeMaterial;
         dream.postProcessProfile = dreamPostProfile;
         dream.lightPoolShader = lightPoolShader;
+        dream.blobShadowShader = blobShadowShader;
         dream.jellyTileShader = jellyShader;
         dream.dreamMimicEyeShader = dreamEyeShader;
 
@@ -411,9 +415,9 @@ internal static class ConfigureArtAssets
         dream.candleFlameColor = new Color32(255, 188, 74, 255);
         dream.torchWarmGlow = new Color32(255, 188, 86, 255);
         dream.torchCoolGlow = new Color32(255, 224, 142, 255);
-        dream.knightBodyColor = new Color32(248, 241, 226, 255);   // Glossy warm ivory bone
-        dream.knightAccentColor = new Color32(255, 188, 56, 255);  // Warm 24k polished gold (zero green cast!)
-        dream.knightRimColor = new Color32(255, 226, 148, 255);    // Warm golden Parrish rim
+        dream.knightBodyColor = new Color32(236, 226, 206, 255);   // Carved warm antique ivory bone (less bright toy plastic)
+        dream.knightAccentColor = new Color32(226, 174, 72, 255);  // Refined brushed 22k gold
+        dream.knightRimColor = new Color32(242, 212, 148, 255);    // Soft sunlit Parrish rim
 
         // Translucent Parrish cobalt-glass + gold HUD (zero turquoise!)
         dream.hudTopBackdrop = new Color(0.045f, 0.100f, 0.285f, 0.72f);
@@ -664,17 +668,17 @@ internal static class ConfigureArtAssets
         tone.mode.overrideState = true;
         tone.mode.value = TonemappingMode.ACES;
 
-        // Luminous painterly Parrish grading: rich cobalt & warm gold, clean whites
+        // Refined painterly grading (0.7.2: slightly muted saturation, stronger luminance contrast!)
         var grade = GetOrAddVolumeComponent<ColorAdjustments>(profile);
         grade.active = true;
         grade.postExposure.overrideState = true;
-        grade.postExposure.value = 0.12f;
+        grade.postExposure.value = 0.04f;
         grade.contrast.overrideState = true;
-        grade.contrast.value = 11f;
+        grade.contrast.value = 17f;
         grade.colorFilter.overrideState = true;
-        grade.colorFilter.value = new Color(1.01f, 0.995f, 0.985f, 1f);
+        grade.colorFilter.value = new Color(1.01f, 0.99f, 0.97f, 1f);
         grade.saturation.overrideState = true;
-        grade.saturation.value = 12f;
+        grade.saturation.value = -5f;
 
         // Gentle Parrish twilight-cobalt vignette framing the floating board
         var vig = GetOrAddVolumeComponent<Vignette>(profile);

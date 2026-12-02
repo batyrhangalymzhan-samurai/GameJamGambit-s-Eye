@@ -73,6 +73,7 @@ namespace Horse.Gameplay
         readonly List<PathSegment> pathSegments = new List<PathSegment>(NodeCount - 1);
         readonly List<Object> owned = new List<Object>();
         readonly Transform knightMarker;
+        readonly Transform knightShadow;
         readonly Transform selectionRing;
         readonly MeshRenderer selectionRingRenderer;
 
@@ -118,62 +119,62 @@ namespace Horse.Gameplay
                 sunDir = new Vector4(fwd.x, fwd.y, fwd.z, 0f);
             }
 
-            // Island rock cones (M_IslandRock)
+            // Island rock cones (M_IslandRock) — muted Parrish slate-cobalt with crisp value contrast
             goldIslandRockMat = MakeIslandMat("MapIsland_GoldRock", islandShader,
-                new Color32(84, 96, 156, 255), new Color32(28, 38, 88, 255), new Color32(255, 214, 112, 255), horizonCol, sunDir, .72f, .20f);
+                new Color32(74, 84, 134, 255), new Color32(22, 30, 68, 255), new Color32(236, 198, 120, 255), horizonCol, sunDir, .62f, .24f);
             currentIslandRockMat = MakeIslandMat("MapIsland_CurrentRock", islandShader,
-                new Color32(64, 94, 174, 255), new Color32(22, 38, 96, 255), new Color32(255, 228, 146, 255), horizonCol, sunDir, .88f, .14f);
+                new Color32(58, 80, 144, 255), new Color32(18, 30, 74, 255), new Color32(240, 210, 140, 255), horizonCol, sunDir, .72f, .18f);
             lockedIslandRockMat = MakeIslandMat("MapIsland_LockedRock", islandShader,
-                new Color32(30, 48, 108, 255), new Color32(12, 22, 64, 255), new Color32(118, 148, 220, 255), horizonCol, sunDir, .30f, .34f);
+                new Color32(32, 46, 92, 255), new Color32(12, 20, 52, 255), new Color32(110, 136, 196, 255), horizonCol, sunDir, .28f, .38f);
 
-            // Plateau top ring (M_LevelTop / M_IslandTop)
+            // Plateau top ring (M_LevelTop / M_IslandTop) — antique gilded bronze-gold instead of neon yellow!
             goldLevelTopMat = MakeSurfaceMat("MapTop_Gold", surfaceShader,
-                new Color32(255, 198, 66, 255), .52f, ScaleHdr(new Color32(255, 176, 38, 255), .18f),
-                new Color32(255, 242, 186, 255), 2.8f, .55f, .72f, .84f);
+                new Color32(218, 174, 78, 255), .32f, ScaleHdr(new Color32(210, 152, 46, 255), .10f),
+                new Color32(244, 224, 168, 255), 2.8f, .44f, .64f, .78f);
             currentLevelTopMat = MakeSurfaceMat("MapTop_Current", surfaceShader,
-                new Color32(146, 174, 244, 255), .58f, ScaleHdr(new Color32(255, 222, 130, 255), .24f),
-                new Color32(255, 248, 212, 255), 2.4f, .75f, .18f, .78f);
+                new Color32(138, 158, 214, 255), .38f, ScaleHdr(new Color32(236, 204, 126, 255), .14f),
+                new Color32(246, 236, 196, 255), 2.4f, .58f, .14f, .72f);
             lockedLevelTopMat = MakeSurfaceMat("MapTop_Locked", surfaceShader,
-                new Color32(58, 76, 138, 255), .42f, Color.black,
-                new Color32(126, 156, 228, 255), 3.0f, .32f, .08f, .52f);
+                new Color32(52, 66, 114, 255), .28f, Color.black,
+                new Color32(118, 142, 202, 255), 3.0f, .26f, .06f, .48f);
 
             // Center ivory number plate (M_LevelPlate)
             plateGoldMat = MakeSurfaceMat("MapPlate_Gold", surfaceShader,
-                new Color32(255, 244, 212, 255), .64f, ScaleHdr(new Color32(255, 220, 126, 255), .14f),
-                new Color32(255, 252, 232, 255), 3.0f, .35f, .10f, .78f);
+                new Color32(238, 228, 204, 255), .46f, ScaleHdr(new Color32(236, 204, 134, 255), .06f),
+                new Color32(248, 240, 216, 255), 3.0f, .28f, .08f, .72f);
             plateCurrentMat = MakeSurfaceMat("MapPlate_Current", surfaceShader,
-                new Color32(255, 250, 236, 255), .72f, ScaleHdr(new Color32(255, 232, 152, 255), .45f),
-                new Color32(255, 255, 244, 255), 2.4f, .60f, .06f, .84f);
+                new Color32(244, 238, 222, 255), .52f, ScaleHdr(new Color32(242, 216, 148, 255), .22f),
+                new Color32(252, 246, 228, 255), 2.6f, .44f, .05f, .76f);
             plateLockedMat = MakeSurfaceMat("MapPlate_Locked", surfaceShader,
-                new Color32(114, 132, 182, 255), .48f, Color.black,
-                new Color32(158, 182, 236, 255), 3.2f, .24f, .04f, .55f);
+                new Color32(98, 114, 156, 255), .34f, Color.black,
+                new Color32(142, 162, 208, 255), 3.2f, .20f, .04f, .50f);
 
             // Gold rim & socket rings (M_Trim) and sunken socket cups (M_StoneDark)
             trimGoldMat = MakeSurfaceMat("MapTrim_Gold", surfaceShader,
-                new Color32(255, 194, 58, 255), .48f, ScaleHdr(new Color32(255, 180, 42, 255), .16f),
-                new Color32(255, 244, 194, 255), 2.6f, .58f, .86f, .88f);
+                new Color32(224, 174, 68, 255), .34f, ScaleHdr(new Color32(220, 160, 48, 255), .08f),
+                new Color32(246, 228, 178, 255), 2.6f, .46f, .82f, .82f);
             trimLockedMat = MakeSurfaceMat("MapTrim_Locked", surfaceShader,
-                new Color32(94, 114, 174, 255), .38f, Color.black,
-                new Color32(150, 176, 234, 255), 3.0f, .30f, .45f, .68f);
+                new Color32(84, 102, 152, 255), .28f, Color.black,
+                new Color32(138, 162, 212, 255), 3.0f, .24f, .40f, .62f);
             socketCupMat = MakeSurfaceMat("MapSocket_Cup", surfaceShader,
-                new Color32(18, 26, 58, 255), .30f, Color.black,
-                new Color32(82, 108, 172, 255), 3.2f, .20f, .10f, .55f);
+                new Color32(16, 22, 48, 255), .22f, Color.black,
+                new Color32(72, 96, 148, 255), 3.2f, .16f, .08f, .50f);
 
             // Faceted 3D Reward Star (SM_Star -> M_Star)
-            Color starGold = new Color32(255, 206, 56, 255);
+            Color starGold = new Color32(236, 186, 68, 255);
             starLitMat = MakeSurfaceMat("MapStar_Lit", surfaceShader,
-                starGold, .60f, ScaleHdr(starGold, .65f),
-                new Color32(255, 248, 206, 255), 2.2f, .62f, .88f, .92f);
+                starGold, .42f, ScaleHdr(starGold, .38f),
+                new Color32(250, 236, 186, 255), 2.2f, .52f, .84f, .88f);
 
             // Glowing path strip (SM_LevelPath -> M_PathGlow)
-            Color pathGold = new Color32(255, 218, 98, 255);
+            Color pathGold = new Color32(238, 198, 106, 255);
             pathGoldMat = MakeSurfaceMat("MapPath_Gold", surfaceShader,
-                pathGold, .82f, ScaleHdr(pathGold, .95f),
-                new Color32(255, 248, 210, 255), 2.4f, .55f, .35f, .84f);
-            Color pathBlue = new Color32(104, 146, 232, 255);
+                pathGold, .64f, ScaleHdr(pathGold, .58f),
+                new Color32(250, 238, 198, 255), 2.4f, .44f, .30f, .78f);
+            Color pathBlue = new Color32(94, 128, 198, 255);
             pathLockedMat = MakeSurfaceMat("MapPath_Locked", surfaceShader,
-                pathBlue, .55f, ScaleHdr(pathBlue, .28f),
-                new Color32(168, 198, 255, 255), 2.8f, .35f, .10f, .68f);
+                pathBlue, .42f, ScaleHdr(pathBlue, .18f),
+                new Color32(152, 178, 230, 255), 2.8f, .28f, .08f, .62f);
 
             haloGoldMat = MakePoolMat("MapHalo_Gold", poolShader, new Color32(255, 212, 92, 255), .55f, 2.25f);
             selectionPoolMat = MakePoolMat("MapHalo_Select", poolShader, new Color32(255, 244, 186, 255), .72f, 1.95f);
@@ -378,6 +379,25 @@ namespace Horse.Gameplay
                         mapped[m] = mn.IndexOf("Accent", StringComparison.OrdinalIgnoreCase) >= 0 ? goldMat : bodyMat;
                     }
                     r.sharedMaterials = mapped;
+                }
+
+                // Soft projected blob shadow grounding MapKnightMarker on the frontier island plate
+                Shader shadowShader = (dreamTheme && dreamTheme.blobShadowShader) ? dreamTheme.blobShadowShader : Shader.Find("Horse/Ride Blob Shadow");
+                if (shadowShader)
+                {
+                    var sMat = new Material(shadowShader) { name = "MapKnightBlobShadow" };
+                    sMat.SetColor(ColorProp, new Color(.032f, .048f, .135f, .72f));
+                    sMat.SetFloat(FalloffProp, 1.95f);
+                    owned.Add(sMat);
+                    var shGo = new GameObject("MapKnightShadow");
+                    knightShadow = shGo.transform;
+                    knightShadow.SetParent(mapRoot, false);
+                    knightShadow.localRotation = Quaternion.Euler(90f, 126f, 0f);
+                    knightShadow.localScale = new Vector3(.96f, 1.54f, 1f);
+                    shGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
+                    var shR = shGo.AddComponent<MeshRenderer>();
+                    ConfigureRenderer(shR);
+                    shR.sharedMaterial = sMat;
                 }
             }
 
@@ -616,7 +636,9 @@ namespace Horse.Gameplay
                 Vector3 sockLocal = mapRoot.InverseTransformPoint(sockWorld);
                 float kBob = Mathf.Sin(clock * 3.1f) * .04f;
                 knightMarker.localPosition = sockLocal + new Vector3(0f, .02f + kBob, .08f);
-                knightMarker.localRotation = Quaternion.Euler(0f, -125f + Mathf.Sin(clock * 1.1f) * 14f, 0f);
+                knightMarker.localRotation = Quaternion.Euler(0f, 118f + Mathf.Sin(clock * 1.1f) * 12f, 0f);
+                if (knightShadow)
+                    knightShadow.localPosition = sockLocal + new Vector3(.22f, .026f, -.08f);
             }
 
             // Position glowing selection halo around selected island

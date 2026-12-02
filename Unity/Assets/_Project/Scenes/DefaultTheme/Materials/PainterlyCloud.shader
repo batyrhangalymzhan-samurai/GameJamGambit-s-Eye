@@ -2,11 +2,11 @@ Shader "Horse/Painterly Cloud"
 {
     Properties
     {
-        _LitColor ("Sunlit Cloud Color", Color) = (1.0, 0.90, 0.68, 1)
-        _MidColor ("Midtone Periwinkle Color", Color) = (0.61, 0.70, 0.89, 1)
-        _ShadowColor ("Cobalt Shadow Color", Color) = (0.13, 0.28, 0.65, 1)
-        _RimColor ("Golden Rim Color", Color) = (1.0, 0.90, 0.58, 1)
-        _HorizonColor ("Horizon Blend Color", Color) = (0.94, 0.78, 0.54, 1)
+        _LitColor ("Sunlit Cloud Color", Color) = (0.94, 0.85, 0.66, 1)
+        _MidColor ("Midtone Periwinkle Color", Color) = (0.56, 0.62, 0.78, 1)
+        _ShadowColor ("Cobalt Shadow Color", Color) = (0.14, 0.22, 0.46, 1)
+        _RimColor ("Golden Rim Color", Color) = (0.96, 0.86, 0.60, 1)
+        _HorizonColor ("Horizon Blend Color", Color) = (0.88, 0.74, 0.54, 1)
         _Opacity ("Edge Softness Weight", Range(0.1, 1.0)) = 0.90
         _Softness ("Edge Feathering", Range(0.05, 0.8)) = 0.46
         _CloudHeight ("Nominal Mesh Height", Range(1.0, 12.0)) = 5.2
@@ -59,6 +59,7 @@ Shader "Horse/Painterly Cloud"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS   : NORMAL;
+                half4  color      : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -68,6 +69,7 @@ Shader "Horse/Painterly Cloud"
                 float3 positionWS : TEXCOORD0;
                 half3  normalWS   : TEXCOORD1;
                 half   heightNorm : TEXCOORD2;
+                half   ao         : TEXCOORD3;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -83,8 +85,9 @@ Shader "Horse/Painterly Cloud"
                 output.positionCS = posInputs.positionCS;
                 output.positionWS = posInputs.positionWS;
                 output.normalWS = half3(normInputs.normalWS);
-                // SM_Cloud_01..04 have flat-cut bottom pivot at object-space y = 0
                 output.heightNorm = half(saturate(input.positionOS.y / max(0.5, float(_CloudHeight))));
+                // Blender SM_Cloud_01..04 bake soft billow-crease AO (0.45..1.0) into vertex RGB
+                output.ao = saturate(dot(input.color.rgb, half3(0.333h, 0.333h, 0.334h)));
                 return output;
             }
 
@@ -96,27 +99,26 @@ Shader "Horse/Painterly Cloud"
                 half3 V = normalize(half3(GetWorldSpaceViewDir(input.positionWS)));
                 half3 L = normalize(half3(_SunDir.xyz));
 
+                half ao = lerp(0.58h, 1.0h, saturate(input.ao));
                 half ndotv = saturate(dot(N, V));
-                half sunDot = saturate(dot(N, L) * 0.5h + 0.5h);
+                half sunDot = saturate(dot(N, L) * 0.58h + 0.42h);
 
-                // Ultra-fast analytical painterly Parrish cloud shading (ZERO FBM noise, ZERO alpha blend!):
-                //   - Sunlit upper crown = warm golden light
-                //   - Clean luminous periwinkle midtone (zero muddy beige)
-                //   - Cool Parrish cobalt-blue underside
-                half topFactor = saturate(input.heightNorm * 0.58h + saturate(N.y * 0.85h + 0.15h) * 0.42h);
-                half lightFactor = saturate(topFactor * 0.62h + sunDot * 0.38h);
+                // Painterly Parrish cloud shading sculpted by Blender's baked billow-crease AO (zero FBM, zero alpha!)
+                half topFactor = saturate(input.heightNorm * 0.56h + saturate(N.y * 0.85h + 0.15h) * 0.44h);
+                half lightFactor = saturate((topFactor * 0.58h + sunDot * 0.42h) * lerp(0.68h, 1.04h, ao));
 
-                half3 col = lerp(_ShadowColor.rgb, _MidColor.rgb, smoothstep(0.20h, 0.56h, lightFactor));
-                col = lerp(col, _LitColor.rgb, smoothstep(0.50h, 0.82h, lightFactor));
+                half3 col = lerp(_ShadowColor.rgb, _MidColor.rgb, smoothstep(0.18h, 0.56h, lightFactor));
+                col = lerp(col, _LitColor.rgb, smoothstep(0.50h, 0.84h, lightFactor));
+                col *= lerp(0.76h, 1.02h, ao);
 
-                // Warm backlit golden crest rim on sunlit upper edge
-                half upperMask = smoothstep(0.36h, 0.80h, topFactor) * smoothstep(0.40h, 0.80h, lightFactor);
-                half rim = pow(1.0h - ndotv, 1.9h) * upperMask;
-                col += _RimColor.rgb * (rim * 0.48h);
+                // Soft backlit golden crest rim on sunlit upper edge
+                half upperMask = smoothstep(0.38h, 0.82h, topFactor) * smoothstep(0.42h, 0.82h, lightFactor);
+                half rim = pow(1.0h - ndotv, 2.0h) * upperMask;
+                col += _RimColor.rgb * (rim * 0.40h);
 
-                // Soft atmospheric edge mist at grazing angles & far distance (feels softly painted while staying 100% opaque!)
-                half grazingMist = pow(1.0h - ndotv, 2.4h) * (0.28h * (1.0h - upperMask * 0.45h));
-                half distFog = half(saturate((input.positionWS.z - 20.0) / 28.0)) * 0.32h;
+                // Soft atmospheric edge mist & aerial haze in the distance
+                half grazingMist = pow(1.0h - ndotv, 2.4h) * (0.30h * (1.0h - upperMask * 0.45h));
+                half distFog = half(saturate((input.positionWS.z - 16.0) / 24.0)) * 0.44h;
                 col = lerp(col, _HorizonColor.rgb, saturate(grazingMist + distFog));
 
                 // Mimic phase twilight shift

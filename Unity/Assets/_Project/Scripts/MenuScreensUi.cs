@@ -572,7 +572,7 @@ namespace Horse.Gameplay
             int selStars = lp?.Stars ?? 0;
 
             mapCardTitle.text = string.Format(GameStrings.MapLevelHeaderFormat, sel + 1, selLvl.Title);
-            mapCardSub.text = string.Format(GameStrings.MapGoalFormat, selLvl.GoalRow);
+            mapCardSub.text = GameStrings.FormatMapGoal(selLvl.GoalType, selLvl.GoalTarget);
             if (!selUnlocked)
                 mapCardBest.text = GameStrings.MapLockedHint;
             else if (lp != null && lp.Completed)
@@ -671,11 +671,11 @@ namespace Horse.Gameplay
         }
 
         public void ShowLevelFailed(LevelDefinition level, int levelIndex, LevelResult res, RunSummary summary) =>
-            ShowLevelFailedValues(level, levelIndex, res.Reason, res.Distance, res.GoalRow, summary.Score,
+            ShowLevelFailedValues(level, levelIndex, res.Reason, res.GoalType, res.GoalProgress, res.GoalTarget, summary.Score,
                 summary.ReadCount + summary.FooledCount == 0 ? -1 : summary.GuessedPercent, summary.BluffCount, summary.StyleTitle);
 
         public void ShowLevelFailedValues(LevelDefinition level, int levelIndex, GameOverReason reason,
-            int distance, int goalRow, int score, int guessedPercent, int bluffs, string styleTitle)
+            LevelGoalType goalType, int goalProgress, int goalTarget, int score, int guessedPercent, int bluffs, string styleTitle)
         {
             failLevelSub.text = string.Format(GameStrings.MapLevelHeaderFormat, levelIndex + 1, level.Title);
             failReasonText.text = reason switch
@@ -685,9 +685,10 @@ namespace Horse.Gameplay
                 GameOverReason.Quit => GameStrings.FailReasonQuit,
                 _ => GameStrings.FailReasonGeneric
             };
-            int clampedDist = Mathf.Clamp(distance, 0, Mathf.Max(1, goalRow));
-            failProgText.text = string.Format(GameStrings.FailProgressFormat, clampedDist, goalRow);
-            failProgFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(clampedDist / (float)Mathf.Max(1, goalRow)), 1f);
+            int safeTarget = Mathf.Max(1, goalTarget);
+            int clampedProg = Mathf.Clamp(goalProgress, 0, safeTarget);
+            failProgText.text = GameStrings.FormatFailProgress(goalType, clampedProg, safeTarget);
+            failProgFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(clampedProg / (float)safeTarget), 1f);
 
             failScoreVal.text = score.ToString();
             failGuessedVal.text = guessedPercent < 0 ? GameStrings.MetricDash : $"{guessedPercent}%";

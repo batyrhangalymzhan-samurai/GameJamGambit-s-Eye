@@ -25,6 +25,7 @@ namespace Horse.Gameplay
         bool shotsOnly063;
         bool capture070;
         bool capture071;
+        bool capture072;
         string benchOutPath;
         HorseGame game;
         int recordedFrames;
@@ -45,6 +46,7 @@ namespace Horse.Gameplay
             bool is063 = false;
             bool is070 = false;
             bool is071 = false;
+            bool is072 = false;
             string benchPath = FindArg("--horse-bench=");
             if (string.IsNullOrEmpty(argDir))
             {
@@ -66,6 +68,11 @@ namespace Horse.Gameplay
                 argDir = FindArg("--horse-capture-071=");
                 is071 = !string.IsNullOrEmpty(argDir);
             }
+            if (string.IsNullOrEmpty(argDir))
+            {
+                argDir = FindArg("--horse-capture-072=");
+                is072 = !string.IsNullOrEmpty(argDir);
+            }
             if (string.IsNullOrEmpty(argDir) && string.IsNullOrEmpty(benchPath)) return;
             var go = new GameObject("HorseDemoCapture");
             DontDestroyOnLoad(go);
@@ -75,6 +82,7 @@ namespace Horse.Gameplay
             runner.shotsOnly063 = is063;
             runner.capture070 = is070;
             runner.capture071 = is071;
+            runner.capture072 = is072;
             runner.benchOutPath = benchPath;
         }
 
@@ -127,6 +135,12 @@ namespace Horse.Gameplay
             if (!string.IsNullOrEmpty(benchOutPath))
             {
                 yield return RunProfilerBenchmark();
+                Application.Quit(0);
+                yield break;
+            }
+            if (capture072)
+            {
+                yield return Capture072Showcase();
                 Application.Quit(0);
                 yield break;
             }
@@ -533,7 +547,7 @@ namespace Horse.Gameplay
 
                 if (!showedFail && t >= 13.00f)
                 {
-                    game.DemoShowLevelFailed(levelIndex: 6, distance: 64, score: 890, bluffs: 1, guessedPct: 58, styleTitle: "Осторожный");
+                    game.DemoShowLevelFailed(levelIndex: 6, progress: 64, score: 890, bluffs: 1, guessedPct: 58, styleTitle: "Осторожный");
                     showedFail = true;
                 }
                 if (showedFail && !shotFail && t >= 14.20f)
@@ -645,6 +659,51 @@ namespace Horse.Gameplay
             string report = sb.ToString();
             File.WriteAllText(benchOutPath, report);
             Debug.Log("[HorseBench]\n" + report);
+        }
+
+        IEnumerator Capture072Showcase()
+        {
+            // 1) Matched AFTER lighting shots (1:1 framing with 01-Before-Gameplay-Jelly, 02-Before-Gameplay-Honey, 03-Before-LevelMap!)
+            game.DemoSetLightQuality(false);
+            game.SetTilePreset(0);
+            game.DemoStartEndless(skipIntro: true);
+            yield return AdvanceMovesCleanly(5); // Odd move count lands Knight on a WHITE jelly tile -> blob shadow super clear!
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "04-After-Gameplay-Jelly.tga"));
+
+            game.SetTilePreset(1);
+            yield return AdvanceMovesCleanly(12); // Stays on odd parity -> warm HONEY tile with soft projected shadow!
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "05-After-Gameplay-Honey.tga"));
+
+            game.DemoSeedPreviewProgress(5);
+            game.DemoEnterLevelMap(focusIndex: 5, startScrollZ: 12.2f);
+            for (int w = 0; w < 18; w++) yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "06-After-LevelMap.tga"));
+
+            // 2) Core 0.6.1 Goal UI: Level 1 CollectMarks ("Собери 8 меток" + live bar) & Level 1 selected on Level Map
+            game.DemoEnterLevelMap(focusIndex: 0, startScrollZ: 0.0f);
+            for (int w = 0; w < 14; w++) yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "07a-LevelMap-CollectMarks-Goal.tga"));
+
+            game.SetTilePreset(0);
+            game.DemoStartLevel(0, skipIntro: true); // Level 1: CollectMarks (8 marks, no energy)
+            yield return AdvanceMovesCleanly(4);
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "07-Goal-CollectMarks-HUD.tga"));
+
+            // 3) Core 0.6.1 Goal UI: Level 4 ReachRow ("Дойди до ряда N" + energy bar)
+            game.DemoStartLevel(3, skipIntro: true); // Level 4: ReachRow (energy + Mimic)
+            yield return AdvanceMovesCleanly(4);
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "08-Goal-ReachRow-HUD.tga"));
+
+            // 4) Galaxy A06 «Лёгкий» quality tier: no post-processing, render scale 0.7, simplified clouds
+            game.DemoSetLightQuality(true);
+            for (int w = 0; w < 14; w++) yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "09-Light-Mode-A06.tga"));
+
+            // Also capture Settings modal showing «Лёгкий» selected
+            game.OpenSettings(true);
+            for (int w = 0; w < 6; w++) yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "10-Settings-Light-Mode.tga"));
+            game.OpenSettings(false);
         }
 
         IEnumerator Capture071Showcase()

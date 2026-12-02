@@ -38,22 +38,22 @@ namespace Horse.Gameplay
 
         public static TileSurfaceStyle CreateBlackJelly() => new TileSurfaceStyle
         {
-            baseColor = new Color32(2, 3, 9, 255),             // Deep near-obsidian core ("почти обсидиан")
-            sssColor = new Color32(30, 82, 224, 255),          // Sapphire-cobalt light transmission ONLY along thin edges
-            rimColor = new Color32(246, 226, 174, 255),        // Crisp sunlit translucent edge rim ("яркая кромка")
-            specColor = new Color32(255, 252, 242, 255),       // Wet obsidian-glass gelatin highlight
-            centerAlpha = 0.97f,                               // Solid deep near-obsidian core (zero pale sky bleed!)
-            edgeAlpha = 0.50f,                                 // Translucent light-catching rounded edges!
-            sssStrength = 0.95f,
-            sssWrap = 0.36f,
+            baseColor = new Color32(4, 6, 12, 255),            // Deep muted charcoal-obsidian core
+            sssColor = new Color32(34, 66, 152, 255),          // Muted slate-cobalt edge transmission (less neon!)
+            rimColor = new Color32(224, 206, 168, 255),        // Warm champagne sunlit bevel lip
+            specColor = new Color32(246, 240, 226, 255),       // Crisp wet obsidian catchlight
+            centerAlpha = 0.97f,
+            edgeAlpha = 0.54f,
+            sssStrength = 0.82f,
+            sssWrap = 0.34f,
             sssPower = 2.6f,
-            sssDistortion = 0.52f,
-            smoothness = 0.96f,
-            specStrength = 1.65f,
-            broadSpecStrength = 0.22f,
-            rimPower = 2.4f,
-            rimStrength = 0.92f,
-            envReflectStrength = 0.78f,
+            sssDistortion = 0.50f,
+            smoothness = 0.94f,
+            specStrength = 1.55f,
+            broadSpecStrength = 0.20f,
+            rimPower = 2.5f,
+            rimStrength = 0.78f,
+            envReflectStrength = 0.68f,
             viscosity = 0.06f,
             wobbleDurationScale = 1.28f,
             wobbleCyclesScale = 1.35f,
@@ -64,22 +64,22 @@ namespace Horse.Gameplay
 
         public static TileSurfaceStyle CreateWhiteJelly() => new TileSurfaceStyle
         {
-            baseColor = new Color32(252, 249, 242, 255),       // Rich creamy milky-white jelly ("молочное")
-            sssColor = new Color32(255, 244, 214, 255),        // Warm sunlit milky-opal edge glow
-            rimColor = new Color32(255, 255, 255, 255),        // Crisp bright wet liquid rim
-            specColor = new Color32(255, 255, 255, 255),       // Wet gelatin catchlight
-            centerAlpha = 0.92f,                               // Milky core (bright crisp contrast vs obsidian black!)
-            edgeAlpha = 0.48f,                                 // Translucent softly glowing bevel edges
-            sssStrength = 1.05f,
-            sssWrap = 0.52f,
-            sssPower = 2.2f,
-            sssDistortion = 0.48f,
-            smoothness = 0.95f,
-            specStrength = 1.45f,
-            broadSpecStrength = 0.26f,
-            rimPower = 2.2f,
-            rimStrength = 0.95f,
-            envReflectStrength = 0.68f,
+            baseColor = new Color32(236, 230, 218, 255),       // Warm muted alabaster-milk jelly (less glaring white)
+            sssColor = new Color32(232, 218, 190, 255),        // Soft sunlit parchment-opal edge glow
+            rimColor = new Color32(250, 244, 230, 255),        // Crisp warm sunlit rim
+            specColor = new Color32(255, 250, 238, 255),
+            centerAlpha = 0.93f,
+            edgeAlpha = 0.52f,
+            sssStrength = 0.88f,
+            sssWrap = 0.48f,
+            sssPower = 2.3f,
+            sssDistortion = 0.46f,
+            smoothness = 0.92f,
+            specStrength = 1.38f,
+            broadSpecStrength = 0.24f,
+            rimPower = 2.3f,
+            rimStrength = 0.80f,
+            envReflectStrength = 0.60f,
             viscosity = 0.08f,
             wobbleDurationScale = 1.28f,
             wobbleCyclesScale = 1.35f,
@@ -90,27 +90,27 @@ namespace Horse.Gameplay
 
         public static TileSurfaceStyle CreateAmberHoney() => new TileSurfaceStyle
         {
-            baseColor = new Color32(76, 20, 0, 255),           // Deep dark chestnut-amber core ("густой тёмно-янтарный в глубине")
-            sssColor = new Color32(255, 134, 8, 255),          // Glowing saturated light-amber edges ("светлый янтарь по краям")
-            rimColor = new Color32(255, 208, 74, 255),         // Luminous golden syrup edge rim
-            specColor = new Color32(255, 234, 156, 255),       // Wide wet viscous golden highlight ("широкий влажный блик")
-            centerAlpha = 0.96f,                               // Thick dense dark-amber core
-            edgeAlpha = 0.56f,                                 // Translucent bright light-amber edges
-            sssStrength = 0.96f,                               // Calibrated so ACES stays rich jewel amber
-            sssWrap = 0.68f,
-            sssPower = 2.0f,
-            sssDistortion = 0.56f,
-            smoothness = 0.82f,
-            specStrength = 1.20f,
-            broadSpecStrength = 0.90f,                         // Wide glossy wet syrupy sheen
-            rimPower = 1.9f,
-            rimStrength = 0.92f,
-            envReflectStrength = 0.68f,
+            baseColor = new Color32(68, 24, 4, 255),           // Deep smoked chestnut-amber core
+            sssColor = new Color32(214, 122, 28, 255),         // Refined warm honey-amber edges (less candy orange!)
+            rimColor = new Color32(240, 196, 98, 255),         // Warm sunlit golden honey lip
+            specColor = new Color32(252, 234, 178, 255),
+            centerAlpha = 0.96f,
+            edgeAlpha = 0.58f,
+            sssStrength = 0.86f,
+            sssWrap = 0.64f,
+            sssPower = 2.1f,
+            sssDistortion = 0.54f,
+            smoothness = 0.80f,
+            specStrength = 1.18f,
+            broadSpecStrength = 0.82f,
+            rimPower = 2.0f,
+            rimStrength = 0.80f,
+            envReflectStrength = 0.58f,
             viscosity = 0.88f,
-            wobbleDurationScale = 1.92f,                       // Visibly slower, thicker heavy honey undulation
-            wobbleCyclesScale = 0.62f,                         // Lazy thick frequency
-            wobbleDampingScale = 1.20f,                        // Viscous damping
-            wobbleAmplitudeScale = 1.24f,                      // Clearly visible thick slump
+            wobbleDurationScale = 1.92f,
+            wobbleCyclesScale = 0.62f,
+            wobbleDampingScale = 1.20f,
+            wobbleAmplitudeScale = 1.24f,
             jellyJiggleStrength = 0.45f
         };
     }
@@ -194,6 +194,7 @@ namespace Horse.Gameplay
         [Header("URP Post-Processing & Shaders")]
         public VolumeProfile postProcessProfile;
         public Shader lightPoolShader;
+        public Shader blobShadowShader;
         public Shader jellyTileShader;
         public Shader dreamMimicEyeShader;
 
