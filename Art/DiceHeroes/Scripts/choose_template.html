@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Выбор героя</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: #42384d; color: #fff3da; font: 600 16px/1.2 "Segoe UI", Tahoma, sans-serif; display: grid; grid-template-rows: 1fr auto; overflow: hidden; }
+  #stage { position: relative; min-height: 0; overflow: hidden; }
+  #stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
+  #stage video.on { visibility: visible; }
+  #hint { position: absolute; top: 12px; left: 0; right: 0; text-align: center; }
+  #go { position: absolute; right: 16px; bottom: 14px; padding: 10px 22px; font-size: 18px; background: #e0a52c; color: #2a1a08; }
+  #go:hover { background: #ffc93c; }
+  nav { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 10px 14px 12px; background: #2a2233; border-top: 4px solid #171019; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 3px solid #171019; border-radius: 12px; background: #4b3d5e; }
+  nav button { padding: 4px 2px 6px; font-size: clamp(11px, 1.6vw, 16px); white-space: nowrap; overflow: hidden; }
+  nav img { display: block; width: 100%; height: clamp(44px, 10.5vh, 96px); object-fit: contain; pointer-events: none; }
+  nav small { opacity: .75; font-weight: 400; }
+  nav button:hover { background: #5d4c75; }
+  button:focus-visible { outline: 3px solid #fff3da; outline-offset: 2px; }
+  nav button[aria-pressed="true"] { border-color: var(--c); color: var(--c); background: #352a42; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <p id="hint">Классы: клавиши 1–7. Ход по клеткам: пробел</p>
+  <button id="go" type="button">Ход</button>
+</div>
+<nav id="nav"></nav>
+<script>
+  const ICON = {{ICONS}}, CLIP = {{CLIPS}};
+  // transformation: frames 1-96, idle loop: 97-288, 30 fps
+  const IDLE = 96 / 30;
+  const HEROES = [
+    ['Fighter', 'Воин', '#ffd9b0', 'd10'], ['Bard', 'Бард', '#ffe14a', 'd8'], ['Wizard', 'Волшебник', '#ff9d7a', 'd6'], ['Druid', 'Друид', '#b6f06a', 'd8'],
+    ['Warlock', 'Колдун', '#ff9a1f', 'd8'], ['Ranger', 'Следопыт', '#d8f08a', 'd%'], ['Sorcerer', 'Чародей', '#7df4ff', 'd6'],
+  ];
+  const DICE = [['D4', 'd4'], ['D6', 'd6'], ['D8', 'd8'], ['D10', 'd10'], ['D100', 'd%'], ['D12', 'd12'], ['D20', 'd20']];
+  const stage = document.getElementById('stage'), nav = document.getElementById('nav'), go = document.getElementById('go');
+  const videos = {}, buttons = {};
+  let hero = null, walking = false;
+
+  function show(clip) {
+    if (!videos[clip]) {
+      const v = document.createElement('video');
+      v.src = CLIP[clip];
+      v.muted = true; v.playsInline = true;
+      if (clip.startsWith('Walk')) v.loop = true;
+      else v.onended = () => { v.currentTime = IDLE; v.play(); };
+      stage.prepend(v);
+      videos[clip] = v;
+    }
+    for (const k in videos) if (k !== clip) { videos[k].classList.remove('on'); videos[k].pause(); }
+    const v = videos[clip];
+    v.currentTime = 0;
+    v.classList.add('on');
+    v.play();
+  }
+  function choose(id, walk) {
+    hero = id;
+    walking = walk;
+    for (const k in buttons) buttons[k].setAttribute('aria-pressed', String(k === id));
+    const isDie = id[0] === 'D' && id !== 'Druid';
+    go.hidden = isDie;
+    go.textContent = walk ? 'Превращение' : 'Ход';
+    show((walk || isDie ? 'Walk_' : 'Transform_') + id);
+  }
+  function add(id, label, color, pick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.style.setProperty('--c', color);
+    b.innerHTML = `<img src="${ICON[id]}" alt="">${label}`;
+    b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => { pick(); b.blur(); };
+    nav.append(b);
+    buttons[id] = b;
+  }
+  for (const [id, name, color, die] of HEROES) add(id, `${name} <small>${die}</small>`, color, () => choose(id, false));
+  for (const [id, name] of DICE) add(id, name, '#ffc93c', () => choose(id, true));
+  go.onclick = () => { choose(hero, !walking); go.blur(); };
+  choose('D20', true);
+  addEventListener('keydown', e => {
+    if (e.key === ' ' && !go.hidden && document.activeElement === document.body) { e.preventDefault(); choose(hero, !walking); }
+    const h = HEROES[+e.key - 1];
+    if (h) choose(h[0], false);
+  });
+</script>
+</body>
+</html>
