@@ -14,7 +14,7 @@ namespace Horse.Intro
 
         [SerializeField] ThemeData dream;
         [SerializeField] GameObject heroModel;
-        [SerializeField] AnimationClip hop;
+        [SerializeField] AnimationClip hop, settle;
         [SerializeField] Shader skyShader, shadowShader, glowShader;
         [SerializeField] AudioClip score;
         [SerializeField] Texture2D titleArt;
@@ -50,9 +50,6 @@ namespace Horse.Intro
 
         void Awake()
         {
-#if UNITY_EDITOR
-            IntroHeroBinding.Resolve(ref heroModel, ref hop);
-#endif
             previousRate = Application.targetFrameRate;
             Application.targetFrameRate = 60;
             lightTier = Application.isMobilePlatform &&
@@ -201,17 +198,18 @@ namespace Horse.Intro
             float u3 = ApexTime(Mathf.InverseLerp(LastLift, LastContact, time));
             float lift = .66f * Arc(u1) + .78f * Arc(u2) + 1.22f * Arc(u3);
             Vector3 foot = Ground(time);
-            float contact = Mathf.Max(Impact(time - FirstContact), Mathf.Max(Impact(time - SecondContact), Impact(time - LastContact)));
-            float gather = Gather(time, FirstLift) + Gather(time, SecondLift) + Gather(time, LastLift);
-            rider.position = foot + Vector3.up * (lift - .08f * contact);
-            float squash = 1 - .14f * gather - .13f * contact + .055f * lift;
-            rider.localScale = new Vector3(1 / Mathf.Sqrt(squash), squash, 1 / Mathf.Sqrt(squash));
+            float contact = Impact(time - FirstContact) + Impact(time - SecondContact) + Impact(time - LastContact);
+            // Match the tile top, including both its dip and compression.
+            rider.position = foot + Vector3.up * (lift - (.08f + .30f * .14f) * contact);
             float yaw = 14 - 36 * Ease(1.76f, 2.36f, time) + 48 * Ease(2.92f, 4.46f, time);
             rider.rotation = Quaternion.Euler(-6 * Mathf.Sin(u1 * 2 * Mathf.PI) - 8 * Mathf.Sin(u3 * 2 * Mathf.PI), yaw, 0);
-            if (hop)
+            if (heroModel && hop)
+                AnimateHero(time, u1, u2, u3);
+            else
             {
-                float phase = time < SecondLift ? u1 : time < LastLift ? u2 : u3;
-                hop.SampleAnimation(model, phase * hop.length);
+                float gather = Gather(time, FirstLift) + Gather(time, SecondLift) + Gather(time, LastLift);
+                float squash = 1 - .14f * gather - .13f * contact + .055f * lift;
+                rider.localScale = new Vector3(1 / Mathf.Sqrt(squash), squash, 1 / Mathf.Sqrt(squash));
             }
 
             // The camera tracks its own eased rail, independent of the piece's airborne velocity.
@@ -245,6 +243,32 @@ namespace Horse.Intro
             titles.alpha = Ease(6.88f, 7.32f, time);
             SetBlack(Mathf.Max(1 - Ease(0, .8f, time), Ease(8.30f, Duration, time)));
         }
+
+        void AnimateHero(float time, float first, float second, float last)
+        {
+            const float secondGather = SecondLift - .10f;
+            const float lastGather = LastLift - .09f;
+            const float settleAt = LastContact + .16f;
+            if (time >= settleAt && settle)
+            {
+                settle.SampleAnimation(model, Mathf.Min(time - settleAt, settle.length));
+                return;
+            }
+
+            // The FBX take lifts at frame 7 and contacts at 24 of 36.
+            // Only the airborne section uses the slow-motion trajectory clock.
+            float frame;
+            if (time < secondGather)
+                frame = HopFrame(time, FirstLift - .12f, FirstLift, first, FirstContact, secondGather);
+            else if (time < lastGather)
+                frame = HopFrame(time, secondGather, SecondLift, second, SecondContact, lastGather);
+            else
+                frame = HopFrame(time, lastGather, LastLift, last, LastContact, settleAt);
+            hop.SampleAnimation(model, frame / 36f * hop.length);
+        }
+
+        static float HopFrame(float t, float gather, float lift, float flight, float contact, float rest) =>
+            7 * Mathf.InverseLerp(gather, lift, t) + 17 * flight + 12 * Mathf.InverseLerp(contact, rest, t);
 
         static float Gather(float t, float lift) =>
             Ease(lift - .16f, lift - .045f, t) * (1 - Ease(lift - .045f, lift + .06f, t));

@@ -34,6 +34,7 @@ EXPECT = {
     "SM_Wall.fbx": ((0, 1000), ["SM_Wall"], "centre"),
     "SM_Torch.fbx": ((0, 1000), ["SM_Torch", "SM_Torch_Flame"], "wall"),
     "SM_Knight.fbx": ((3000, 5000), ["SM_Knight", "SM_Knight_Body"], "base"),
+    "SM_Knight_Hero.fbx": ((15000, 25000), ["SM_Knight_Hero", "SM_Knight_Hero_Body"], "base"),
     "SM_Column.fbx": ((0, 1000), ["SM_Column"], "centre"),
     "SM_Bridge_Edge.fbx": ((0, 1000), ["SM_Bridge_Edge"], "deck"),
     "SM_Sarcophagus.fbx": ((0, 1000), ["SM_Sarcophagus", "SM_Sarcophagus_Candles"], "base"),
@@ -53,7 +54,7 @@ EXPECT = {
     "SM_Star.fbx": ((20, 200), ["SM_Star"], "centre"),
 }
 # Files that must carry baked ambient occlusion in a vertex colour (RGB = AO, linear).
-AO_FILES = {"SM_Knight.fbx", "SM_Tile_Soft.fbx", "SM_Tile_Mimic.fbx", "SM_Tile_Mimic_Dream_Eyelid.fbx",
+AO_FILES = {"SM_Knight.fbx", "SM_Knight_Hero.fbx", "SM_Tile_Soft.fbx", "SM_Tile_Mimic.fbx", "SM_Tile_Mimic_Dream_Eyelid.fbx",
             "SM_Tile_Mimic_Dream_Maw.fbx", "SM_Island_01.fbx", "SM_Island_02.fbx", "SM_Island_03.fbx",
             "SM_Cloud_01.fbx", "SM_Cloud_02.fbx", "SM_Cloud_03.fbx", "SM_Cloud_04.fbx",
             "SM_LevelIsland.fbx", "SM_LevelIsland_Boss.fbx", "SM_LevelPath.fbx", "SM_Star.fbx"}
@@ -267,8 +268,29 @@ def game_view_surface():
     return hits
 
 
+def hero_poses():
+    """Sample both actions explicitly: an FBX import activates only one of the takes."""
+    body = bpy.data.objects["SM_Knight_Hero_Body"]
+    check(body.parent.animation_data is None, "Hero root has no animation")
+    check(all(p.use_smooth for p in body.data.polygons), "Hero has smooth normals")
+    takes = {a.name.split("|")[-1]: a for a in bpy.data.actions}
+    lengths = {"A_Knight_Hop": 36, "A_Knight_Settle": 48}
+    check(set(takes) == set(lengths), "Hero takes %s" % list(takes))
+    poses = {}
+    for take, frames in lengths.items():
+        action = takes[take]
+        start, end = action.frame_range
+        check(abs(end-start-frames) < .001, "%s: %d frames at 60 fps" % (take, frames))
+        body.animation_data.action = action
+        body.animation_data.action_slot = action.slots[0]
+        poses[take] = sample_parts([body.name], range(frames+1), round(start))
+    return poses
+
+
 def main():
     mimic_design_checks()
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(H.SOURCE_DIR, "SM_Knight_Hero.blend"))
+    hero = hero_poses()
     references = {}  # reference poses from the source files
     for fname, (blend, _, _, _, frames) in ANIMS.items():
         bpy.ops.wm.open_mainfile(filepath=os.path.join(H.SOURCE_DIR, blend))
@@ -335,10 +357,15 @@ def main():
             xs = [o.matrix_world.translation.x for o in sockets]
             check(len(xs) == 3 and xs[0] > xs[1] > xs[2],
                   "star sockets 1-2-3 run left to right as the game camera sees them (+X is left)")
-        if fname == "SM_Knight.fbx":
+        if fname in ("SM_Knight.fbx", "SM_Knight_Hero.fbx"):
             check(abs(hi.z - 1.24) < 0.03, "height %.3f m (1.24 agreed)" % hi.z)
             check(hi.y > 0 > lo.y and abs(lo.y) > abs(hi.y) - 0.1,
                   "head toward -Y (front y=%.3f, back y=%.3f)" % (lo.y, hi.y))
+        if fname == "SM_Knight_Hero.fbx":
+            check(mats == ["M_Knight_Accent", "M_Knight_Body"], "Hero ivory and gold")
+            for take, poses in hero_poses().items():
+                error = max((pos - hero[take][k]).length for k, pos in poses.items())
+                check(error < .001, "%s poses match source (max error %.5f m)" % (take, error))
         if fname.startswith("SM_Tile"):
             check(abs(size.x - 1) < 1e-3 and abs(size.y - 1) < 1e-3, "1 x 1 m footprint")
             check(abs(hi.z - H.TILE_H) < 0.03, "top at %.3f m (tile height 0.3)" % hi.z)

@@ -1115,7 +1115,7 @@ def descendants(ob):
 
 
 # ----------------------------------------------------------------------------- export / save
-def export_fbx(roots, filename, animated=False, take_name=None):
+def export_fbx(roots, filename, animated=False, take_name=None, all_actions=False):
     """Export roots (+ children) to MODELS_DIR/filename with the project FBX settings.
     Roots are moved to the origin for the export (pivot = bottom centre)."""
     os.makedirs(MODELS_DIR, exist_ok=True)
@@ -1149,7 +1149,7 @@ def export_fbx(roots, filename, animated=False, take_name=None):
             use_tspace=False, colors_type='LINEAR', use_custom_props=False,
             add_leaf_bones=False,
             bake_anim=animated, bake_anim_use_all_bones=False,
-            bake_anim_use_nla_strips=False, bake_anim_use_all_actions=False,
+            bake_anim_use_nla_strips=False, bake_anim_use_all_actions=all_actions,
             bake_anim_force_startend_keying=True, bake_anim_step=1.0,
             # > 0 so constant channels (e.g. the never-animated root) are dropped: a root curve
             # would pin the tile's position in Unity. Small, so the moving keys stay exact.

@@ -149,8 +149,9 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::Horse.Intro.IntroDirector
   dream: {fileID: 11400000, guid: 0d3a453dbc42d49a694e2b89c737752a, type: 2}
-  heroModel: {fileID: 0}
-  hop: {fileID: 0}
+  heroModel: {fileID: 919132149155446097, guid: fa82cb4e690714318a835d9be4c373c0, type: 3}
+  hop: {fileID: 4149434426369544005, guid: fa82cb4e690714318a835d9be4c373c0, type: 3}
+  settle: {fileID: 3823458671664476841, guid: fa82cb4e690714318a835d9be4c373c0, type: 3}
   skyShader: {fileID: 4800000, guid: d472b8424c10477d97d97f8f84c0e300, type: 3}
   shadowShader: {fileID: 4800000, guid: 344c98265f63438da697d7d32f7598cf, type: 3}
   glowShader: {fileID: 4800000, guid: fefbce1701a945d1bbac5a7f99b61f6f, type: 3}

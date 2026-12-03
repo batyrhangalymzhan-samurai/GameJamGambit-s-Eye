@@ -231,10 +231,11 @@ namespace Horse.Intro
                 if (day > 0) clouds[i].position = cloudPositions[i] + Vector3.right * (t * (.037f + .012f * (i % 3)));
             }
             key.color = Color.Lerp(theme.sunlight, Color.white, mono);
+            key.intensity = Mathf.Lerp(1.2f, .76f, mono);
             porcelain.SetColor("_Color", Color.Lerp(theme.knightBodyColor, Color.white, mono));
             gold.SetColor("_Color", Color.Lerp(theme.knightAccentColor, Color.white, mono));
-            porcelain.SetColor("_EmissionColor", Color.white * (.15f * mono));
-            gold.SetColor("_EmissionColor", Color.white * (.15f * mono));
+            porcelain.SetColor("_EmissionColor", Color.white * (.06f * mono));
+            gold.SetColor("_EmissionColor", Color.white * (.06f * mono));
             gold.SetFloat("_Metallic", .52f * (1 - mono));
             Color rim = Color.Lerp(theme.knightRimColor, Color.white, mono);
             porcelain.SetColor("_RimColor", rim);
