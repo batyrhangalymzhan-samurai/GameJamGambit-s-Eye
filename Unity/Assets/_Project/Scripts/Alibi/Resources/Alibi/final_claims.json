@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "claims": [
+    { "id": "eye_captain_alone", "text": "Капитан один решил запечатать Сердце.", "alibiTag": "captain_alone_decided" },
+    { "id": "eye_first_descent", "text": "До этого спуска вы никогда не входили в подземелье.", "alibiTag": "first_descent" },
+    { "id": "eye_perfect_prediction", "text": "Мои предсказания не ошибаются: каждый ваш выбор заранее известен.", "alibiTag": "eye_infallible" }
+  ]
+}

@@ -1,0 +1,1110 @@
+{
+  "formatVersion": 1,
+  "chapterId": "campaign_route",
+  "chapterNumber": 0,
+  "title": "Gambit’s Eye — экспедиция семерых",
+  "entryNodeId": "gallery",
+  "nodes": [
+    {
+      "id": "gallery",
+      "title": "Глава I — Галерея предсказаний",
+      "text": "Семь фигур на фреске похожи на вас. Плиты меняют порядок: Глаз учится вашим привычкам.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [],
+      "nextNodeId": "run_gallery"
+    },
+    {
+      "id": "run_gallery",
+      "title": "Галерея: первый проход",
+      "text": "Каждая собранная метка станет монетой для Аукциона.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [],
+      "nextNodeId": "market",
+      "kind": "run",
+      "runLevelId": "story-gallery"
+    },
+    {
+      "id": "market",
+      "title": "Глава II — Рынок последнего шанса",
+      "text": "Клинк раскладывает три лота под синими факелами. Глаз уже готовит ставки.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [],
+      "nextNodeId": "run_after_market",
+      "kind": "auction"
+    },
+    {
+      "id": "run_after_market",
+      "title": "Маршрут, которого нет на стенах",
+      "text": "Карта с Аукциона может открыть прогнозы Глаза в этом забеге.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [],
+      "nextNodeId": "doors",
+      "kind": "run",
+      "runLevelId": "story-market"
+    },
+    {
+      "id": "doors",
+      "title": "Глава III — Семь испытаний, один зал",
+      "text": "Семь дверей открывают личные воспоминания. Чтобы изменить обряд, нужно собрать и открыть хотя бы четыре карты показаний.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [
+        {
+          "id": "together",
+          "text": "Выслушать друг друга",
+          "nextNodeId": "trial_Fighter"
+        },
+        {
+          "id": "leave",
+          "text": "Пройти мимо дверей",
+          "effects": [
+            {
+              "type": "unity",
+              "delta": -20
+            }
+          ],
+          "nextNodeId": "infirmary"
+        }
+      ]
+    },
+    {
+      "id": "trial_Fighter",
+      "title": "Глава III — Щит, который не удержал",
+      "text": "Мой щит был рычагом печати. Я помог закрыть Сердце, считая, что команда уже согласилась.",
+      "speaker": "Воин",
+      "portrait": "Fighter",
+      "choices": [
+        {
+          "id": "share",
+          "text": "Открыть воспоминание команде",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Fighter",
+              "hero": "Fighter",
+              "title": "Щит, который не удержал",
+              "claim": "Мой щит был рычагом печати. Я помог закрыть Сердце, считая, что команда уже согласилась.",
+              "alibiTag": "shared_oath",
+              "contradictsTag": "captain_alone_decided",
+              "shared": true
+            },
+            {
+              "type": "addClue",
+              "id": "clue_Fighter",
+              "title": "Щит, который не удержал",
+              "description": "Мой щит был рычагом печати. Я помог закрыть Сердце, считая, что команда уже согласилась.",
+              "alibiTag": "shared_oath",
+              "contradictsTag": "captain_alone_decided"
+            }
+          ],
+          "roll": {
+            "hero": "Fighter",
+            "skill": "Force",
+            "useAlgorithmModifier": true
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Воспоминание даётся болезненно, но фрагмент правды остаётся у команды.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Fighter",
+                  "delta": 20
+                }
+              ]
+            },
+            "fail": {
+              "text": "Глаз искажает увиденное. Вы всё равно сохраняете показание.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Fighter",
+                  "delta": 12
+                }
+              ]
+            },
+            "cost": {
+              "text": "Вы вспоминаете правду ценой тревоги.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Fighter",
+                  "delta": 6
+                }
+              ]
+            },
+            "success": {
+              "text": "Вы узнаёте собственную память и делитесь ею."
+            },
+            "high": {
+              "text": "Команда поддерживает вас. Прогноз Глаза не сбывается.",
+              "effects": [
+                {
+                  "type": "unity",
+                  "delta": 3
+                }
+              ]
+            },
+            "crit": {
+              "text": "Семеро слышат друг друга вместо голоса Глаза.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Fighter",
+                  "delta": -10
+                },
+                {
+                  "type": "unity",
+                  "delta": 5
+                }
+              ]
+            }
+          },
+          "nextNodeId": "trial_Bard"
+        },
+        {
+          "id": "hide",
+          "text": "Сохранить воспоминание при себе",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Fighter",
+              "hero": "Fighter",
+              "title": "Щит, который не удержал",
+              "claim": "Мой щит был рычагом печати. Я помог закрыть Сердце, считая, что команда уже согласилась.",
+              "alibiTag": "shared_oath",
+              "contradictsTag": "captain_alone_decided",
+              "shared": false
+            },
+            {
+              "type": "unity",
+              "delta": -5
+            }
+          ],
+          "nextNodeId": "trial_Bard"
+        },
+        {
+          "id": "skip",
+          "text": "Не открывать эту дверь",
+          "effects": [
+            {
+              "type": "unity",
+              "delta": -3
+            }
+          ],
+          "nextNodeId": "trial_Bard"
+        }
+      ],
+      "hero": "Fighter",
+      "kind": "trial"
+    },
+    {
+      "id": "trial_Bard",
+      "title": "Глава III — Песня седьмого имени",
+      "text": "В песне звучали все семь имён. Мы дали общую клятву перед печатью.",
+      "speaker": "Бард",
+      "portrait": "Bard",
+      "choices": [
+        {
+          "id": "share",
+          "text": "Открыть воспоминание команде",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Bard",
+              "hero": "Bard",
+              "title": "Песня седьмого имени",
+              "claim": "В песне звучали все семь имён. Мы дали общую клятву перед печатью.",
+              "alibiTag": "shared_oath",
+              "contradictsTag": "captain_alone_decided",
+              "shared": true
+            },
+            {
+              "type": "addClue",
+              "id": "clue_Bard",
+              "title": "Песня седьмого имени",
+              "description": "В песне звучали все семь имён. Мы дали общую клятву перед печатью.",
+              "alibiTag": "shared_oath",
+              "contradictsTag": "captain_alone_decided"
+            }
+          ],
+          "roll": {
+            "hero": "Bard",
+            "skill": "Persuasion",
+            "useAlgorithmModifier": true
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Воспоминание даётся болезненно, но фрагмент правды остаётся у команды.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Bard",
+                  "delta": 20
+                }
+              ]
+            },
+            "fail": {
+              "text": "Глаз искажает увиденное. Вы всё равно сохраняете показание.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Bard",
+                  "delta": 12
+                }
+              ]
+            },
+            "cost": {
+              "text": "Вы вспоминаете правду ценой тревоги.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Bard",
+                  "delta": 6
+                }
+              ]
+            },
+            "success": {
+              "text": "Вы узнаёте собственную память и делитесь ею."
+            },
+            "high": {
+              "text": "Команда поддерживает вас. Прогноз Глаза не сбывается.",
+              "effects": [
+                {
+                  "type": "unity",
+                  "delta": 3
+                }
+              ]
+            },
+            "crit": {
+              "text": "Семеро слышат друг друга вместо голоса Глаза.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Bard",
+                  "delta": -10
+                },
+                {
+                  "type": "unity",
+                  "delta": 5
+                }
+              ]
+            }
+          },
+          "nextNodeId": "trial_Wizard"
+        },
+        {
+          "id": "hide",
+          "text": "Сохранить воспоминание при себе",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Bard",
+              "hero": "Bard",
+              "title": "Песня седьмого имени",
+              "claim": "В песне звучали все семь имён. Мы дали общую клятву перед печатью.",
+              "alibiTag": "shared_oath",
+              "contradictsTag": "captain_alone_decided",
+              "shared": false
+            },
+            {
+              "type": "unity",
+              "delta": -5
+            }
+          ],
+          "nextNodeId": "trial_Wizard"
+        },
+        {
+          "id": "skip",
+          "text": "Не открывать эту дверь",
+          "effects": [
+            {
+              "type": "unity",
+              "delta": -3
+            }
+          ],
+          "nextNodeId": "trial_Wizard"
+        }
+      ],
+      "hero": "Bard",
+      "kind": "trial"
+    },
+    {
+      "id": "trial_Wizard",
+      "title": "Глава III — Формула невозможного",
+      "text": "Глаз строит вероятностный расчёт. В созданных мной печатях осталась лазейка для изменения условия обряда.",
+      "speaker": "Волшебник",
+      "portrait": "Wizard",
+      "choices": [
+        {
+          "id": "share",
+          "text": "Открыть воспоминание команде",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Wizard",
+              "hero": "Wizard",
+              "title": "Формула невозможного",
+              "claim": "Глаз строит вероятностный расчёт. В созданных мной печатях осталась лазейка для изменения условия обряда.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible",
+              "shared": true
+            },
+            {
+              "type": "addClue",
+              "id": "clue_Wizard",
+              "title": "Формула невозможного",
+              "description": "Глаз строит вероятностный расчёт. В созданных мной печатях осталась лазейка для изменения условия обряда.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible"
+            }
+          ],
+          "roll": {
+            "hero": "Wizard",
+            "skill": "Analysis",
+            "useAlgorithmModifier": true
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Воспоминание даётся болезненно, но фрагмент правды остаётся у команды.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Wizard",
+                  "delta": 20
+                }
+              ]
+            },
+            "fail": {
+              "text": "Глаз искажает увиденное. Вы всё равно сохраняете показание.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Wizard",
+                  "delta": 12
+                }
+              ]
+            },
+            "cost": {
+              "text": "Вы вспоминаете правду ценой тревоги.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Wizard",
+                  "delta": 6
+                }
+              ]
+            },
+            "success": {
+              "text": "Вы узнаёте собственную память и делитесь ею."
+            },
+            "high": {
+              "text": "Команда поддерживает вас. Прогноз Глаза не сбывается.",
+              "effects": [
+                {
+                  "type": "unity",
+                  "delta": 3
+                }
+              ]
+            },
+            "crit": {
+              "text": "Семеро слышат друг друга вместо голоса Глаза.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Wizard",
+                  "delta": -10
+                },
+                {
+                  "type": "unity",
+                  "delta": 5
+                }
+              ]
+            }
+          },
+          "nextNodeId": "trial_Druid"
+        },
+        {
+          "id": "hide",
+          "text": "Сохранить воспоминание при себе",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Wizard",
+              "hero": "Wizard",
+              "title": "Формула невозможного",
+              "claim": "Глаз строит вероятностный расчёт. В созданных мной печатях осталась лазейка для изменения условия обряда.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible",
+              "shared": false
+            },
+            {
+              "type": "unity",
+              "delta": -5
+            }
+          ],
+          "nextNodeId": "trial_Druid"
+        },
+        {
+          "id": "skip",
+          "text": "Не открывать эту дверь",
+          "effects": [
+            {
+              "type": "unity",
+              "delta": -3
+            }
+          ],
+          "nextNodeId": "trial_Druid"
+        }
+      ],
+      "hero": "Wizard",
+      "kind": "trial"
+    },
+    {
+      "id": "trial_Druid",
+      "title": "Глава III — Корни под камнем",
+      "text": "Корни питаются воспоминаниями. В них повторяются образы нашей первой экспедиции: мы уже были здесь.",
+      "speaker": "Друид",
+      "portrait": "Druid",
+      "choices": [
+        {
+          "id": "share",
+          "text": "Открыть воспоминание команде",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Druid",
+              "hero": "Druid",
+              "title": "Корни под камнем",
+              "claim": "Корни питаются воспоминаниями. В них повторяются образы нашей первой экспедиции: мы уже были здесь.",
+              "alibiTag": "earlier_expedition",
+              "contradictsTag": "first_descent",
+              "shared": true
+            },
+            {
+              "type": "addClue",
+              "id": "clue_Druid",
+              "title": "Корни под камнем",
+              "description": "Корни питаются воспоминаниями. В них повторяются образы нашей первой экспедиции: мы уже были здесь.",
+              "alibiTag": "earlier_expedition",
+              "contradictsTag": "first_descent"
+            }
+          ],
+          "roll": {
+            "hero": "Druid",
+            "skill": "Insight",
+            "useAlgorithmModifier": true
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Воспоминание даётся болезненно, но фрагмент правды остаётся у команды.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Druid",
+                  "delta": 20
+                }
+              ]
+            },
+            "fail": {
+              "text": "Глаз искажает увиденное. Вы всё равно сохраняете показание.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Druid",
+                  "delta": 12
+                }
+              ]
+            },
+            "cost": {
+              "text": "Вы вспоминаете правду ценой тревоги.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Druid",
+                  "delta": 6
+                }
+              ]
+            },
+            "success": {
+              "text": "Вы узнаёте собственную память и делитесь ею."
+            },
+            "high": {
+              "text": "Команда поддерживает вас. Прогноз Глаза не сбывается.",
+              "effects": [
+                {
+                  "type": "unity",
+                  "delta": 3
+                }
+              ]
+            },
+            "crit": {
+              "text": "Семеро слышат друг друга вместо голоса Глаза.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Druid",
+                  "delta": -10
+                },
+                {
+                  "type": "unity",
+                  "delta": 5
+                }
+              ]
+            }
+          },
+          "nextNodeId": "trial_Warlock"
+        },
+        {
+          "id": "hide",
+          "text": "Сохранить воспоминание при себе",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Druid",
+              "hero": "Druid",
+              "title": "Корни под камнем",
+              "claim": "Корни питаются воспоминаниями. В них повторяются образы нашей первой экспедиции: мы уже были здесь.",
+              "alibiTag": "earlier_expedition",
+              "contradictsTag": "first_descent",
+              "shared": false
+            },
+            {
+              "type": "unity",
+              "delta": -5
+            }
+          ],
+          "nextNodeId": "trial_Warlock"
+        },
+        {
+          "id": "skip",
+          "text": "Не открывать эту дверь",
+          "effects": [
+            {
+              "type": "unity",
+              "delta": -3
+            }
+          ],
+          "nextNodeId": "trial_Warlock"
+        }
+      ],
+      "hero": "Druid",
+      "kind": "trial"
+    },
+    {
+      "id": "trial_Warlock",
+      "title": "Глава III — Договор без подписи",
+      "text": "Покровитель — отделённая нами часть Глаза, способная сомневаться в его приказах. Его версия событий не является полной правдой.",
+      "speaker": "Колдун",
+      "portrait": "Warlock",
+      "choices": [
+        {
+          "id": "share",
+          "text": "Открыть воспоминание команде",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Warlock",
+              "hero": "Warlock",
+              "title": "Договор без подписи",
+              "claim": "Покровитель — отделённая нами часть Глаза, способная сомневаться в его приказах. Его версия событий не является полной правдой.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible",
+              "shared": true
+            },
+            {
+              "type": "addClue",
+              "id": "clue_Warlock",
+              "title": "Договор без подписи",
+              "description": "Покровитель — отделённая нами часть Глаза, способная сомневаться в его приказах. Его версия событий не является полной правдой.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible"
+            }
+          ],
+          "roll": {
+            "hero": "Warlock",
+            "skill": "Occult",
+            "useAlgorithmModifier": true
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Воспоминание даётся болезненно, но фрагмент правды остаётся у команды.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Warlock",
+                  "delta": 20
+                }
+              ]
+            },
+            "fail": {
+              "text": "Глаз искажает увиденное. Вы всё равно сохраняете показание.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Warlock",
+                  "delta": 12
+                }
+              ]
+            },
+            "cost": {
+              "text": "Вы вспоминаете правду ценой тревоги.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Warlock",
+                  "delta": 6
+                }
+              ]
+            },
+            "success": {
+              "text": "Вы узнаёте собственную память и делитесь ею."
+            },
+            "high": {
+              "text": "Команда поддерживает вас. Прогноз Глаза не сбывается.",
+              "effects": [
+                {
+                  "type": "unity",
+                  "delta": 3
+                }
+              ]
+            },
+            "crit": {
+              "text": "Семеро слышат друг друга вместо голоса Глаза.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Warlock",
+                  "delta": -10
+                },
+                {
+                  "type": "unity",
+                  "delta": 5
+                }
+              ]
+            }
+          },
+          "nextNodeId": "trial_Ranger"
+        },
+        {
+          "id": "hide",
+          "text": "Сохранить воспоминание при себе",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Warlock",
+              "hero": "Warlock",
+              "title": "Договор без подписи",
+              "claim": "Покровитель — отделённая нами часть Глаза, способная сомневаться в его приказах. Его версия событий не является полной правдой.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible",
+              "shared": false
+            },
+            {
+              "type": "unity",
+              "delta": -5
+            }
+          ],
+          "nextNodeId": "trial_Ranger"
+        },
+        {
+          "id": "skip",
+          "text": "Не открывать эту дверь",
+          "effects": [
+            {
+              "type": "unity",
+              "delta": -3
+            }
+          ],
+          "nextNodeId": "trial_Ranger"
+        }
+      ],
+      "hero": "Warlock",
+      "kind": "trial"
+    },
+    {
+      "id": "trial_Ranger",
+      "title": "Глава III — Следы, ведущие назад",
+      "text": "Следы семи костей идут вверх. Они старше нынешнего спуска, а царапины на стенах — наши собственные метки.",
+      "speaker": "Следопыт",
+      "portrait": "Ranger",
+      "choices": [
+        {
+          "id": "share",
+          "text": "Открыть воспоминание команде",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Ranger",
+              "hero": "Ranger",
+              "title": "Следы, ведущие назад",
+              "claim": "Следы семи костей идут вверх. Они старше нынешнего спуска, а царапины на стенах — наши собственные метки.",
+              "alibiTag": "earlier_expedition",
+              "contradictsTag": "first_descent",
+              "shared": true
+            },
+            {
+              "type": "addClue",
+              "id": "clue_Ranger",
+              "title": "Следы, ведущие назад",
+              "description": "Следы семи костей идут вверх. Они старше нынешнего спуска, а царапины на стенах — наши собственные метки.",
+              "alibiTag": "earlier_expedition",
+              "contradictsTag": "first_descent"
+            }
+          ],
+          "roll": {
+            "hero": "Ranger",
+            "skill": "Investigation",
+            "useAlgorithmModifier": true
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Воспоминание даётся болезненно, но фрагмент правды остаётся у команды.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Ranger",
+                  "delta": 20
+                }
+              ]
+            },
+            "fail": {
+              "text": "Глаз искажает увиденное. Вы всё равно сохраняете показание.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Ranger",
+                  "delta": 12
+                }
+              ]
+            },
+            "cost": {
+              "text": "Вы вспоминаете правду ценой тревоги.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Ranger",
+                  "delta": 6
+                }
+              ]
+            },
+            "success": {
+              "text": "Вы узнаёте собственную память и делитесь ею."
+            },
+            "high": {
+              "text": "Команда поддерживает вас. Прогноз Глаза не сбывается.",
+              "effects": [
+                {
+                  "type": "unity",
+                  "delta": 3
+                }
+              ]
+            },
+            "crit": {
+              "text": "Семеро слышат друг друга вместо голоса Глаза.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Ranger",
+                  "delta": -10
+                },
+                {
+                  "type": "unity",
+                  "delta": 5
+                }
+              ]
+            }
+          },
+          "nextNodeId": "trial_Sorcerer"
+        },
+        {
+          "id": "hide",
+          "text": "Сохранить воспоминание при себе",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Ranger",
+              "hero": "Ranger",
+              "title": "Следы, ведущие назад",
+              "claim": "Следы семи костей идут вверх. Они старше нынешнего спуска, а царапины на стенах — наши собственные метки.",
+              "alibiTag": "earlier_expedition",
+              "contradictsTag": "first_descent",
+              "shared": false
+            },
+            {
+              "type": "unity",
+              "delta": -5
+            }
+          ],
+          "nextNodeId": "trial_Sorcerer"
+        },
+        {
+          "id": "skip",
+          "text": "Не открывать эту дверь",
+          "effects": [
+            {
+              "type": "unity",
+              "delta": -3
+            }
+          ],
+          "nextNodeId": "trial_Sorcerer"
+        }
+      ],
+      "hero": "Ranger",
+      "kind": "trial"
+    },
+    {
+      "id": "trial_Sorcerer",
+      "title": "Глава III — Грань, которую нельзя бросить",
+      "text": "Моя магия однажды нарушила исход обряда. Глаз использует меня как якорь, а не источник: его расчёт не безошибочен.",
+      "speaker": "Чародей",
+      "portrait": "Sorcerer",
+      "choices": [
+        {
+          "id": "share",
+          "text": "Открыть воспоминание команде",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Sorcerer",
+              "hero": "Sorcerer",
+              "title": "Грань, которую нельзя бросить",
+              "claim": "Моя магия однажды нарушила исход обряда. Глаз использует меня как якорь, а не источник: его расчёт не безошибочен.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible",
+              "shared": true
+            },
+            {
+              "type": "addClue",
+              "id": "clue_Sorcerer",
+              "title": "Грань, которую нельзя бросить",
+              "description": "Моя магия однажды нарушила исход обряда. Глаз использует меня как якорь, а не источник: его расчёт не безошибочен.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible"
+            }
+          ],
+          "roll": {
+            "hero": "Sorcerer",
+            "skill": "Chaos",
+            "useAlgorithmModifier": true
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Воспоминание даётся болезненно, но фрагмент правды остаётся у команды.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Sorcerer",
+                  "delta": 20
+                }
+              ]
+            },
+            "fail": {
+              "text": "Глаз искажает увиденное. Вы всё равно сохраняете показание.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Sorcerer",
+                  "delta": 12
+                }
+              ]
+            },
+            "cost": {
+              "text": "Вы вспоминаете правду ценой тревоги.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Sorcerer",
+                  "delta": 6
+                }
+              ]
+            },
+            "success": {
+              "text": "Вы узнаёте собственную память и делитесь ею."
+            },
+            "high": {
+              "text": "Команда поддерживает вас. Прогноз Глаза не сбывается.",
+              "effects": [
+                {
+                  "type": "unity",
+                  "delta": 3
+                }
+              ]
+            },
+            "crit": {
+              "text": "Семеро слышат друг друга вместо голоса Глаза.",
+              "effects": [
+                {
+                  "type": "madness",
+                  "hero": "Sorcerer",
+                  "delta": -10
+                },
+                {
+                  "type": "unity",
+                  "delta": 5
+                }
+              ]
+            }
+          },
+          "nextNodeId": "infirmary"
+        },
+        {
+          "id": "hide",
+          "text": "Сохранить воспоминание при себе",
+          "effects": [
+            {
+              "type": "addTestimony",
+              "id": "trial_card_Sorcerer",
+              "hero": "Sorcerer",
+              "title": "Грань, которую нельзя бросить",
+              "claim": "Моя магия однажды нарушила исход обряда. Глаз использует меня как якорь, а не источник: его расчёт не безошибочен.",
+              "alibiTag": "prediction_is_fallible",
+              "contradictsTag": "eye_infallible",
+              "shared": false
+            },
+            {
+              "type": "unity",
+              "delta": -5
+            }
+          ],
+          "nextNodeId": "infirmary"
+        },
+        {
+          "id": "skip",
+          "text": "Не открывать эту дверь",
+          "effects": [
+            {
+              "type": "unity",
+              "delta": -3
+            }
+          ],
+          "nextNodeId": "infirmary"
+        }
+      ],
+      "hero": "Sorcerer",
+      "kind": "trial"
+    },
+    {
+      "id": "infirmary",
+      "title": "Глава IV — Лазарет без живых",
+      "text": "Записи описывают гибель первой экспедиции. Последние страницы дневника капитана вырваны. Сохранить записи как улики или уничтожить, чтобы ослабить давление?",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [
+        {
+          "id": "keep",
+          "text": "Сохранить записи",
+          "effects": [
+            {
+              "type": "addClue",
+              "id": "infirmary_records",
+              "title": "Записи лазарета",
+              "description": "Смерть команды описана с противоречащими друг другу деталями."
+            },
+            {
+              "type": "madness",
+              "hero": "All",
+              "delta": 15
+            }
+          ],
+          "nextNodeId": "heart_vision"
+        },
+        {
+          "id": "burn",
+          "text": "Уничтожить записи",
+          "effects": [
+            {
+              "type": "madness",
+              "hero": "All",
+              "delta": -10
+            },
+            {
+              "type": "eyeAlert",
+              "delta": -10
+            }
+          ],
+          "nextNodeId": "heart_vision"
+        }
+      ]
+    },
+    {
+      "id": "heart_vision",
+      "title": "Глава V — Сердце Глаза",
+      "text": "Семь колец и линза воспроизводят гибель первой экспедиции. Глаз требует повторить прежний выбор капитана.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [],
+      "nextNodeId": "duel"
+    },
+    {
+      "id": "duel",
+      "title": "Глава VI — Дуэль Алиби",
+      "text": "Глаз выкладывает свою реконструкцию. Сопоставьте её с открытыми картами показаний.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [],
+      "nextNodeId": "final_choice",
+      "kind": "alibi"
+    },
+    {
+      "id": "final_choice",
+      "title": "Последний бросок",
+      "text": "Глаз требует единственного решения капитана. Семеро вправе изменить условие обряда, если собрали показания и доказали противоречие.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [
+        {
+          "id": "seal",
+          "text": "Повторить запечатывание",
+          "effects": [
+            {
+              "type": "endingChoice",
+              "choice": "SealAgain"
+            }
+          ],
+          "nextNodeId": "ending"
+        },
+        {
+          "id": "shatter",
+          "text": "Разбить Сердце",
+          "effects": [
+            {
+              "type": "endingChoice",
+              "choice": "ShatterHeart"
+            }
+          ],
+          "nextNodeId": "ending"
+        },
+        {
+          "id": "witness",
+          "text": "Семеро меняют условие обряда",
+          "conditions": {
+            "minTestimonyCards": 4,
+            "requireAlibiContradiction": true,
+            "lockedReason": "Нужны 4 открытые карты и доказанное противоречие в Алиби."
+          },
+          "effects": [
+            {
+              "type": "endingChoice",
+              "choice": "WitnessPact"
+            }
+          ],
+          "nextNodeId": "ending"
+        }
+      ]
+    },
+    {
+      "id": "ending",
+      "title": "Решение команды",
+      "text": "Семеро принимают последствия своего выбора.",
+      "speaker": "Глаз",
+      "portrait": "D20",
+      "choices": [],
+      "kind": "ending"
+    }
+  ]
+}

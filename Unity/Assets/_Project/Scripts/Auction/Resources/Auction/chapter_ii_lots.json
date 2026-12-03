@@ -1,0 +1,34 @@
+{
+  "formatVersion": 1,
+  "lots": [
+    {
+      "id": "clink_route_map",
+      "title": "Карта с маршрутом, которого нет на стенах",
+      "description": "Подсказка на следующий забег: перед первым шагом команда увидит прогноз Глаза.",
+      "minimumBid": 1,
+      "reward": "RunHint"
+    },
+    {
+      "id": "clink_captain_medallion",
+      "title": "Медальон капитана",
+      "description": "Однократная защита: медальон удержит героя от нового захвата Глазом, оставив безумие на 99.",
+      "minimumBid": 1,
+      "reward": "CaptureProtection"
+    },
+    {
+      "id": "clink_seven_name_tokens",
+      "title": "Семь жетонов с именами",
+      "description": "Карта показаний: седьмое имя было частью общей клятвы, а не единоличного приказа капитана.",
+      "minimumBid": 1,
+      "reward": "Testimony",
+      "card": {
+        "id": "auction_oath_testimony",
+        "hero": "Bard",
+        "title": "Седьмое имя",
+        "claim": "В клятве звучали все семь имён. Решение о печати принимали вместе.",
+        "alibiTag": "shared_oath",
+        "contradictsTag": "captain_alone_decided"
+      }
+    }
+  ]
+}
