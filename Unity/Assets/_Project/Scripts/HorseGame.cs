@@ -332,12 +332,20 @@ namespace Horse.Gameplay
             SyncSettingsHud();
         }
 
+        public bool ShowIntroEnabled => IntroFlowController.ShowIntroEnabled;
+
+        public void SetShowIntro(bool enabled)
+        {
+            IntroFlowController.SetShowIntroPreference(enabled);
+            SyncSettingsHud();
+        }
+
         void SyncSettingsHud()
         {
             if (hud == null) return;
             bool isDream = theme != null && theme.floatingBoard;
             string bgName = ActiveBackground ? ActiveBackground.displayName : "Пэрриш";
-            hud.SyncSettingsState(isDream, appliedPresetIndex < 0 ? 0 : appliedPresetIndex, bgName, fastMode, rules.Columns);
+            hud.SyncSettingsState(isDream, appliedPresetIndex < 0 ? 0 : appliedPresetIndex, bgName, fastMode, IntroFlowController.ShowIntroEnabled, rules.Columns);
         }
 
         public void CycleBackgroundTheme()
@@ -1201,6 +1209,12 @@ namespace Horse.Gameplay
                     break;
                 case SettingsAction.QualityFast:
                     SetManualQualityMode(true);
+                    break;
+                case SettingsAction.IntroOn:
+                    SetShowIntro(true);
+                    break;
+                case SettingsAction.IntroOff:
+                    SetShowIntro(false);
                     break;
                 case SettingsAction.Width3:
                     SetBoardWidth(3);

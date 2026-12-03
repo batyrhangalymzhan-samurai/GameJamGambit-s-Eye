@@ -608,6 +608,7 @@ namespace Horse.Gameplay
         static readonly int RimColorProp = Shader.PropertyToID("_RimColor");
         static readonly int RimPowerProp = Shader.PropertyToID("_RimPower");
         static readonly int RimStrengthProp = Shader.PropertyToID("_RimStrength");
+        static readonly int BacklightStrengthProp = Shader.PropertyToID("_BacklightStrength");
         static readonly int MetallicProp = Shader.PropertyToID("_Metallic");
         static readonly int SmoothnessProp = Shader.PropertyToID("_Smoothness");
         static readonly int HeroFalloffProp = Shader.PropertyToID("_HeroFalloff");
@@ -771,8 +772,10 @@ namespace Horse.Gameplay
             RegisterRole("M_Glow", surfaceShader, glowCol, 1f, ScaleHdr(glowCol, 2.00f), Color.black, 3f, 0f, 0f, .50f);
             RegisterRole("M_Wax", surfaceShader, waxCol, .52f, ScaleHdr(waxCol, .08f), curbRim, 3f, .22f, 0f, .35f, heroFalloff: .55f);
             RegisterRole("M_CandleFlame", surfaceShader, candleCol, 1f, ScaleHdr(candleCol, 3.00f), Color.black, 3f, 0f, 0f, 0f);
-            RegisterRole("M_Knight_Body", surfaceShader, knightBodyCol, .28f, Color.black, ScaleHdr(knightRim, 1.25f), 3.6f, .65f, 0f, .88f);
-            RegisterRole("M_Knight_Accent", surfaceShader, knightAccentCol, .42f, ScaleHdr(knightAccentCol, .06f), ScaleHdr(new Color(1f, .78f, .34f, 1f), 1.15f), 3.0f, .52f, .86f, .84f);
+            var knightBodyMat = RegisterRole("M_Knight_Body", surfaceShader, knightBodyCol, .25f, Color.black, ScaleHdr(knightRim, 1.45f), 2.3f, .65f, 0f, .88f);
+            var knightAccentMat = RegisterRole("M_Knight_Accent", surfaceShader, knightAccentCol, .35f, ScaleHdr(knightAccentCol, .06f), ScaleHdr(new Color(1f, .82f, .42f, 1f), 1.35f), 2.3f, .58f, .86f, .84f);
+            knightBodyMat.SetFloat(BacklightStrengthProp, floatingBoard ? 1.55f : 0.95f);
+            knightAccentMat.SetFloat(BacklightStrengthProp, floatingBoard ? 1.25f : 0.80f);
 
             // Corridor side curb material (dark stone catching crisp warm golden bevel glints matching concept)
             curbMat = MakeRuntimeSurface("CurbStone", surfaceShader, Color.Lerp(wallCalmColor, theme.stoneDarkColor, .28f),
@@ -1224,7 +1227,7 @@ namespace Horse.Gameplay
             {
                 knightShadowMat = new Material(shadowShader) { name = "KnightBlobShadow" };
                 knightShadowMat.SetColor(SurfaceColor, floatingBoard
-                    ? new Color(.025f, .040f, .125f, .74f)
+                    ? new Color(.020f, .034f, .125f, .80f)
                     : new Color(.012f, .022f, .038f, .68f));
                 knightShadowMat.SetFloat(FalloffProp, 1.95f);
                 knightShadowMat.SetFloat(ShadowOpacityProp, 1f);

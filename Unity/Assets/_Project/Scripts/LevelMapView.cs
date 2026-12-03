@@ -25,6 +25,7 @@ namespace Horse.Gameplay
         static readonly int EmissionProp = Shader.PropertyToID("_EmissionColor");
         static readonly int RimColorProp = Shader.PropertyToID("_RimColor");
         static readonly int RimStrengthProp = Shader.PropertyToID("_RimStrength");
+        static readonly int BacklightStrengthProp = Shader.PropertyToID("_BacklightStrength");
         static readonly int MetallicProp = Shader.PropertyToID("_Metallic");
         static readonly int SmoothnessProp = Shader.PropertyToID("_Smoothness");
         static readonly int ShadeMinProp = Shader.PropertyToID("_ShadeMin");
@@ -363,11 +364,13 @@ namespace Horse.Gameplay
                 knightMarker.localRotation = Quaternion.Euler(0f, -125f, 0f);
                 var bodyMat = MakeSurfaceMat("MapKnight_Body", surfaceShader,
                     dreamTheme.knightBodyColor.a > 0 ? dreamTheme.knightBodyColor : new Color32(248, 241, 226, 255),
-                    .28f, Color.black, ScaleHdr(new Color32(255, 226, 148, 255), 1.15f), 3.4f, .60f, 0f, .88f);
+                    .25f, Color.black, ScaleHdr(new Color32(255, 228, 152, 255), 1.45f), 2.3f, .65f, 0f, .88f);
+                bodyMat.SetFloat(BacklightStrengthProp, 1.48f);
                 var goldMat = MakeSurfaceMat("MapKnight_Gold", surfaceShader,
                     dreamTheme.knightAccentColor.a > 0 ? dreamTheme.knightAccentColor : new Color32(255, 188, 56, 255),
-                    .42f, ScaleHdr(new Color32(255, 188, 56, 255), .08f),
-                    ScaleHdr(new Color(1f, .78f, .34f, 1f), 1.15f), 3.0f, .52f, .86f, .84f);
+                    .35f, ScaleHdr(new Color32(255, 188, 56, 255), .06f),
+                    ScaleHdr(new Color(1f, .82f, .42f, 1f), 1.35f), 2.3f, .58f, .86f, .84f);
+                goldMat.SetFloat(BacklightStrengthProp, 1.20f);
                 foreach (var r in kInst.GetComponentsInChildren<MeshRenderer>(true))
                 {
                     ConfigureRenderer(r);
@@ -386,13 +389,14 @@ namespace Horse.Gameplay
                 if (shadowShader)
                 {
                     var sMat = new Material(shadowShader) { name = "MapKnightBlobShadow" };
-                    sMat.SetColor(ColorProp, new Color(.032f, .048f, .135f, .72f));
+                    sMat.SetColor(ColorProp, new Color(.022f, .036f, .130f, .78f));
                     sMat.SetFloat(FalloffProp, 1.95f);
                     owned.Add(sMat);
                     var shGo = new GameObject("MapKnightShadow");
                     knightShadow = shGo.transform;
                     knightShadow.SetParent(mapRoot, false);
-                    knightShadow.localRotation = Quaternion.Euler(90f, 126f, 0f);
+                    float shadowYaw = bgTheme ? bgTheme.keyLightAngles.y : 112f;
+                    knightShadow.localRotation = Quaternion.Euler(90f, shadowYaw, 0f);
                     knightShadow.localScale = new Vector3(.96f, 1.54f, 1f);
                     shGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
                     var shR = shGo.AddComponent<MeshRenderer>();

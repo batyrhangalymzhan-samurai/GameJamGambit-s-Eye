@@ -17,6 +17,8 @@ namespace Horse.Gameplay
         BackgroundNext,
         QualityHigh,
         QualityFast,
+        IntroOn,
+        IntroOff,
         Width3,
         Width5,
         Width7
@@ -46,7 +48,7 @@ namespace Horse.Gameplay
         readonly RectTransform settingsCardRect, settingsCloseBtn;
         readonly Image settingsCardBg, settingsDivider, settingsCloseBg;
         readonly Text settingsTitle, settingsCloseLabel;
-        readonly Text[] settingsRowLabels = new Text[5];
+        readonly Text[] settingsRowLabels = new Text[6];
         readonly RectTransform btnThemeDream, btnThemeDungeon;
         readonly Image imgThemeDream, imgThemeDungeon;
         readonly Text lblThemeDream, lblThemeDungeon;
@@ -59,6 +61,9 @@ namespace Horse.Gameplay
         readonly RectTransform btnFxHigh, btnFxFast;
         readonly Image imgFxHigh, imgFxFast;
         readonly Text lblFxHigh, lblFxFast;
+        readonly RectTransform btnIntroOn, btnIntroOff;
+        readonly Image imgIntroOn, imgIntroOff;
+        readonly Text lblIntroOn, lblIntroOff;
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
         readonly RectTransform btnWidth3, btnWidth5, btnWidth7;
         readonly Image imgWidth3, imgWidth5, imgWidth7;
@@ -87,7 +92,7 @@ namespace Horse.Gameplay
         float displayedEnergy = -1;
 
         // Cached Settings state for live theme re-tinting
-        bool stIsDream = true, stFastMode;
+        bool stIsDream = true, stFastMode, stShowIntro = true;
         int stPresetIdx, stBoardWidth = 5;
         string stBgName = GameStrings.OptBgParrish;
         int displayedGoalTarget = -1, displayedGoalProgress = -1;
@@ -247,49 +252,54 @@ namespace Horse.Gameplay
             settingsOverlay = dimBg.gameObject;
 
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
-            const float modalH = 382f;
+            const float modalH = 428f;
 #else
-            const float modalH = 328f;
+            const float modalH = 380f;
 #endif
             settingsCardBg = Panel(settingsOverlay.transform, "Settings card", theme.hudPanelColor);
             settingsCardRect = settingsCardBg.rectTransform;
-            Place(settingsCardRect, Vector2.one * .5f, new Vector2(0f, -12f), new Vector2(332f, modalH), Vector2.one * .5f);
+            Place(settingsCardRect, Vector2.one * .5f, new Vector2(0f, -8f), new Vector2(342f, modalH), Vector2.one * .5f);
 
-            float topY = modalH * .5f - 28f;
+            float topY = modalH * .5f - 26f;
             settingsTitle = Label(settingsCardRect, GameStrings.SettingsTitle, 17, theme.mint, TextAnchor.MiddleCenter);
             settingsTitle.fontStyle = FontStyle.Bold;
             Place(settingsTitle.rectTransform, Vector2.one * .5f, new Vector2(0f, topY), new Vector2(240f, 28f), Vector2.one * .5f);
 
             settingsDivider = Panel(settingsCardRect, "Settings divider", theme.hudDividerColor);
-            Place(settingsDivider.rectTransform, Vector2.one * .5f, new Vector2(0f, topY - 22f), new Vector2(296f, 1.5f), Vector2.one * .5f);
+            Place(settingsDivider.rectTransform, Vector2.one * .5f, new Vector2(0f, topY - 22f), new Vector2(306f, 1.5f), Vector2.one * .5f);
 
-            float rowY = topY - 54f;
-            const float rowStep = 50f;
+            float rowY = topY - 52f;
+            const float rowStep = 48f;
 
             settingsRowLabels[0] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowTheme, rowY);
-            btnThemeDream = MakeSettingsOption(settingsCardRect, GameStrings.OptThemeDream, 24f, rowY, 84f, out imgThemeDream, out lblThemeDream);
-            btnThemeDungeon = MakeSettingsOption(settingsCardRect, GameStrings.OptThemeDungeon, 114f, rowY, 84f, out imgThemeDungeon, out lblThemeDungeon);
+            btnThemeDream = MakeSettingsOption(settingsCardRect, GameStrings.OptThemeDream, 34f, rowY, 78f, out imgThemeDream, out lblThemeDream);
+            btnThemeDungeon = MakeSettingsOption(settingsCardRect, GameStrings.OptThemeDungeon, 118f, rowY, 78f, out imgThemeDungeon, out lblThemeDungeon);
             rowY -= rowStep;
 
             settingsRowLabels[1] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowTiles, rowY);
-            btnPresetJelly = MakeSettingsOption(settingsCardRect, GameStrings.OptTileJelly, 24f, rowY, 84f, out imgPresetJelly, out lblPresetJelly);
-            btnPresetHoney = MakeSettingsOption(settingsCardRect, GameStrings.OptTileHoney, 114f, rowY, 84f, out imgPresetHoney, out lblPresetHoney);
+            btnPresetJelly = MakeSettingsOption(settingsCardRect, GameStrings.OptTileJelly, 34f, rowY, 78f, out imgPresetJelly, out lblPresetJelly);
+            btnPresetHoney = MakeSettingsOption(settingsCardRect, GameStrings.OptTileHoney, 118f, rowY, 78f, out imgPresetHoney, out lblPresetHoney);
             rowY -= rowStep;
 
             settingsRowLabels[2] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowBackground, rowY);
-            btnBackground = MakeSettingsOption(settingsCardRect, GameStrings.OptBgParrish, 69f, rowY, 174f, out imgBackground, out lblBackground);
+            btnBackground = MakeSettingsOption(settingsCardRect, GameStrings.OptBgParrish, 76f, rowY, 162f, out imgBackground, out lblBackground);
             rowY -= rowStep;
 
             settingsRowLabels[3] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowGraphics, rowY);
-            btnFxHigh = MakeSettingsOption(settingsCardRect, GameStrings.OptQualityHigh, 24f, rowY, 84f, out imgFxHigh, out lblFxHigh);
-            btnFxFast = MakeSettingsOption(settingsCardRect, GameStrings.OptQualityFast, 114f, rowY, 84f, out imgFxFast, out lblFxFast);
+            btnFxHigh = MakeSettingsOption(settingsCardRect, GameStrings.OptQualityHigh, 34f, rowY, 78f, out imgFxHigh, out lblFxHigh);
+            btnFxFast = MakeSettingsOption(settingsCardRect, GameStrings.OptQualityFast, 118f, rowY, 78f, out imgFxFast, out lblFxFast);
+            rowY -= rowStep;
+
+            settingsRowLabels[4] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowIntro, rowY, fontSize: 11);
+            btnIntroOn = MakeSettingsOption(settingsCardRect, GameStrings.OptOn, 34f, rowY, 78f, out imgIntroOn, out lblIntroOn);
+            btnIntroOff = MakeSettingsOption(settingsCardRect, GameStrings.OptOff, 118f, rowY, 78f, out imgIntroOff, out lblIntroOff);
             rowY -= rowStep;
 
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
-            settingsRowLabels[4] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowWidth, rowY);
-            btnWidth3 = MakeSettingsOption(settingsCardRect, "3", 8f, rowY, 52f, out imgWidth3, out lblWidth3);
-            btnWidth5 = MakeSettingsOption(settingsCardRect, "5", 69f, rowY, 52f, out imgWidth5, out lblWidth5);
-            btnWidth7 = MakeSettingsOption(settingsCardRect, "7", 130f, rowY, 52f, out imgWidth7, out lblWidth7);
+            settingsRowLabels[5] = MakeSettingsRowLabel(settingsCardRect, GameStrings.SettingsRowWidth, rowY);
+            btnWidth3 = MakeSettingsOption(settingsCardRect, "3", 20f, rowY, 48f, out imgWidth3, out lblWidth3);
+            btnWidth5 = MakeSettingsOption(settingsCardRect, "5", 76f, rowY, 48f, out imgWidth5, out lblWidth5);
+            btnWidth7 = MakeSettingsOption(settingsCardRect, "7", 132f, rowY, 48f, out imgWidth7, out lblWidth7);
             rowY -= rowStep;
 #endif
 
@@ -336,11 +346,11 @@ namespace Horse.Gameplay
             innerHole.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
         }
 
-        Text MakeSettingsRowLabel(RectTransform cardRoot, string text, float y)
+        Text MakeSettingsRowLabel(RectTransform cardRoot, string text, float y, int fontSize = 12)
         {
-            var lbl = Label(cardRoot, text, 12, theme.ivory, TextAnchor.MiddleLeft);
+            var lbl = Label(cardRoot, text, fontSize, theme.ivory, TextAnchor.MiddleLeft);
             lbl.fontStyle = FontStyle.Bold;
-            Place(lbl.rectTransform, Vector2.one * .5f, new Vector2(-100f, y), new Vector2(102f, 30f), Vector2.one * .5f);
+            Place(lbl.rectTransform, Vector2.one * .5f, new Vector2(-86f, y), new Vector2(142f, 32f), Vector2.one * .5f);
             return lbl;
         }
 
@@ -499,12 +509,13 @@ namespace Horse.Gameplay
             if (open) RefreshSettingsVisuals();
         }
 
-        public void SyncSettingsState(bool isDream, int presetIdx, string bgName, bool fastMode, int boardWidth)
+        public void SyncSettingsState(bool isDream, int presetIdx, string bgName, bool fastMode, bool showIntro, int boardWidth)
         {
             stIsDream = isDream;
             stPresetIdx = presetIdx;
             stBgName = string.IsNullOrEmpty(bgName) ? "—" : bgName;
             stFastMode = fastMode;
+            stShowIntro = showIntro;
             stBoardWidth = boardWidth;
             RefreshSettingsVisuals();
         }
@@ -523,6 +534,9 @@ namespace Horse.Gameplay
 
             StyleToggle(imgFxHigh, lblFxHigh, active: !stFastMode, enabled: true);
             StyleToggle(imgFxFast, lblFxFast, active: stFastMode, enabled: true);
+
+            StyleToggle(imgIntroOn, lblIntroOn, active: stShowIntro, enabled: true);
+            StyleToggle(imgIntroOff, lblIntroOff, active: !stShowIntro, enabled: true);
 
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
             StyleToggle(imgWidth3, lblWidth3, active: stBoardWidth == 3, enabled: true);
@@ -568,6 +582,8 @@ namespace Horse.Gameplay
             if (Hit(btnBackground, position)) return SettingsAction.BackgroundNext;
             if (Hit(btnFxHigh, position)) return SettingsAction.QualityHigh;
             if (Hit(btnFxFast, position)) return SettingsAction.QualityFast;
+            if (Hit(btnIntroOn, position)) return SettingsAction.IntroOn;
+            if (Hit(btnIntroOff, position)) return SettingsAction.IntroOff;
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
             if (Hit(btnWidth3, position)) return SettingsAction.Width3;
             if (Hit(btnWidth5, position)) return SettingsAction.Width5;

@@ -4,8 +4,10 @@ using System.Collections;
 using System.Globalization;
 using System.IO;
 using Horse.Core;
+using Horse.Intro;
 using Unity.Profiling;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Horse.Gameplay
 {
@@ -26,6 +28,8 @@ namespace Horse.Gameplay
         bool capture070;
         bool capture071;
         bool capture072;
+        bool testIntroFlow;
+        bool testIntroSkip;
         string benchOutPath;
         HorseGame game;
         int recordedFrames;
@@ -47,6 +51,8 @@ namespace Horse.Gameplay
             bool is070 = false;
             bool is071 = false;
             bool is072 = false;
+            bool isIntroTest = false;
+            bool isIntroSkip = false;
             string benchPath = FindArg("--horse-bench=");
             if (string.IsNullOrEmpty(argDir))
             {
@@ -73,6 +79,16 @@ namespace Horse.Gameplay
                 argDir = FindArg("--horse-capture-072=");
                 is072 = !string.IsNullOrEmpty(argDir);
             }
+            if (string.IsNullOrEmpty(argDir))
+            {
+                argDir = FindArg("--horse-test-intro=");
+                isIntroTest = !string.IsNullOrEmpty(argDir);
+            }
+            if (string.IsNullOrEmpty(argDir))
+            {
+                argDir = FindArg("--horse-test-intro-skip=");
+                isIntroSkip = !string.IsNullOrEmpty(argDir);
+            }
             if (string.IsNullOrEmpty(argDir) && string.IsNullOrEmpty(benchPath)) return;
             var go = new GameObject("HorseDemoCapture");
             DontDestroyOnLoad(go);
@@ -83,6 +99,8 @@ namespace Horse.Gameplay
             runner.capture070 = is070;
             runner.capture071 = is071;
             runner.capture072 = is072;
+            runner.testIntroFlow = isIntroTest;
+            runner.testIntroSkip = isIntroSkip;
             runner.benchOutPath = benchPath;
         }
 
@@ -120,17 +138,43 @@ namespace Horse.Gameplay
                 Directory.CreateDirectory(framesDir);
             }
 
-            yield return null;
-            yield return null;
-            yield return null;
+            if (testIntroFlow)
+            {
+                yield return RunIntroFlowTest();
+                Application.Quit(0);
+                yield break;
+            }
+            if (testIntroSkip)
+            {
+                yield return RunIntroSkipTest();
+                Application.Quit(0);
+                yield break;
+            }
 
-            game = FindFirstObjectByType<HorseGame>();
+            // Intro.unity is Scene 0; wait until IntroFlowController hands off to Ride.unity & HorseGame.
+            int waitForRide = 0;
+            while (!game && waitForRide < 600)
+            {
+                game = FindFirstObjectByType<HorseGame>();
+                if (game) break;
+                waitForRide++;
+                yield return null;
+            }
             if (!game)
             {
                 Debug.LogError("[HorseDemoCapture] HorseGame not found!");
                 Application.Quit(1);
                 yield break;
             }
+            // Wait for IntroFlowController fade-out curtain to finish & self-destroy before measuring or capturing!
+            int waitCurtain = 0;
+            while (FindFirstObjectByType<IntroFlowController>() != null && waitCurtain < 1200)
+            {
+                waitCurtain++;
+                yield return null;
+            }
+            Debug.developerConsoleVisible = false;
+            for (int f = 0; f < 16; f++) yield return null;
 
             if (!string.IsNullOrEmpty(benchOutPath))
             {
@@ -659,6 +703,103 @@ namespace Horse.Gameplay
             string report = sb.ToString();
             File.WriteAllText(benchOutPath, report);
             Debug.Log("[HorseBench]\n" + report);
+        }
+
+        IEnumerator RunIntroFlowTest()
+        {
+            var sb = new System.Text.StringBuilder();
+            string startScene = SceneManager.GetActiveScene().name;
+            sb.AppendLine($"startScene={startScene}");
+            sb.AppendLine($"initialHasSeenIntro={IntroFlowController.HasSeenIntro}");
+            sb.AppendLine($"initialShowIntroEnabled={IntroFlowController.ShowIntroEnabled}");
+            sb.AppendLine($"initialShouldPlayIntro={IntroFlowController.ShouldPlayIntroOnLaunch}");
+
+            bool sawIntroFinished = false;
+            Action onFinished = () => sawIntroFinished = true;
+            IntroDirector.IntroFinished += onFinished;
+
+            var director = FindFirstObjectByType<IntroDirector>();
+            sb.AppendLine($"directorFound={director != null}");
+            sb.AppendLine($"directorEnabled={director != null && director.enabled}");
+
+            // Let intro play ~2.0s (60 frames @ 30fps) so knight is mid-sequence, capture frame, then trigger Skip()
+            for (int f = 0; f < 60; f++) yield return null;
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "01-Intro-Playing.tga"));
+
+            if (director) director.Skip();
+
+            int waitFrames = 0;
+            while (!game && waitFrames < 240)
+            {
+                game = FindFirstObjectByType<HorseGame>();
+                if (game) break;
+                waitFrames++;
+                yield return null;
+            }
+            IntroDirector.IntroFinished -= onFinished;
+
+            // Wait for smooth curtain fade-out (0.45s = ~14 frames + settle)
+            for (int f = 0; f < 24; f++) yield return null;
+            Debug.developerConsoleVisible = false;
+
+            sb.AppendLine($"sawIntroFinished={sawIntroFinished}");
+            sb.AppendLine($"endScene={SceneManager.GetActiveScene().name}");
+            sb.AppendLine($"horseGameFound={game != null}");
+            sb.AppendLine($"currentScreen={(game ? game.CurrentScreen.ToString() : "None")}");
+            sb.AppendLine($"afterHasSeenIntro={IntroFlowController.HasSeenIntro}");
+
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "02-MainMenu-After-Intro.tga"));
+
+            if (game)
+            {
+                game.OpenSettings(true);
+                for (int f = 0; f < 4; f++) yield return null;
+                yield return CaptureEndOfFrameTga(Path.Combine(outDir, "03-Settings-ShowIntro-On.tga"));
+
+                game.SetShowIntro(false);
+                for (int f = 0; f < 4; f++) yield return null;
+                yield return CaptureEndOfFrameTga(Path.Combine(outDir, "04-Settings-ShowIntro-Off.tga"));
+                sb.AppendLine($"toggledShowIntroEnabled={game.ShowIntroEnabled}");
+                sb.AppendLine($"toggledShouldPlayIntro={IntroFlowController.ShouldPlayIntroOnLaunch}");
+                game.OpenSettings(false);
+            }
+
+            File.WriteAllText(Path.Combine(outDir, "intro-flow-report.txt"), sb.ToString());
+            Debug.Log("[HorseDemoCapture] IntroFlowTest:\n" + sb);
+        }
+
+        IEnumerator RunIntroSkipTest()
+        {
+            var sb = new System.Text.StringBuilder();
+            string startScene = SceneManager.GetActiveScene().name;
+            var director = FindFirstObjectByType<IntroDirector>();
+            sb.AppendLine($"startScene={startScene}");
+            sb.AppendLine($"hasSeenIntro={IntroFlowController.HasSeenIntro}");
+            sb.AppendLine($"showIntroEnabled={IntroFlowController.ShowIntroEnabled}");
+            sb.AppendLine($"shouldPlayIntro={IntroFlowController.ShouldPlayIntroOnLaunch}");
+            sb.AppendLine($"directorEnabledOnStart={director != null && director.enabled}");
+
+            int waitFrames = 0;
+            while (!game && waitFrames < 240)
+            {
+                game = FindFirstObjectByType<HorseGame>();
+                if (game) break;
+                waitFrames++;
+                yield return null;
+            }
+            for (int f = 0; f < 20; f++) yield return null;
+            Debug.developerConsoleVisible = false;
+
+            sb.AppendLine($"waitFramesToRide={waitFrames}");
+            sb.AppendLine($"endScene={SceneManager.GetActiveScene().name}");
+            sb.AppendLine($"currentScreen={(game ? game.CurrentScreen.ToString() : "None")}");
+            yield return CaptureEndOfFrameTga(Path.Combine(outDir, "05-MainMenu-Skipped-Intro.tga"));
+
+            // Restore ShowIntro back to ON so normal user preference isn't left disabled
+            if (game) game.SetShowIntro(true);
+
+            File.WriteAllText(Path.Combine(outDir, "intro-skip-report.txt"), sb.ToString());
+            Debug.Log("[HorseDemoCapture] IntroSkipTest:\n" + sb);
         }
 
         IEnumerator Capture072Showcase()

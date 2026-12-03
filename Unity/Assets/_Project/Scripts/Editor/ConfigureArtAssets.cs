@@ -150,14 +150,14 @@ internal static class ConfigureArtAssets
             RequireModel($"{ModelsRoot}/SM_Island_03.fbx")
         };
 
-        // Refined Maxfield Parrish palette (0.7.2: slightly muted chroma, richer value contrast, soft distant haze)
-        bg.zenithColor = new Color32(12, 26, 98, 255);
-        bg.midSkyColor = new Color32(28, 70, 158, 255);
-        bg.horizonGlowColor = new Color32(238, 178, 96, 255);
-        bg.sunCoreColor = new Color32(252, 232, 182, 255);
-        bg.abyssSkyColor = new Color32(10, 22, 66, 255);
-        bg.mimicTintColor = new Color32(42, 18, 56, 255);
-        bg.horizonFogColor = new Color32(226, 194, 146, 255);
+        // Refined Maxfield Parrish palette (deeper surround around board so board & knight pop cleanly!)
+        bg.zenithColor = new Color32(6, 14, 62, 255);
+        bg.midSkyColor = new Color32(15, 42, 110, 255);
+        bg.horizonGlowColor = new Color32(204, 140, 68, 255);
+        bg.sunCoreColor = new Color32(236, 198, 134, 255);
+        bg.abyssSkyColor = new Color32(5, 11, 38, 255);
+        bg.mimicTintColor = new Color32(36, 14, 48, 255);
+        bg.horizonFogColor = new Color32(178, 138, 92, 255);
 
         bg.horizonHeight = 0.60f;
         bg.horizonBandWidth = 0.20f;
@@ -168,35 +168,35 @@ internal static class ConfigureArtAssets
         bg.horizonAlphaStartRow = 8.8f;
         bg.horizonFadeEndRow = 11.4f;
 
-        // Muted painterly Parrish clouds (harmonious cream-gold tops, slate-periwinkle mids, deep twilight-blue undersides)
-        bg.cloudLitColor = new Color32(238, 214, 156, 255);
-        bg.cloudMidColor = new Color32(142, 154, 194, 255);
-        bg.cloudShadowColor = new Color32(36, 56, 118, 255);
-        bg.cloudRimColor = new Color32(244, 220, 156, 255);
+        // Deeper painterly Parrish clouds so clouds frame the board without competing for visual focus
+        bg.cloudLitColor = new Color32(188, 156, 108, 255);
+        bg.cloudMidColor = new Color32(82, 98, 146, 255);
+        bg.cloudShadowColor = new Color32(18, 32, 78, 255);
+        bg.cloudRimColor = new Color32(214, 174, 108, 255);
         bg.cloudOpacity = 1.0f;
         bg.cloudDriftSpeed = 0.28f;
         bg.cloudParallax = 0.48f;
         bg.cloudClusterCount = 7;
         bg.cloudSeed = 1922;
 
-        // Floating garden terrace islands (SM_Island_01..03) with stronger value contrast & aerial haze
-        bg.islandTopColor = new Color32(158, 152, 124, 255);
-        bg.islandRockColor = new Color32(38, 54, 102, 255);
-        bg.islandShadowColor = new Color32(14, 22, 58, 255);
-        bg.islandRimColor = new Color32(236, 200, 134, 255);
+        // Floating garden terrace islands (SM_Island_01..03) seated deeper in atmospheric perspective
+        bg.islandTopColor = new Color32(114, 110, 88, 255);
+        bg.islandRockColor = new Color32(22, 36, 76, 255);
+        bg.islandShadowColor = new Color32(8, 14, 40, 255);
+        bg.islandRimColor = new Color32(202, 160, 96, 255);
         bg.islandParallax = 0.34f;
         bg.islandCount = 4;
 
-        // Single warm oblique directional sunlight (34 deg pitch, 126 deg yaw: carves crisp sunlit vs shaded planes!)
-        bg.keyLightColor = new Color32(255, 224, 174, 255);
-        bg.keyLightIntensity = 1.38f;
-        bg.keyLightAngles = new Vector3(34f, 126f, 0f);
-        bg.ambientSkyColor = new Color32(42, 74, 148, 255);
-        bg.ambientEquatorColor = new Color32(196, 152, 104, 255);
-        bg.ambientGroundColor = new Color32(16, 26, 66, 255);
-        bg.envZenithColor = new Color32(26, 70, 156, 255);
-        bg.envHorizonColor = new Color32(236, 184, 108, 255);
-        bg.envNadirColor = new Color32(12, 22, 62, 255);
+        // Warm raking golden-hour directional key light (30 deg pitch, 112 deg yaw: crisp lit vs cool-shadow planes!)
+        bg.keyLightColor = new Color32(255, 212, 140, 255);
+        bg.keyLightIntensity = 1.54f;
+        bg.keyLightAngles = new Vector3(30f, 112f, 0f);
+        bg.ambientSkyColor = new Color32(34, 62, 138, 255);
+        bg.ambientEquatorColor = new Color32(172, 128, 86, 255);
+        bg.ambientGroundColor = new Color32(12, 20, 56, 255);
+        bg.envZenithColor = new Color32(16, 48, 124, 255);
+        bg.envHorizonColor = new Color32(206, 152, 82, 255);
+        bg.envNadirColor = new Color32(8, 16, 48, 255);
         bg.fogStartDistance = 20.0f;
         bg.fogEndDistance = 38.0f;
 
@@ -415,9 +415,9 @@ internal static class ConfigureArtAssets
         dream.candleFlameColor = new Color32(255, 188, 74, 255);
         dream.torchWarmGlow = new Color32(255, 188, 86, 255);
         dream.torchCoolGlow = new Color32(255, 224, 142, 255);
-        dream.knightBodyColor = new Color32(236, 226, 206, 255);   // Carved warm antique ivory bone (less bright toy plastic)
-        dream.knightAccentColor = new Color32(226, 174, 72, 255);  // Refined brushed 22k gold
-        dream.knightRimColor = new Color32(242, 212, 148, 255);    // Soft sunlit Parrish rim
+        dream.knightBodyColor = new Color32(244, 236, 220, 255);   // Luminous carved warm ivory bone (pops against cool cobalt shadow!)
+        dream.knightAccentColor = new Color32(236, 182, 74, 255);  // Rich brushed 22k gold
+        dream.knightRimColor = new Color32(255, 226, 152, 255);    // Warm golden sunlit backlight rim
 
         // Translucent Parrish cobalt-glass + gold HUD (zero turquoise!)
         dream.hudTopBackdrop = new Color(0.045f, 0.100f, 0.285f, 0.72f);
@@ -668,27 +668,27 @@ internal static class ConfigureArtAssets
         tone.mode.overrideState = true;
         tone.mode.value = TonemappingMode.ACES;
 
-        // Refined painterly grading (0.7.2: slightly muted saturation, stronger luminance contrast!)
+        // Refined painterly grading (warm key + cool cobalt shadow contrast, deep surround framing)
         var grade = GetOrAddVolumeComponent<ColorAdjustments>(profile);
         grade.active = true;
         grade.postExposure.overrideState = true;
-        grade.postExposure.value = 0.04f;
+        grade.postExposure.value = 0.05f;
         grade.contrast.overrideState = true;
-        grade.contrast.value = 17f;
+        grade.contrast.value = 18f;
         grade.colorFilter.overrideState = true;
         grade.colorFilter.value = new Color(1.01f, 0.99f, 0.97f, 1f);
         grade.saturation.overrideState = true;
-        grade.saturation.value = -5f;
+        grade.saturation.value = -2f;
 
-        // Gentle Parrish twilight-cobalt vignette framing the floating board
+        // Deeper Parrish twilight-cobalt vignette framing the floating board & knight
         var vig = GetOrAddVolumeComponent<Vignette>(profile);
         vig.active = true;
         vig.color.overrideState = true;
-        vig.color.value = new Color(0.03f, 0.06f, 0.22f, 1f);
+        vig.color.value = new Color(0.02f, 0.045f, 0.18f, 1f);
         vig.intensity.overrideState = true;
-        vig.intensity.value = 0.22f;
+        vig.intensity.value = 0.26f;
         vig.smoothness.overrideState = true;
-        vig.smoothness.value = 0.56f;
+        vig.smoothness.value = 0.54f;
 
         EditorUtility.SetDirty(bloom);
         EditorUtility.SetDirty(tone);

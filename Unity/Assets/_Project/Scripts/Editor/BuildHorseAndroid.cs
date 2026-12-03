@@ -8,6 +8,11 @@ internal static class BuildHorseAndroid
 {
     const string VersionName = "0.7.2";
     const int VersionCode = 19;
+    static readonly string[] BuildScenes =
+    {
+        "Assets/_Project/Scenes/Intro.unity",
+        "Assets/_Project/Scenes/Ride.unity"
+    };
 
     public static void BuildDebugApk()
     {
@@ -44,7 +49,7 @@ internal static class BuildHorseAndroid
 
         var options = new BuildPlayerOptions
         {
-            scenes = new[] { "Assets/_Project/Scenes/Ride.unity" },
+            scenes = BuildScenes,
             locationPathName = outputPath,
             target = BuildTarget.StandaloneOSX,
             options = BuildOptions.Development
@@ -76,7 +81,7 @@ internal static class BuildHorseAndroid
 
         var options = new BuildPlayerOptions
         {
-            scenes = new[] { "Assets/_Project/Scenes/Ride.unity" },
+            scenes = BuildScenes,
             locationPathName = outputPath,
             target = BuildTarget.Android,
             options = buildOptions

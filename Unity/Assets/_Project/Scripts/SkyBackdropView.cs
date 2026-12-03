@@ -286,49 +286,49 @@ namespace Horse.Gameplay
                 keyLight = bg.keyLightColor
             };
 
-            // 1: Gilded Amber-Violet Sunset (mid-early progression)
+            // 1: Gilded Amber-Violet Sunset (mid-early progression, deep surround so board pops)
             moods[1] = new SkyMood
             {
-                zenith = new Color32(28, 22, 118, 255),
-                midSky = new Color32(72, 58, 178, 255),
-                horizonGlow = new Color32(255, 148, 86, 255),
-                sunCore = new Color32(255, 224, 158, 255),
-                abyss = new Color32(20, 18, 76, 255),
-                horizonFog = new Color32(244, 178, 134, 255),
-                cloudLit = new Color32(255, 198, 132, 255),
-                cloudMid = new Color32(174, 148, 214, 255),
-                cloudShadow = new Color32(52, 56, 148, 255),
-                keyLight = new Color32(255, 222, 184, 255)
+                zenith = new Color32(16, 12, 74, 255),
+                midSky = new Color32(44, 34, 118, 255),
+                horizonGlow = new Color32(216, 122, 68, 255),
+                sunCore = new Color32(238, 194, 132, 255),
+                abyss = new Color32(10, 9, 46, 255),
+                horizonFog = new Color32(192, 134, 96, 255),
+                cloudLit = new Color32(204, 152, 102, 255),
+                cloudMid = new Color32(106, 88, 146, 255),
+                cloudShadow = new Color32(28, 30, 92, 255),
+                keyLight = new Color32(255, 198, 136, 255)
             };
 
             // 2: Surreal Sapphire-Rose Twilight (deeper into the dream)
             moods[2] = new SkyMood
             {
-                zenith = new Color32(12, 20, 96, 255),
-                midSky = new Color32(46, 72, 168, 255),
-                horizonGlow = new Color32(246, 154, 138, 255),
-                sunCore = new Color32(255, 232, 196, 255),
-                abyss = new Color32(10, 16, 64, 255),
-                horizonFog = new Color32(232, 182, 166, 255),
-                cloudLit = new Color32(255, 210, 178, 255),
-                cloudMid = new Color32(154, 164, 220, 255),
-                cloudShadow = new Color32(34, 54, 138, 255),
-                keyLight = new Color32(255, 230, 208, 255)
+                zenith = new Color32(8, 14, 64, 255),
+                midSky = new Color32(28, 46, 114, 255),
+                horizonGlow = new Color32(206, 124, 106, 255),
+                sunCore = new Color32(238, 200, 158, 255),
+                abyss = new Color32(6, 10, 40, 255),
+                horizonFog = new Color32(182, 138, 120, 255),
+                cloudLit = new Color32(202, 160, 132, 255),
+                cloudMid = new Color32(94, 102, 150, 255),
+                cloudShadow = new Color32(20, 32, 86, 255),
+                keyLight = new Color32(255, 208, 154, 255)
             };
 
             // 3: Luminous Cerulean & Champagne Dawn (loops gracefully back to mood 0!)
             moods[3] = new SkyMood
             {
-                zenith = new Color32(8, 42, 138, 255),
-                midSky = new Color32(24, 108, 208, 255),
-                horizonGlow = new Color32(255, 204, 112, 255),
-                sunCore = new Color32(255, 248, 204, 255),
-                abyss = new Color32(10, 32, 92, 255),
-                horizonFog = new Color32(242, 214, 156, 255),
-                cloudLit = new Color32(255, 236, 166, 255),
-                cloudMid = new Color32(154, 192, 236, 255),
-                cloudShadow = new Color32(30, 82, 176, 255),
-                keyLight = new Color32(255, 244, 216, 255)
+                zenith = new Color32(6, 24, 88, 255),
+                midSky = new Color32(16, 66, 138, 255),
+                horizonGlow = new Color32(214, 160, 84, 255),
+                sunCore = new Color32(240, 214, 156, 255),
+                abyss = new Color32(6, 18, 56, 255),
+                horizonFog = new Color32(190, 158, 108, 255),
+                cloudLit = new Color32(206, 182, 124, 255),
+                cloudMid = new Color32(96, 124, 168, 255),
+                cloudShadow = new Color32(18, 48, 112, 255),
+                keyLight = new Color32(255, 220, 156, 255)
             };
         }
 

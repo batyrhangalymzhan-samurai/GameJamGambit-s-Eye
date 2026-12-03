@@ -213,57 +213,89 @@ Shader "Horse/Ride Jelly"
                 half depthCurve = pow(thickness, lerp(1.18h, 1.38h, _Viscosity));
                 half3 volumeColor = lerp(_SSSColor.rgb, _Color.rgb, depthCurve);
 
-                // 2. Sculpted core diffuse (cool shadow side vs warm sunlit plane + seam AO)
+                // 2. Sculpted warm key vs cool cobalt sky fill (strong lit-bevel vs shadow-bevel contrast!)
                 half coreLuma = dot(_Color.rgb, half3(0.299h, 0.587h, 0.114h));
-                half wrapNdotL = saturate((ndotlRaw + _SSSWrap * 0.82h) / (1.0h + _SSSWrap * 0.82h));
-                half diffuseWeight = lerp(lerp(0.28h, 0.72h, coreLuma), 0.58h, _Viscosity);
-                half3 shadowTint = lerp(half3(0.46h, 0.54h, 0.72h), half3(1.0h, 0.98h, 0.94h), wrapNdotL);
-                half3 lit = volumeColor * (lightCol * shadowTint * (0.18h + 0.84h * wrapNdotL) * diffuseWeight);
+                half shadowMask = 1.0h - ndotl;
+                half keyMask = smoothstep(-0.10h, 0.82h, ndotlRaw);
+                half wrapNdotL;
+                half3 lit;
+                if (_HorseEnvZenith.w > 0.5)
+                {
+                    wrapNdotL = saturate((ndotlRaw + _SSSWrap * 0.34h) / (1.0h + _SSSWrap * 0.34h));
+                    half3 fillDir = normalize(half3(-L.x, 0.52h, -L.z * 0.55h));
+                    half fillDot = saturate(dot(N, fillDir) * 0.65h + 0.35h);
+                    half3 coolFillCol = lerp(half3(0.11h, 0.21h, 0.52h), half3(0.32h, 0.50h, 0.90h), fillDot);
+                    half keyWeight = lerp(lerp(0.36h, 0.96h, coreLuma), 0.80h, _Viscosity);
+                    half fillWeight = lerp(lerp(0.26h, 0.32h, coreLuma), 0.24h, _Viscosity);
+                    lit = volumeColor * lightCol * (ndotl * keyWeight)
+                        + volumeColor * coolFillCol * ((0.34h + 0.66h * shadowMask) * fillWeight);
+                }
+                else
+                {
+                    wrapNdotL = saturate((ndotlRaw + _SSSWrap * 0.82h) / (1.0h + _SSSWrap * 0.82h));
+                    half diffuseWeight = lerp(lerp(0.28h, 0.72h, coreLuma), 0.58h, _Viscosity);
+                    half3 shadowTint = lerp(half3(0.46h, 0.54h, 0.72h), half3(1.0h, 0.98h, 0.94h), wrapNdotL);
+                    lit = volumeColor * (lightCol * shadowTint * (0.18h + 0.84h * wrapNdotL) * diffuseWeight);
+                }
 
-                // 3. Faked translucent light transmission strictly along sunlit upper bevels (muted inside tile seams!)
+                // 3. Faked translucent light transmission strictly along sunlit upper bevels (cool & deep on shadow bevel!)
                 half3 refrDir = normalize(-V * 0.78h - N * _SSSDistortion);
                 half3 refrSky = SampleSkyEnv(refrDir, 0.35h);
                 half edgeTrans = saturate(1.0h - depthCurve * lerp(0.96h, 0.80h, _Viscosity)) * lerp(0.30h, 1.0h, upperBevel);
                 half fakeSeeThrough = saturate(1.0h - lerp(_CenterAlpha, _EdgeAlpha, bevelMask)) * upperBevel;
                 half3 transmittedTint = lerp(_SSSColor.rgb, volumeColor, depthCurve * 0.65h);
-                lit += refrSky * transmittedTint * ((edgeTrans * _SSSStrength + fakeSeeThrough * 0.42h) * lerp(0.56h, 0.30h, _Viscosity));
+                half transKeyAtten = _HorseEnvZenith.w > 0.5 ? lerp(0.30h, 1.0h, keyMask) : 1.0h;
+                half3 transColorBias = _HorseEnvZenith.w > 0.5
+                    ? lerp(half3(0.34h, 0.52h, 0.92h), half3(1.0h, 0.96h, 0.88h), keyMask)
+                    : half3(1.0h, 1.0h, 1.0h);
+                lit += refrSky * transmittedTint * transColorBias * ((edgeTrans * _SSSStrength + fakeSeeThrough * 0.42h) * lerp(0.56h, 0.30h, _Viscosity) * transKeyAtten);
 
                 // Direct forward-scattered sunlight through thin upper bevels & honey
                 half3 backVec = normalize(-L + N * _SSSDistortion);
                 half backScatter = pow(saturate(dot(V, backVec)), _SSSPower);
-                half internalCaustic = (backScatter * edgeTrans * 0.72h + (0.20h + 0.80h * wrapNdotL) * edgeTrans * 0.66h) * _SSSStrength;
-                lit += _SSSColor.rgb * lightCol * (internalCaustic * 0.50h);
+                half internalCaustic = (backScatter * edgeTrans * 0.72h + (0.14h + 0.86h * wrapNdotL) * edgeTrans * 0.70h) * _SSSStrength * lerp(0.35h, 1.0h, keyMask);
+                lit += _SSSColor.rgb * lightCol * (internalCaustic * 0.54h);
 
-                // Subtle sky translucency on upper rounded edge only (never washes out the dark tile seam!)
-                half outerSkyBleed = smoothstep(0.62h, 0.98h, edgeThin) * fakeSeeThrough * lerp(0.28h, 0.16h, _Viscosity);
-                half3 behindSky = lerp(half3(_HorseEnvNadir.rgb), half3(_HorseEnvHorizon.rgb), saturate(0.32h + bevelMask * 0.42h));
-                lit = lerp(lit, max(lit, behindSky * 0.72h + _SSSColor.rgb * 0.24h), outerSkyBleed);
+                // Subtle sky translucency on sunlit upper rounded edge only (never washes out shadow bevel or seam!)
+                half outerSkyBleed = smoothstep(0.62h, 0.98h, edgeThin) * fakeSeeThrough * lerp(0.28h, 0.16h, _Viscosity) * transKeyAtten;
+                half3 behindSky = lerp(half3(_HorseEnvNadir.rgb), half3(_HorseEnvHorizon.rgb), saturate(0.28h + bevelMask * 0.42h));
+                lit = lerp(lit, max(lit, behindSky * 0.68h + _SSSColor.rgb * 0.24h), outerSkyBleed);
 
-                // 4. Wet liquid specular (crisp catchlight on sunlit bevels, suppressed in dark tile seams)
+                // 4. Wet liquid specular (crisp catchlight on sunlit bevels, suppressed in shadow & tile seams)
                 half3 H = normalize(L + V);
                 half ndoth = saturate(dot(N, H));
                 half tightPower = exp2(5.4h + _Smoothness * 4.2h);
                 half broadPower = lerp(26.0h, 8.2h, _Viscosity);
-                half specTight = pow(ndoth, tightPower) * _SpecStrength * (0.35h + 0.65h * ndotl);
-                half specBroad = pow(ndoth, broadPower) * _BroadSpecStrength * (0.35h + 0.65h * wrapNdotL) * lerp(0.70h, 0.62h, _Viscosity);
+                half specTight = pow(ndoth, tightPower) * _SpecStrength * (0.14h + 0.86h * ndotl);
+                half specBroad = pow(ndoth, broadPower) * _BroadSpecStrength * (0.16h + 0.84h * wrapNdotL) * lerp(0.70h, 0.62h, _Viscosity);
 
                 half3 horizonL = normalize(half3(0.32h, 0.44h, 0.82h));
                 half3 H2 = normalize(horizonL + V);
-                half bevelSheen = pow(saturate(dot(N, H2)), lerp(30.0h, 11.0h, _Viscosity)) * bevelMask * upperBevel;
+                half bevelSheen = pow(saturate(dot(N, H2)), lerp(30.0h, 11.0h, _Viscosity)) * bevelMask * upperBevel * lerp(0.22h, 1.0h, keyMask);
                 lit += (_SpecColor.rgb * lightCol * (specTight + specBroad) + _RimColor.rgb * (bevelSheen * (_BroadSpecStrength * 0.36h + 0.20h))) * seamOcclusion;
 
-                // 5. Glossy Fresnel sky reflection (grounded in crevices)
+                // 5. Glossy Fresnel sky reflection (attenuated on shadowed bevels so dark side stays sculptural)
                 half3 R = reflect(-V, N);
-                half envCoat = (0.012h + 0.988h * fresnel5 + bevelMask * 0.06h) * _EnvReflectStrength * lerp(0.72h, 0.58h, _Viscosity) * seamOcclusion;
+                half envKeyAtten = _HorseEnvZenith.w > 0.5 ? lerp(0.36h, 1.0h, keyMask) : 1.0h;
+                half envCoat = (0.012h + 0.988h * fresnel5 + bevelMask * 0.06h) * _EnvReflectStrength * lerp(0.72h, 0.58h, _Viscosity) * seamOcclusion * envKeyAtten;
                 lit += SampleSkyEnv(R, _Smoothness) * envCoat;
 
                 // 6. Apply tile-seam & baked vertex AO darkening cleanly across the tile volume
-                lit *= lerp(0.32h, 1.0h, seamOcclusion);
+                lit *= lerp(0.26h, 1.0h, seamOcclusion);
 
-                // 7. Sunlit upper liquid bevel rim (stays crisp on the top lip while seams underneath stay dark!)
+                // 7. Directional sunlit bevel rim (warm gold on sun-facing lip, subtle cool cobalt rim on shadow edge)
                 half bevelContour = smoothstep(0.56h, 0.94h, edgeThin) * upperBevel * (0.32h + 0.68h * (1.0h - N.y * 0.65h));
                 half rimMask = (fresnel * (0.10h + 0.90h * bevelMask) + bevelContour * 0.52h) * lerp(0.35h, 1.0h, upperBevel);
-                lit += _RimColor.rgb * (rimMask * _RimStrength * 0.78h * lerp(0.45h, 1.0h, ndotl));
+                if (_HorseEnvZenith.w > 0.5)
+                {
+                    half warmRimWeight = lerp(0.08h, 1.15h, smoothstep(0.04h, 0.78h, ndotlRaw));
+                    lit += _RimColor.rgb * (rimMask * _RimStrength * 0.82h * warmRimWeight);
+                    lit += half3(0.24h, 0.44h, 0.86h) * (rimMask * (1.0h - keyMask) * 0.20h);
+                }
+                else
+                {
+                    lit += _RimColor.rgb * (rimMask * _RimStrength * 0.78h * lerp(0.45h, 1.0h, ndotl));
+                }
                 lit += _ImpactColor.rgb * (_ImpactColor.a * (0.35h + 0.65h * (1.0h - radial * 0.35h)));
 
                 // 8. Light atmospheric mid-distance haze + seamless opaque horizon dissolve into Parrish sky
@@ -285,7 +317,7 @@ Shader "Horse/Ride Jelly"
                         half3 horCol = half3(_HorseSkyGradHorizon.rgb);
                         half3 zenCol = half3(_HorseSkyGradZenith.rgb);
                         half3 abyCol = half3(_HorseSkyGradAbyss.rgb);
-                        half3 cerulean = lerp(midCol, half3(0.16h, 0.46h, 0.84h), 0.55h);
+                        half3 cerulean = lerp(midCol, half3(0.11h, 0.32h, 0.68h), 0.45h);
                         if (sUv.y >= hLine)
                         {
                             float uT = saturate((sUv.y - hLine) / max(0.08, 0.83 - hLine));
@@ -296,19 +328,21 @@ Shader "Horse/Ride Jelly"
                         else
                         {
                             float lT = saturate((hLine - sUv.y) / max(0.08, hLine));
-                            half3 s0 = lerp(horCol, cerulean * 0.78h, half(smoothstep(0.0, 0.30, lT)));
-                            skyMatch = lerp(s0, abyCol, half(smoothstep(0.24, 0.86, lT)));
+                            half3 s0 = lerp(horCol, cerulean * 0.62h, half(smoothstep(0.0, 0.28, lT)));
+                            skyMatch = lerp(s0, abyCol, half(smoothstep(0.20, 0.82, lT)));
                         }
                         float bDist = abs(sUv.y - hLine) / max(0.05, _HorseSkyGradParams.y);
-                        half bGlow = half(exp(-bDist * bDist * 2.4));
-                        skyMatch = lerp(skyMatch, horCol, bGlow * 0.58h);
+                        half bGlow = half(exp(-bDist * bDist * 2.5));
+                        skyMatch = lerp(skyMatch, horCol, bGlow * 0.44h);
 
                         float2 sunDelta = sUv - _HorseSkyGradSunPos.xy;
                         sunDelta.x *= max(0.35, _HorseSkyGradSunPos.w);
                         float sunDist = length(sunDelta) / max(0.08, _HorseSkyGradSunPos.z);
-                        half sunHalo = half(exp(-sunDist * sunDist * 2.8));
+                        half sunHalo = half(exp(-sunDist * sunDist * 2.9));
                         half sunCore = half(exp(-sunDist * sunDist * 14.0));
-                        skyMatch += horCol * (sunHalo * 0.38h) + half3(_HorseSkyGradSunCore.rgb) * (sunCore * 0.50h);
+                        skyMatch += horCol * (sunHalo * 0.26h) + half3(_HorseSkyGradSunCore.rgb) * (sunCore * 0.34h);
+                        half boardZone = half(smoothstep(hLine + 0.14, 0.12, sUv.y));
+                        skyMatch *= lerp(1.0h, 0.78h, boardZone);
                     }
                     lit = lerp(lit, skyMatch, colorFog);
                 }

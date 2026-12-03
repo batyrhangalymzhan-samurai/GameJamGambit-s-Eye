@@ -97,8 +97,8 @@ Shader "Horse/Parrish Sky"
                 float horizArc = (uv.x - 0.5) * (uv.x - 0.5) * 0.09;
                 float hLine = _HorizonHeight - horizArc;
 
-                // 1. Classic Maxfield Parrish vertical gradient with luminous cerulean bridge
-                half3 ceruleanBridge = lerp(_MidSkyColor.rgb, half3(0.16h, 0.46h, 0.84h), 0.55h);
+                // 1. Classic Maxfield Parrish vertical gradient with deeper cobalt surround so board & knight pop
+                half3 ceruleanBridge = lerp(_MidSkyColor.rgb, half3(0.11h, 0.32h, 0.68h), 0.45h);
                 half3 sky;
                 if (uv.y >= hLine)
                 {
@@ -110,37 +110,41 @@ Shader "Horse/Parrish Sky"
                 else
                 {
                     float lowerT = saturate((hLine - uv.y) / max(0.08, hLine));
-                    half3 warmToCerulean = lerp(_HorizonGlowColor.rgb, ceruleanBridge * 0.78h, half(smoothstep(0.0, 0.30, lowerT)));
-                    sky = lerp(warmToCerulean, _AbyssSkyColor.rgb, half(smoothstep(0.24, 0.86, lowerT)));
+                    half3 warmToCerulean = lerp(_HorizonGlowColor.rgb, ceruleanBridge * 0.62h, half(smoothstep(0.0, 0.28, lowerT)));
+                    sky = lerp(warmToCerulean, _AbyssSkyColor.rgb, half(smoothstep(0.20, 0.82, lowerT)));
                 }
 
-                // 2. Warm gilded sunset horizon glow & soft off-center sun aureole
+                // 2. Warm gilded sunset horizon glow & controlled off-center sun aureole
                 float bandDist = abs(uv.y - hLine) / max(0.05, _HorizonBandWidth);
-                half bandGlow = half(exp(-bandDist * bandDist * 2.4));
-                sky = lerp(sky, _HorizonGlowColor.rgb, bandGlow * 0.58h);
+                half bandGlow = half(exp(-bandDist * bandDist * 2.5));
+                sky = lerp(sky, _HorizonGlowColor.rgb, bandGlow * 0.44h);
 
                 float2 sunDelta = uv - _SunPos.xy;
                 sunDelta.x *= aspect;
                 float sunDist = length(sunDelta) / max(0.08, _SunPos.z);
-                half sunHalo = half(exp(-sunDist * sunDist * 2.8));
+                half sunHalo = half(exp(-sunDist * sunDist * 2.9));
                 half sunCore = half(exp(-sunDist * sunDist * 14.0));
-                sky += _HorizonGlowColor.rgb * (sunHalo * 0.38h);
-                sky += _SunCoreColor.rgb * (sunCore * 0.50h);
+                sky += _HorizonGlowColor.rgb * (sunHalo * 0.26h);
+                sky += _SunCoreColor.rgb * (sunCore * 0.34h);
 
                 // 3. Soft drifting high-altitude cirrus & horizon mist ridge (cheap analytical waves, zero heavy FBM!)
                 float2 cirrusUv = float2((uv.x + yawP * 0.14) * 3.4 + drift * 0.16, (uv.y - hLine) * 6.2);
                 half cirrus = SoftPainterlyWave(cirrusUv);
                 half cirrusMask = smoothstep(0.54h, 0.84h, cirrus) *
                                   half(smoothstep(hLine + 0.03, hLine + 0.15, uv.y) * smoothstep(0.86, 0.66, uv.y));
-                half3 cirrusCol = lerp(_MidSkyColor.rgb * 1.40h, _CloudLitColor.rgb, saturate(bandGlow * 0.75h + sunHalo * 0.65h));
-                sky = lerp(sky, cirrusCol, cirrusMask * 0.34h);
+                half3 cirrusCol = lerp(_MidSkyColor.rgb * 1.32h, _CloudLitColor.rgb, saturate(bandGlow * 0.72h + sunHalo * 0.60h));
+                sky = lerp(sky, cirrusCol, cirrusMask * 0.28h);
 
                 // Subtle scrolling twilight mist bands far below the board so downward sky subtly breathes too
                 float2 lowUv = float2((uv.x + yawP * 0.20) * 2.8 - drift * 0.14, uv.y * 3.8 + scrollP * 0.18);
                 half lowWave = SoftPainterlyWave(lowUv);
                 half lowMask = smoothstep(0.50h, 0.82h, lowWave) * half(smoothstep(hLine - 0.08, 0.12, uv.y));
-                half3 lowCloudCol = lerp(_AbyssSkyColor.rgb * 1.30h, _CloudShadowColor.rgb * 1.18h + _HorizonGlowColor.rgb * 0.12h, lowWave);
-                sky = lerp(sky, lowCloudCol, lowMask * 0.28h);
+                half3 lowCloudCol = lerp(_AbyssSkyColor.rgb * 1.24h, _CloudShadowColor.rgb * 1.12h + _HorizonGlowColor.rgb * 0.08h, lowWave);
+                sky = lerp(sky, lowCloudCol, lowMask * 0.24h);
+
+                // Gentle figure-ground darkening behind & flanking the board (active in Light mode without post-processing too!)
+                half boardZone = half(smoothstep(hLine + 0.14, 0.12, uv.y));
+                sky *= lerp(1.0h, 0.78h, boardZone);
 
                 // 4. Surreal twilight dusk shift during Mimic phase
                 half3 mimicSky = lerp(sky * 0.74h, _MimicTintColor.rgb, 0.40h) + _HorizonGlowColor.rgb * (sunCore * 0.24h);

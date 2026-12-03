@@ -14,6 +14,7 @@ Shader "Horse/Ride Surface"
         _BevelGlint ("Warm Bevel Glint", Range(0, 1)) = 0.0
         _LacquerPattern ("Dream Mimic Lacquer Mode", Range(0, 2)) = 0.0
         _AOStrength ("Baked Vertex AO Strength", Range(0, 1.5)) = 1.0
+        _BacklightStrength ("Directional Backlight Rim", Range(0, 3)) = 0.0
     }
 
     SubShader
@@ -61,6 +62,7 @@ Shader "Horse/Ride Surface"
                 half _BevelGlint;
                 half _LacquerPattern;
                 half _AOStrength;
+                half _BacklightStrength;
             CBUFFER_END
 
             struct Attributes
@@ -196,30 +198,43 @@ Shader "Horse/Ride Surface"
                 half farDarken = lerp(1.0h, 0.54h, half(saturate((heroDist - 4.0) / 11.5)));
                 half heroFactor = lerp(1.0h, farDarken + nearLift, _HeroFalloff);
 
-                // Single warm angled directional sun + cool slate shadow hemisphere (strong luminance contrast!)
+                // Single warm angled directional sun + cool cobalt sky fill (strong warm/cool sculptural contrast!)
                 Light mainLight = GetMainLight();
                 half3 L = half3(mainLight.direction);
                 half rawNdotL = dot(N, L);
                 half ndotl = saturate(rawNdotL);
-                // Balanced ambient floor & cool twilight shadow tint: sculptural contrast without charcoal mud on ivory
-                half effectiveFloor = _ShadeMin * 0.80h;
-                half3 shadowTint = _HorseEnvZenith.w > 0.5
-                    ? lerp(half3(0.44h, 0.50h, 0.68h), half3(0.68h, 0.70h, 0.80h), saturate(N.y * 0.5h + 0.5h))
-                    : half3(0.48h, 0.57h, 0.64h);
-                half3 ambientTerm = diffuseColor * shadowTint * (effectiveFloor * ao);
-                half3 directTerm = diffuseColor * half3(mainLight.color) * (ndotl * (1.06h - effectiveFloor * 0.40h) * lerp(0.62h, 1.0h, ao));
-                half3 lit = ambientTerm + directTerm;
+                half shadowMask = 1.0h - ndotl;
+                half3 lit;
+                if (_HorseEnvZenith.w > 0.5)
+                {
+                    half effectiveFloor = _ShadeMin * 0.78h;
+                    half3 fillDir = normalize(half3(-L.x, 0.62h, -L.z * 0.55h));
+                    half fillNdotL = saturate(dot(N, fillDir) * 0.68h + 0.32h);
+                    half3 coolFill = lerp(half3(0.13h, 0.24h, 0.58h), half3(0.34h, 0.54h, 0.96h), fillNdotL);
+                    half3 ambientTerm = diffuseColor * coolFill * (effectiveFloor * (0.38h + 0.62h * shadowMask) * ao);
+                    half3 directTerm = diffuseColor * half3(mainLight.color) * (ndotl * 1.24h * lerp(0.54h, 1.0h, ao));
+                    lit = ambientTerm + directTerm;
+                }
+                else
+                {
+                    half effectiveFloor = _ShadeMin * 0.80h;
+                    half3 shadowTint = half3(0.48h, 0.57h, 0.64h);
+                    half3 ambientTerm = diffuseColor * shadowTint * (effectiveFloor * ao);
+                    half3 directTerm = diffuseColor * half3(mainLight.color) * (ndotl * (1.06h - effectiveFloor * 0.40h) * lerp(0.62h, 1.0h, ao));
+                    lit = ambientTerm + directTerm;
+                }
 
-                // Crisp metallic/glossy direct specular (attenuated inside occluded crevices)
+                // Crisp metallic/glossy direct specular (attenuated inside occluded crevices & shadow side)
                 half3 H = normalize(L + V);
-                half spec = pow(saturate(dot(N, H)), specPower) * specScale * (0.18h + 0.82h * ndotl) * lerp(0.35h, 1.0h, ao);
-                lit += lerp(half3(1.0h, 0.97h, 0.90h), albedo, metallic) * half3(mainLight.color) * spec;
+                half spec = pow(saturate(dot(N, H)), specPower) * specScale * (0.08h + 0.92h * ndotl) * lerp(0.35h, 1.0h, ao);
+                lit += lerp(half3(1.0h, 0.96h, 0.86h), albedo, metallic) * half3(mainLight.color) * spec;
 
-                // Soft studio/sky specular reflection (attenuated by AO so deep crevices stay grounded)
+                // Soft studio/sky specular reflection (suppressed on shaded non-metals so cool shadows stay deep)
                 half fresnel5 = pow(1.0h - ndotv, 5.0h);
                 half3 F = f0 + (max(half3(smoothness, smoothness, smoothness), f0) - f0) * fresnel5;
                 half3 R = reflect(-V, N);
-                half envStrength = smoothness * smoothness * (0.26h + metallic * 0.72h) * ao;
+                half envShadowAtten = _HorseEnvZenith.w > 0.5 ? lerp(lerp(0.24h, 1.0h, ndotl), 1.0h, metallic) : 1.0h;
+                half envStrength = smoothness * smoothness * (0.24h + metallic * 0.76h) * ao * envShadowAtten;
                 lit += SampleDungeonEnv(R, smoothness, metallic) * F * envStrength;
 
                 // Warm bevel glint on stone chamfers
@@ -229,9 +244,22 @@ Shader "Horse/Ride Surface"
 
                 lit *= heroFactor;
 
-                // Subtle warm backlit rim highlight (weighted by AO and upward normal)
-                half rimFresnel = pow(1.0h - ndotv, _RimPower) * lerp(0.45h, 1.0h, ao);
-                lit += _RimColor.rgb * (rimFresnel * _RimStrength * 0.78h);
+                // Backlit rim light: crisp warm-gold silhouette separation + luminous cool rim kiss on shadow flank
+                if (_BacklightStrength > 0.01h)
+                {
+                    half upSilhouette = saturate(N.y * 0.48h + 0.62h);
+                    half3 backDir = normalize(half3(L.x * 0.68h, 0.56h, L.z + 0.72h));
+                    half backBias = saturate(dot(N, backDir) * 0.48h + 0.64h);
+                    half warmRim = pow(1.0h - ndotv, 1.95h) * upSilhouette * backBias * lerp(0.62h, 1.0h, ao);
+                    half coolRim = pow(1.0h - ndotv, 2.25h) * upSilhouette * shadowMask * lerp(0.55h, 1.0h, ao);
+                    lit += _RimColor.rgb * (warmRim * _BacklightStrength);
+                    lit += half3(0.48h, 0.72h, 1.0h) * (coolRim * (_BacklightStrength * 0.46h));
+                }
+                else
+                {
+                    half rimFresnel = pow(1.0h - ndotv, _RimPower) * lerp(0.45h, 1.0h, ao);
+                    lit += _RimColor.rgb * (rimFresnel * _RimStrength * 0.78h);
+                }
 
                 // Emission
                 lit += _EmissionColor.rgb;

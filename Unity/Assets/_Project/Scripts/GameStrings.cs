@@ -36,6 +36,7 @@ namespace Horse.Gameplay
         public const string SettingsRowTiles = "ПЛИТКИ";
         public const string SettingsRowBackground = "ФОН";
         public const string SettingsRowGraphics = "ГРАФИКА";
+        public const string SettingsRowIntro = "ПОКАЗЫВАТЬ ИНТРО";
         public const string SettingsRowWidth = "ШИРИНА";
         public const string OptThemeDream = "Dream";
         public const string OptThemeDungeon = "Dungeon";
@@ -45,6 +46,8 @@ namespace Horse.Gameplay
         public const string OptBgDungeon = "Подземелье";
         public const string OptQualityHigh = "Обычн";
         public const string OptQualityFast = "Лёгкий";
+        public const string OptOn = "Вкл";
+        public const string OptOff = "Выкл";
         public const string BtnClose = "Закрыть";
 
         // ---- Пауза в игре (иконка шестерёнки)
