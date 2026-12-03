@@ -15,6 +15,8 @@ namespace Horse.Gameplay
         public const string BtnEndless = "Бесконечный режим";
         public const string BtnSettings = "Настройки";
         public const string BtnQuit = "Выход";
+        public const string BtnStory = "Спуск к Сердцу";
+        public const string BtnHeroFormat = "Герой: {0}";
         public const string MenuStarsFormat = "★ {0} / {1}";
         public const string MenuEndlessRecordFormat = "Рекорд: {0}";
 
@@ -84,6 +86,12 @@ namespace Horse.Gameplay
         public const string EnemyLavaBlast = "Взрыв лавы";
         public const string EnemyPseudopod = "Удар псевдоподией";
         public const string EnemyAcidBite = "Кислотный укус";
+        public const string EnemyAmbush = "Удар из тени";
+        public const string EnemyDeathFlash = "Вспышка Дарклинга";
+        public const string EnemyStoneBite = "Статуя ожила и укусила";
+        public const string EnemyClaws = "Удар когтями";
+        public const string EnemyShock = "Удар током";
+        public const string EnemyLifeDrain = "Огонёк вытянул энергию";
         public const string EnemyStatusHeld = "Удержан";
         public const string EnemyStatusGlueFormat = "Клей: −{0} за ход";
         public const string EnemyStatusBurnFormat = "Горение, ходов: {0}";
