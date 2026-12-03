@@ -30,7 +30,9 @@ namespace Horse.Gameplay
         OpenLevelMap,
         NextLevel,
         ExportStats,
-        QuitGame
+        QuitGame,
+        StartStory,
+        ChooseHero
     }
 
     /// <summary>
@@ -60,6 +62,9 @@ namespace Horse.Gameplay
         readonly Text menuTitle, menuSubtitle, menuStarsText, menuEndlessRecordText;
         readonly Text menuPlayLabel, menuEndlessLabel, menuSettingsLabel, menuQuitLabel;
         readonly RectTransform menuPlayBtn, menuEndlessBtn, menuSettingsBtn, menuQuitBtn;
+        readonly Image menuStoryBg, menuStoryBorder, menuHeroBg, menuHeroBorder;
+        readonly Text menuStoryLabel, menuHeroLabel;
+        readonly RectTransform menuStoryBtn, menuHeroBtn;
 
         // ---- Level Map Overlay
         readonly GameObject mapRoot;
@@ -176,6 +181,10 @@ namespace Horse.Gameplay
             menuQuitBtn = MakeMenuButton(mm, "BtnQuit", GameStrings.BtnQuit, 20f, 266f, 32f, 13,
                 out menuQuitBg, out menuQuitBorder, out menuQuitLabel, withBorder: true);
             menuQuitBtn.gameObject.SetActive(!Application.isMobilePlatform);
+            menuStoryBtn = MakeMenuButton(mm, "BtnStory", GameStrings.BtnStory, 244f, 266f, 46f, 16,
+                out menuStoryBg, out menuStoryBorder, out menuStoryLabel, withBorder: true);
+            menuHeroBtn = MakeMenuButton(mm, "BtnHero", "", 294f, 266f, 36f, 14,
+                out menuHeroBg, out menuHeroBorder, out menuHeroLabel, withBorder: true);
 
             // =========================================================================
             // 2. LEVEL MAP OVERLAY (header + 20 floating island badges + launch card)
@@ -448,6 +457,11 @@ namespace Horse.Gameplay
             menuQuitBg.color = menuSettingsBg.color;
             if (menuQuitBorder) menuQuitBorder.color = new Color(divCol.r, divCol.g, divCol.b, .55f);
             menuQuitLabel.color = theme.ivory;
+            menuStoryBg.color = menuHeroBg.color = menuSettingsBg.color;
+            if (menuStoryBorder) menuStoryBorder.color = theme.mint;
+            if (menuHeroBorder) menuHeroBorder.color = new Color(divCol.r, divCol.g, divCol.b, .55f);
+            menuStoryLabel.color = theme.mint;
+            menuHeroLabel.color = theme.ivory;
 
             // Level map
             mapTopBg.color = new Color(panelCol.r, panelCol.g, panelCol.b, .88f);
@@ -822,6 +836,8 @@ namespace Horse.Gameplay
                     if (Hit(menuEndlessBtn, screenPos)) return MenuAction.PlayEndless;
                     if (Hit(menuSettingsBtn, screenPos)) return MenuAction.OpenSettings;
                     if (Hit(menuQuitBtn, screenPos)) return MenuAction.QuitGame;
+                    if (Hit(menuStoryBtn, screenPos)) return MenuAction.StartStory;
+                    if (Hit(menuHeroBtn, screenPos)) return MenuAction.ChooseHero;
                     return MenuAction.None;
 
                 case GameScreen.LevelMap:
@@ -863,6 +879,9 @@ namespace Horse.Gameplay
 
         static bool Hit(RectTransform rt, Vector2 screenPos) =>
             rt && rt.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(rt, screenPos);
+
+        public void SetHeroName(string heroName) =>
+            menuHeroLabel.text = string.Format(GameStrings.BtnHeroFormat, heroName);
 
         RectTransform MakeMenuButton(Transform parent, string name, string caption, float bottomY, float w, float h, int fontSize,
             out Image bgImg, out Image borderImg, out Text label, bool withBorder)

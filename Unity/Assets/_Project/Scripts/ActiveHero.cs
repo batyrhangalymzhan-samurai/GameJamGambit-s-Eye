@@ -2,10 +2,7 @@ using System;
 
 namespace Horse.Gameplay
 {
-    /// <summary>
-    /// The one place that knows which hero is on the board. Keys match DiceWalk_(key).fbx.
-    /// When HeroSelection arrives, connect it here: Provider = () => HeroSelection.(current).ToString();
-    /// </summary>
+    /// <summary>The hero on the board. HorseGame supplies the captain from StoryState. Keys match DiceWalk_(key).fbx.</summary>
     public static class ActiveHero
     {
         public const string DefaultKey = "Fighter";

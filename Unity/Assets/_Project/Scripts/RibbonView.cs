@@ -1602,7 +1602,7 @@ namespace Horse.Gameplay
         public TileMaterialPreset CurrentTilePreset =>
             tilePresets != null && tilePresets.Length > 0 ? tilePresets[activePresetIndex] : TileMaterialPreset.CreateJellyBoth();
 
-        static bool IsLightSquare(int row, int col) => ((row + col) & 1) != 0;
+        internal static bool IsLightSquare(int row, int col) => ((row + col) & 1) != 0;
 
         public void ApplyTilePreset(int index)
         {

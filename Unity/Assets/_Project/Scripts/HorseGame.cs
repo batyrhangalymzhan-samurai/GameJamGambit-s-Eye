@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Horse.Core;
+using Horse.Gameplay.Story;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 using Random = UnityEngine.Random;
 
 namespace Horse.Gameplay
@@ -65,6 +67,8 @@ namespace Horse.Gameplay
         RunStatsStore stats;
         RibbonView ribbon;
         EnemyDirector enemies;
+        StorySaveStore story;
+        HeroSelectScreen heroSelect;
         SkyBackdropView skyBackdrop;
         RideHud hud;
         Camera view;
@@ -287,6 +291,8 @@ namespace Horse.Gameplay
                 src.playOnAwake = false;
                 sfxPool[i] = src;
             }
+            story = new StorySaveStore();
+            ActiveHero.Provider = () => HeroCatalog.Get(story.Data.Captain).Id;
             ribbon = new RibbonView(transform, theme, defaultTheme, rules.Columns);
             ThemeData mapTheme = dreamThemeAsset ? dreamThemeAsset : theme;
             BackgroundTheme mapBg = mapTheme && mapTheme.backgroundTheme ? mapTheme.backgroundTheme : ActiveBackground;
@@ -299,6 +305,8 @@ namespace Horse.Gameplay
 
             stats = new RunStatsStore(Application.persistentDataPath);
             progressStore = new ProgressStore(Application.persistentDataPath);
+            heroSelect = gameObject.AddComponent<HeroSelectScreen>();
+            heroSelect.OnCaptainConfirmed += HeroChosen;
             profilePath = Path.Combine(Application.persistentDataPath, "player-profile.json");
             profile = LoadProfile();
             InitQualityMode();
@@ -727,6 +735,7 @@ namespace Horse.Gameplay
             hud.OpenSettings(false);
             hud.SetScreen(GameScreen.MainMenu);
             hud.SyncMainMenu(progressStore.Data, chapter1.Count);
+            hud.SetHeroName(HeroCatalog.Get(story.Data.Captain).NameRu);
             ApplyMenuFlyoverCamera(0f);
             skyBackdrop?.Tick(view, 0f, menuScroll, 0f);
         }
@@ -917,7 +926,7 @@ namespace Horse.Gameplay
                 : new GameSession(runSeed, profile, rules, runsPlayed: profile.RunsPlayed);
             bool withEnemies = activeLevel == null || activeLevel.Mechanics.Energy;
             GameSession spender = session;
-            enemies.Begin(runSeed, withEnemies, cost => spender.SpendEnergy(cost));
+            enemies.Begin(runSeed, withEnemies, () => spender.Energy, cost => spender.SpendEnergy(cost));
             session.OnRowSpawned += HandleRowSpawned;
             session.OnWindowStarted += ShowMoves;
             session.OnMoved += BeginJump;
@@ -1016,7 +1025,7 @@ namespace Horse.Gameplay
 
         void Tap(InputAction.CallbackContext context)
         {
-            if (context.control.device is not Pointer pointer) return;
+            if (context.control.device is not Pointer pointer || heroSelect.IsVisible) return;
             Vector2 position = pointer.position.ReadValue();
             if (hud.IsSettingsOpen)
             {
@@ -1098,6 +1107,12 @@ namespace Horse.Gameplay
                 case MenuAction.OpenSettings:
                     OpenSettings(true);
                     break;
+                case MenuAction.StartStory:
+                    SceneManager.LoadScene("Cutscene_Prologue");
+                    break;
+                case MenuAction.ChooseHero:
+                    heroSelect.Show(story.Data);
+                    break;
                 case MenuAction.QuitGame:
                     Application.Quit();
                     break;
@@ -1125,6 +1140,12 @@ namespace Horse.Gameplay
                         EnterLevelMap(activeLevelIndex);
                     break;
             }
+        }
+
+        void HeroChosen(HeroClass hero)
+        {
+            story.Save();
+            hud.SetHeroName(HeroCatalog.Get(hero).NameRu);
         }
 
         void UpdateLevelMapPointer()
@@ -1315,7 +1336,7 @@ namespace Horse.Gameplay
         void ReadKeyboard()
         {
             var kb = Keyboard.current;
-            if (kb == null) return;
+            if (kb == null || heroSelect.IsVisible) return;
             if (kb.escapeKey.wasPressedThisFrame)
             {
                 HandleEscape();

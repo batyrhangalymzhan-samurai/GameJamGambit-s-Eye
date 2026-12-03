@@ -11,7 +11,10 @@ internal static class BuildWindows
     static readonly string[] Scenes =
     {
         "Assets/_Project/Scenes/Intro.unity",
-        "Assets/_Project/Scenes/Ride.unity"
+        "Assets/_Project/Scenes/Ride.unity",
+        "Assets/_Project/Scenes/Cutscene_Prologue.unity",
+        "Assets/_Project/Scenes/GambitExpedition.unity",
+        "Assets/_Project/Scenes/Cutscene_Heart.unity"
     };
 
     [MenuItem("Tools/Gambit's Eye/Build Windows (release)")]
