@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "locale": "ru",
+  "enemies": [
+    {
+      "id": "Boggle",
+      "displayName": "Смазень"
+    },
+    {
+      "id": "Quickling",
+      "displayName": "Скокрень"
+    },
+    {
+      "id": "Darkling",
+      "displayName": "Тенегран"
+    }
+  ]
+}
