@@ -249,6 +249,7 @@ namespace Horse.Gameplay
 
         [Header("Audio")]
         public AudioClip jump, land, read, fooledSound, bluffSound, end, mimicEnter;
+        public AudioClip menuMusic;
 
         [Header("Movement & Feedback Juice Parameters")]
         public JuiceSettings juice = JuiceSettings.CreateDefault();

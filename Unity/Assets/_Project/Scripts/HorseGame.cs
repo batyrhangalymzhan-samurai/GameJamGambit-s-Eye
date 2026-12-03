@@ -70,6 +70,7 @@ namespace Horse.Gameplay
         AudioSource[] sfxPool;
         int sfxPoolIndex;
         RideAudioSynth audioSynth;
+        MainMenuMusicPlayer menuMusic;
         InputAction press;
         MoveResult flight;
         WindowInfo lastWindow;
@@ -267,6 +268,9 @@ namespace Horse.Gameplay
 
             chapter1 = LevelCatalog.Chapter1();
             audioSynth = new RideAudioSynth(juice.baseChimeHz);
+            AudioClip menuMusicClip = theme && theme.menuMusic ? theme.menuMusic
+                : (defaultTheme ? defaultTheme.menuMusic : null);
+            menuMusic = new MainMenuMusicPlayer(transform, menuMusicClip);
             BuildCamera(defaultTheme);
             skyBackdrop = new SkyBackdropView(transform, view);
             skyBackdrop.SetBoardWidth(rules.Columns);
@@ -703,6 +707,7 @@ namespace Horse.Gameplay
             mapPointerDown = mapDragging = false;
 
             screen = GameScreen.MainMenu;
+            menuMusic?.SetActive(true);
             levelMap?.SetVisible(false);
             ribbon?.SetVisible(true);
             ribbon?.SetKnightVisible(false);
@@ -762,6 +767,7 @@ namespace Horse.Gameplay
             mapPointerDown = mapDragging = false;
 
             screen = GameScreen.LevelMap;
+            menuMusic?.SetActive(false);
             ribbon?.SetVisible(false);
 
             // Level Map always presents the 20 floating Chapter 1 islands in the Dream sky!
@@ -810,6 +816,7 @@ namespace Horse.Gameplay
             ApplyThemeEnvironment();
             skyBackdrop?.SetMapMode(false, 0f);
             screen = GameScreen.Playing;
+            menuMusic?.SetActive(false);
             hud.SetScreen(GameScreen.Playing);
             Restart(skipIntro: skipIntro);
         }
@@ -824,6 +831,7 @@ namespace Horse.Gameplay
             ApplyThemeEnvironment();
             skyBackdrop?.SetMapMode(false, 0f);
             screen = GameScreen.Playing;
+            menuMusic?.SetActive(false);
             hud.SetScreen(GameScreen.Playing);
             Restart(skipIntro: skipIntro);
         }
@@ -1408,6 +1416,7 @@ namespace Horse.Gameplay
             CheckLiveThemeSwitches();
             float rawDt = Time.deltaTime;
             float unscaledDt = Time.captureFramerate > 0 ? Time.deltaTime : Time.unscaledDeltaTime;
+            menuMusic?.Tick(unscaledDt);
             SampleQualityAutoGuard(unscaledDt);
             FitCamera();
 
@@ -1907,6 +1916,7 @@ namespace Horse.Gameplay
             levelMap?.Dispose();
             hud?.Dispose();
             skyBackdrop?.Dispose();
+            menuMusic?.Dispose();
             audioSynth?.Dispose();
         }
     }

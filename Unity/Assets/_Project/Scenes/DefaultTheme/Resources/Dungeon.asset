@@ -102,6 +102,7 @@ MonoBehaviour:
   bluffSound: {fileID: 8300000, guid: 7641d46e1fcc42e592a92c0567892338, type: 3}
   end: {fileID: 8300000, guid: b1f1e6c9067c346988b52b107b437f02, type: 3}
   mimicEnter: {fileID: 0}
+  menuMusic: {fileID: 8300000, guid: 962906af539b749118f4b5268cf80d41, type: 3}
   juice:
     crouchDuration: 0.06
     crouchSquash: 0.26

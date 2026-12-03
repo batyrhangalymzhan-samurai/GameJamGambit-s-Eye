@@ -33,6 +33,7 @@ internal static class ConfigureArtAssets
     const string DreamIslandShaderPath = MaterialsDir + "/DreamIsland.shader";
     const string DreamMimicEyeShaderPath = MaterialsDir + "/DreamMimicEye.shader";
     const string SurfaceShaderPath = MaterialsDir + "/RideSurface.shader";
+    const string MenuMusicPath = "Assets/_Project/Audio/MainMenuTheme.wav";
 
     static readonly string[] StaticModels =
     {
@@ -97,12 +98,13 @@ internal static class ConfigureArtAssets
 
         // 1. Ensure Backgrounds/Parrish.asset (switchable BackgroundTheme with Blender clouds & floating islands)
         BackgroundTheme parrishBg = EnsureParrishBackground(parrishSkyShader, cloudShader, islandShader);
+        AudioClip menuMusic = ConfigureMenuMusicClip();
 
         // 2. Preserve legacy Dungeon theme cleanly as Dungeon.asset (migrating Dusk.asset if needed)
-        ThemeData dungeon = EnsureDungeonTheme(dungeonPostProfile, lightPoolShader, blobShadowShader, jellyShader, mimicPath, knightPath, hasKnight);
+        ThemeData dungeon = EnsureDungeonTheme(dungeonPostProfile, lightPoolShader, blobShadowShader, jellyShader, mimicPath, knightPath, hasKnight, menuMusic);
 
         // 3. Create & wire the new primary Dream theme ("Surreal Chess Dream")
-        ThemeData dream = EnsureDreamTheme(dungeon, parrishBg, dreamPostProfile, lightPoolShader, blobShadowShader, jellyShader, dreamEyeShader);
+        ThemeData dream = EnsureDreamTheme(dungeon, parrishBg, dreamPostProfile, lightPoolShader, blobShadowShader, jellyShader, dreamEyeShader, menuMusic);
 
         // 4. Wire Ride.unity so Dream is the active default theme and Dungeon is the second theme
         WireRideScene(dream, dungeon);
@@ -204,8 +206,44 @@ internal static class ConfigureArtAssets
         return bg;
     }
 
+    static AudioClip ConfigureMenuMusicClip()
+    {
+        var importer = AssetImporter.GetAtPath(MenuMusicPath) as AudioImporter;
+        if (importer)
+        {
+            var settings = importer.defaultSampleSettings;
+            bool dirty = false;
+            if (settings.loadType != AudioClipLoadType.CompressedInMemory)
+            {
+                settings.loadType = AudioClipLoadType.CompressedInMemory;
+                dirty = true;
+            }
+            if (settings.compressionFormat != AudioCompressionFormat.Vorbis)
+            {
+                settings.compressionFormat = AudioCompressionFormat.Vorbis;
+                dirty = true;
+            }
+            if (Mathf.Abs(settings.quality - 0.72f) > 0.01f)
+            {
+                settings.quality = 0.72f;
+                dirty = true;
+            }
+            if (!importer.loadInBackground)
+            {
+                importer.loadInBackground = true;
+                dirty = true;
+            }
+            if (dirty)
+            {
+                importer.defaultSampleSettings = settings;
+                importer.SaveAndReimport();
+            }
+        }
+        return AssetDatabase.LoadAssetAtPath<AudioClip>(MenuMusicPath);
+    }
+
     static ThemeData EnsureDungeonTheme(VolumeProfile postProfile, Shader lightPoolShader, Shader blobShadowShader, Shader jellyShader,
-        string mimicPath, string knightPath, bool hasKnight)
+        string mimicPath, string knightPath, bool hasKnight, AudioClip menuMusic)
     {
         var dungeon = AssetDatabase.LoadAssetAtPath<ThemeData>(DungeonPath);
         if (!dungeon)
@@ -309,6 +347,7 @@ internal static class ConfigureArtAssets
         dungeon.sunlight = new Color32(212, 234, 244, 255);
         dungeon.intensity = 1.18f;
         dungeon.lightAngles = new Vector3(54, -28, 0);
+        if (menuMusic) dungeon.menuMusic = menuMusic;
 
         if (dungeon.juice == null || dungeon.juice.jumpArcHeight <= .01f)
             dungeon.juice = JuiceSettings.CreateDefault();
@@ -318,7 +357,7 @@ internal static class ConfigureArtAssets
     }
 
     static ThemeData EnsureDreamTheme(ThemeData sharedSource, BackgroundTheme parrishBg,
-        VolumeProfile dreamPostProfile, Shader lightPoolShader, Shader blobShadowShader, Shader jellyShader, Shader dreamEyeShader)
+        VolumeProfile dreamPostProfile, Shader lightPoolShader, Shader blobShadowShader, Shader jellyShader, Shader dreamEyeShader, AudioClip menuMusic)
     {
         var dream = AssetDatabase.LoadAssetAtPath<ThemeData>(DreamPath);
         if (!dream)
@@ -387,6 +426,7 @@ internal static class ConfigureArtAssets
         dream.bluffSound = sharedSource.bluffSound;
         dream.end = sharedSource.end;
         dream.mimicEnter = sharedSource.mimicEnter;
+        dream.menuMusic = menuMusic ? menuMusic : sharedSource.menuMusic;
 
         // Dream Palette (Vision v1: Maxfield Parrish cobalt + warm gold, ZERO turquoise!)
         dream.background = new Color32(12, 28, 84, 255);
