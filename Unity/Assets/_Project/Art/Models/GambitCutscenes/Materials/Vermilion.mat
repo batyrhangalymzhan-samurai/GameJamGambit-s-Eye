@@ -30,14 +30,14 @@ Material:
     - _BevelGlint: 0
     - _HeroFalloff: 0
     - _LacquerPattern: 0
-    - _Metallic: 0
+    - _Metallic: 0.1
     - _RimPower: 3
     - _RimStrength: 0
     - _ShadeMin: 0.66
     - _Smoothness: 0.35
     m_Colors:
-    - _Color: {r: 0.9063317, g: 0.9063317, b: 0.9063317, a: 1}
-    - _EmissionColor: {r: 0.16313972, g: 0.16313972, b: 0.16313972, a: 0.18}
+    - _Color: {r: 0.658824, g: 0.250980, b: 0.250980, a: 1}
+    - _EmissionColor: {r: 0.151529, g: 0.057725, b: 0.057725, a: 1}
     - _RimColor: {r: 0.44, g: 0.66, b: 0.73, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

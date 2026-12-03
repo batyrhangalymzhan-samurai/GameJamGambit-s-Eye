@@ -36,8 +36,8 @@ Material:
     - _ShadeMin: 0.66
     - _Smoothness: 0.35
     m_Colors:
-    - _Color: {r: 0.9063317, g: 0.9063317, b: 0.9063317, a: 1}
-    - _EmissionColor: {r: 0.5800523, g: 0.5800523, b: 0.5800523, a: 0.64}
+    - _Color: {r: 0.823529, g: 0.917647, b: 0.811765, a: 1}
+    - _EmissionColor: {r: 0.543529, g: 0.605647, b: 0.535765, a: 1}
     - _RimColor: {r: 0.44, g: 0.66, b: 0.73, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -38,7 +38,7 @@ namespace Horse.Gameplay.Enemies
             {
                 visual.gameObject.SetActive(true);
                 visual.localPosition = Vector3.zero;
-                visual.localRotation = Quaternion.identity;
+                visual.localRotation = Quaternion.Euler(0f, 180f, 0f);
             }
             if (signal) signal.gameObject.SetActive(false);
             ResetUnit();
@@ -107,7 +107,7 @@ namespace Horse.Gameplay.Enemies
             attacked = true;
             var toward = new Vector3(target.Col - Cell.Col, 0f, target.Row - Cell.Row);
             visualOffset = toward.normalized * .38f;
-            if (visual && toward.sqrMagnitude > .001f) visual.localRotation = Quaternion.LookRotation(-toward);
+            if (visual && toward.sqrMagnitude > .001f) visual.localRotation = Quaternion.LookRotation(toward);
             Pulse();
             return true;
         }
