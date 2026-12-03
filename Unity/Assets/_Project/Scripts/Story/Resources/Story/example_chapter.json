@@ -1,0 +1,291 @@
+{
+  "formatVersion": 1,
+  "chapterId": "example_chapter",
+  "chapterNumber": 2,
+  "title": "Глава II — Рынок последнего шанса",
+  "subtitle": "Подземная площадь синих факелов",
+  "entryNodeId": "market_arrival",
+  "nodes": [
+    {
+      "id": "market_arrival",
+      "kind": "dialogue",
+      "title": "Синие факелы",
+      "speaker": "Следопыт",
+      "portrait": "Ranger",
+      "hero": "Ranger",
+      "mood": "tense",
+      "lines": [
+        {
+          "speaker": "Следопыт",
+          "portrait": "Ranger",
+          "text": "Синий огонь не греет камень. Но посмотрите на пыль у тележки — здесь уже оставляли следы семь граней, и они ведут вверх."
+        },
+        {
+          "speaker": "Глаз",
+          "portrait": "D20",
+          "text": "Вы пришли на этот рынок впервые, {captain}. Именно так было в день, когда ты запер остальных в одиночку."
+        }
+      ],
+      "onEnter": [
+        {
+          "type": "recordAlibi",
+          "id": "alibi_eye_first_visit",
+          "claim": "Глаз утверждает: экспедиция на рынке впервые, а в прошлом капитан запер всех в одиночку.",
+          "alibiTag": "first_visit_today"
+        },
+        {
+          "type": "addClue",
+          "id": "clue_upward_tracks",
+          "title": "Следы семи костей вверх",
+          "description": "Отпечатки граней в пыли старше нынешнего спуска и ведут обратно к воротам.",
+          "alibiTag": "tracks_upward",
+          "contradictsTag": "first_visit_today"
+        }
+      ],
+      "choices": [
+        {
+          "id": "inspect_auction",
+          "text": "Подойти к тележке Клинка и осмотреть лоты",
+          "hint": "Перейти к Аукциону",
+          "effects": [
+            { "type": "unity", "delta": 5 }
+          ],
+          "nextNodeId": "market_auction_medallion"
+        },
+        {
+          "id": "check_alibi_now",
+          "text": "Сопоставить следы с заявлением Глаза (проверка Алиби)",
+          "hint": "Алиби + D20 (Следопыт)",
+          "roll": {
+            "hero": "Ranger",
+            "skill": "Alibi",
+            "useAlgorithmModifier": true,
+            "baseModifier": 0,
+            "supportBonus": 0,
+            "prompt": "Бросок D20: доказать, что команда уже была на этом рынке"
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Синее пламя вспыхивает в глазах — иллюзия сбивает расчёт, но в золе проступает выцарапанная дата из будущего.",
+              "effects": [
+                { "type": "madness", "hero": "Ranger", "delta": 18 },
+                { "type": "eyeAlert", "delta": 12 },
+                { "type": "checkAlibi", "idA": "alibi_eye_first_visit", "idB": "clue_upward_tracks", "explanation": "Даже сквозь помехи Глаза следы вверх и дата из будущего ломают его алиби о «первом визите»." }
+              ],
+              "nextNodeId": "market_auction_medallion"
+            },
+            "fail": {
+              "text": "Глаз успевает смести пыль сквозняком. Команда спорит, но сомнение уже посеяно.",
+              "effects": [
+                { "type": "madness", "hero": "Ranger", "delta": 10 },
+                { "type": "unity", "delta": -5 }
+              ],
+              "nextNodeId": "market_auction_medallion"
+            },
+            "cost": {
+              "text": "Следопыт сверяет царапины с гранями партии — алиби Глаза трещит, хотя чужой голос эхом отзывается в голове.",
+              "effects": [
+                { "type": "madness", "hero": "Ranger", "delta": 6 },
+                { "type": "checkAlibi", "idA": "alibi_eye_first_visit", "idB": "clue_upward_tracks", "explanation": "Следы семи костей, уходящих вверх, противоречат версии Глаза о первом спуске." }
+              ],
+              "nextNodeId": "market_auction_medallion"
+            },
+            "success": {
+              "text": "Точный замер: следы в пыли совпадают с вашими гранями. Алиби Глаза о первом визите опровергнуто!",
+              "effects": [
+                { "type": "unity", "delta": 8 },
+                { "type": "checkAlibi", "idA": "alibi_eye_first_visit", "idB": "clue_upward_tracks", "explanation": "Следы семи костей, уходящих вверх, противоречат версии Глаза о первом спуске." }
+              ],
+              "nextNodeId": "market_auction_medallion"
+            },
+            "high": {
+              "text": "Следопыт находит двойной слой царапин — и записывает показание для всей команды!",
+              "effects": [
+                { "type": "unity", "delta": 12 },
+                { "type": "addTestimony", "id": "wit_ranger_tracks", "hero": "Ranger", "title": "Следы, ведущие назад", "claim": "Мы уже проходили этот рынок в прошлом витке.", "alibiTag": "tracks_upward", "contradictsTag": "first_visit_today", "shared": true },
+                { "type": "checkAlibi", "auto": true }
+              ],
+              "nextNodeId": "market_auction_medallion"
+            },
+            "crit": {
+              "text": "Невозможный ход! Следопыт замечает тень невидимого покупателя до начала торгов — Алгоритм Глаза даёт сбой.",
+              "effects": [
+                { "type": "unity", "delta": 15 },
+                { "type": "eyeAlert", "delta": -10 },
+                { "type": "flag", "id": "algorithm_glitched_market", "value": true },
+                { "type": "addTestimony", "id": "wit_ranger_tracks", "hero": "Ranger", "title": "Следы, ведущие назад", "claim": "Мы уже проходили этот рынок в прошлом витке.", "alibiTag": "tracks_upward", "contradictsTag": "first_visit_today", "shared": true },
+                { "type": "checkAlibi", "auto": true }
+              ],
+              "nextNodeId": "market_auction_medallion"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "market_auction_medallion",
+      "kind": "auction",
+      "title": "Аукцион Клинка — Ставка на имя",
+      "speaker": "Клинк",
+      "portrait": "D20",
+      "hero": "Bard",
+      "mood": "auction",
+      "lines": [
+        {
+          "speaker": "Клинк",
+          "portrait": "D20",
+          "text": "Подходите, грани! Сегодня на аукционе — медальон капитана с именем, которого нет в вашей памяти! Я всегда тут торговал!"
+        },
+        {
+          "speaker": "Бард",
+          "portrait": "Bard",
+          "text": "Я знаю мелодию на крышке... в ней не хватает одной ноты. А Воин только что побледнел, увидев зарубку."
+        }
+      ],
+      "auction": {
+        "lotId": "lot_captain_medallion",
+        "lotTitle": "Медальон капитана",
+        "lotDescription": "Старый медальон с зарубкой Воина и мелодией седьмого имени.",
+        "coinPrice": 3,
+        "memoryCost": "memory_first_oath",
+        "memoryMadnessCost": 14,
+        "allowExpose": true
+      },
+      "choices": [
+        {
+          "id": "bid_coins",
+          "text": "Перебить ставку монетами (3 монеты)",
+          "hint": "Аукцион • сохранить память команды",
+          "tag": "auction_coins",
+          "conditions": {
+            "minCoins": 3,
+            "lockedBehavior": "disable",
+            "lockedReason": "Нужно минимум 3 монеты"
+          },
+          "effects": [
+            { "type": "winLot", "lotId": "lot_captain_medallion", "title": "Медальон капитана", "costCoins": 3 },
+            { "type": "unity", "delta": 10 },
+            { "type": "addTestimony", "id": "wit_bard_song", "hero": "Bard", "title": "Песня седьмого имени", "claim": "На крышке медальона — код согласия всей семёрки, а не приказ одного капитана.", "alibiTag": "team_consented", "contradictsTag": "captain_acted_alone", "shared": true },
+            { "type": "arcProgress", "hero": "Bard", "stage": 1 }
+          ],
+          "nextNodeId": "market_nightfall"
+        },
+        {
+          "id": "bid_memory",
+          "text": "Отдать личное воспоминание ради медальона",
+          "hint": "Аукцион • бесплатно по монетам, но +14 безумия и усиление Глаза",
+          "tag": "auction_memory",
+          "effects": [
+            { "type": "winLot", "lotId": "lot_captain_medallion", "title": "Медальон капитана", "costCoins": 0, "sacrificeMemoryId": "memory_first_oath", "madnessDelta": 14 },
+            { "type": "eyeAlert", "delta": 15 },
+            { "type": "unity", "delta": -8 },
+            { "type": "addClue", "id": "clue_medallion_notch", "title": "Зарубка на медальоне", "description": "Седьмая зарубка совпадает со щитом Воина." }
+          ],
+          "nextNodeId": "market_nightfall"
+        },
+        {
+          "id": "expose_auction",
+          "text": "Объединиться и разоблачить аукцион Клинка",
+          "hint": "Аукцион + D20 (Бард / Убеждение)",
+          "tag": "auction_expose",
+          "roll": {
+            "hero": "Bard",
+            "skill": "Auction",
+            "useAlgorithmModifier": true,
+            "baseModifier": 0,
+            "supportBonus": 1,
+            "prompt": "Бросок D20: разоблачить фальшивого покупателя на аукционе"
+          },
+          "outcomes": {
+            "critFail": {
+              "text": "Клинк захлопывает крышку — медальон уходит невидимому покупателю. Но тот не отбрасывает тени и оставляет следы вверх по лестнице!",
+              "effects": [
+                { "type": "madness", "hero": "Bard", "delta": 16 },
+                { "type": "eyeAlert", "delta": 15 },
+                { "type": "addClue", "id": "clue_shadowless_buyer", "title": "Покупатель без тени", "description": "Невидимый покупатель унёс медальон вверх по лестнице — цикл повторяется.", "alibiTag": "buyer_loop", "contradictsTag": "first_visit_today" }
+              ],
+              "nextNodeId": "market_nightfall"
+            },
+            "fail": {
+              "text": "Торговцы хором подхватывают мотив Барда, поднимая тревогу. Медальон ускользает, но хор проговаривается о прошлой экспедиции.",
+              "effects": [
+                { "type": "madness", "hero": "Bard", "delta": 10 },
+                { "type": "eyeAlert", "delta": 10 },
+                { "type": "addClue", "id": "clue_merchant_chorus", "title": "Хор лавочников", "description": "Торговцы знают имена всех семерых наизусть." }
+              ],
+              "nextNodeId": "market_nightfall"
+            },
+            "cost": {
+              "text": "Медальон достаётся группе, но Глаз запоминает интонацию Барда.",
+              "effects": [
+                { "type": "winLot", "lotId": "lot_captain_medallion", "title": "Медальон капитана", "costCoins": 0 },
+                { "type": "madness", "hero": "Bard", "delta": 8 },
+                { "type": "eyeAlert", "delta": 8 },
+                { "type": "addTestimony", "id": "wit_bard_song", "hero": "Bard", "title": "Песня седьмого имени", "claim": "На крышке медальона — код согласия всей семёрки.", "alibiTag": "team_consented", "contradictsTag": "captain_acted_alone", "shared": true }
+              ],
+              "nextNodeId": "market_nightfall"
+            },
+            "success": {
+              "text": "Команда срывает торги: Бард читает скрытое имя, а Клинк растерянно роняет медальон.",
+              "effects": [
+                { "type": "winLot", "lotId": "lot_captain_medallion", "title": "Медальон капитана", "costCoins": 0 },
+                { "type": "unity", "delta": 12 },
+                { "type": "flag", "id": "market_exposed", "value": true },
+                { "type": "addTestimony", "id": "wit_bard_song", "hero": "Bard", "title": "Песня седьмого имени", "claim": "На крышке медальона — код согласия всей семёрки.", "alibiTag": "team_consented", "contradictsTag": "captain_acted_alone", "shared": true }
+              ],
+              "nextNodeId": "market_nightfall"
+            },
+            "high": {
+              "text": "Блестящий дуэт! Бард и Воин сверяют зарубку с нотой — доказательство прежнего визита у вас в руках.",
+              "effects": [
+                { "type": "winLot", "lotId": "lot_captain_medallion", "title": "Медальон капитана", "costCoins": 0 },
+                { "type": "coins", "delta": 2 },
+                { "type": "unity", "delta": 15 },
+                { "type": "flag", "id": "market_exposed", "value": true },
+                { "type": "addTestimony", "id": "wit_bard_song", "hero": "Bard", "title": "Песня седьмого имени", "claim": "На крышке медальона — код согласия всей семёрки.", "alibiTag": "team_consented", "contradictsTag": "captain_acted_alone", "shared": true },
+                { "type": "checkAlibi", "auto": true }
+              ],
+              "nextNodeId": "market_nightfall"
+            },
+            "crit": {
+              "text": "Двадцатка! Клинк шепчет: «Каждый цикл я пытаюсь вынести этот медальон наружу...» — и отдаёт жетоны с семью именами.",
+              "effects": [
+                { "type": "winLot", "lotId": "lot_captain_medallion", "title": "Медальон капитана", "costCoins": 0 },
+                { "type": "unity", "delta": 20 },
+                { "type": "eyeAlert", "delta": -10 },
+                { "type": "flag", "id": "market_exposed", "value": true },
+                { "type": "addTestimony", "id": "wit_bard_song", "hero": "Bard", "title": "Песня седьмого имени", "claim": "На крышке медальона — код согласия всей семёрки.", "alibiTag": "team_consented", "contradictsTag": "captain_acted_alone", "shared": true },
+                { "type": "addClue", "id": "clue_seven_tokens", "title": "Семь жетонов с именами", "description": "Клинк признался, что пытается вынести медальон каждый цикл.", "alibiTag": "clink_loop_confession", "contradictsTag": "first_visit_today" },
+                { "type": "checkAlibi", "auto": true }
+              ],
+              "nextNodeId": "market_nightfall"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "market_nightfall",
+      "kind": "run",
+      "title": "Исчезнувшие лавки",
+      "speaker": "Волшебник",
+      "portrait": "Wizard",
+      "hero": "Wizard",
+      "mood": "eye",
+      "lines": [
+        {
+          "speaker": "Волшебник",
+          "portrait": "Wizard",
+          "text": "Торговцы исчезли, а плиты площади сложились в шахматный коридор. Глаз уже просчитывает наш следующий шаг."
+        },
+        {
+          "speaker": "Капитан",
+          "portrait": "Captain",
+          "text": "Сорвём его алгоритм на доске — и встретимся у Семи дверей."
+        }
+      ],
+      "runLevelId": "1-05",
+      "nextNodeId": null
+    }
+  ]
+}
