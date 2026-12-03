@@ -1,0 +1,45 @@
+# Аукцион и Алиби: дополнительный контракт v1
+
+Основной формат узлов, реплик, выборов и D20 уже определён в `STORY_FORMAT.md`; этот контракт его не заменяет. Ядро использует `JsonReader`/`JsonWriter` из `Util/MiniJson.cs`, без UnityEngine и внешних пакетов. Данные ниже — адаптация канонических предметов и показаний для механик, не новый канон.
+
+## Лоты Роли 5
+
+Встроенный каталог: `Unity/Assets/_Project/Scripts/Auction/Resources/Auction/chapter_ii_lots.json`. Внешняя замена: `StreamingAssets/Auction/chapter_ii_lots.json`.
+
+```json
+{
+  "formatVersion": 1,
+  "lots": [
+    { "id": "route", "title": "Карта маршрута", "description": "Подсказка на следующий забег", "minimumBid": 1, "reward": "RunHint" },
+    { "id": "ward", "title": "Медальон капитана", "description": "Защита от одного нового захвата", "minimumBid": 1, "reward": "CaptureProtection" },
+    { "id": "names", "title": "Семь жетонов с именами", "minimumBid": 1, "reward": "Testimony", "card": { "id": "oath", "hero": "Bard", "title": "Общая клятва", "claim": "Мы согласились вместе", "alibiTag": "shared_oath", "contradictsTag": "captain_alone_decided" } }
+  ]
+}
+```
+
+Обязательны ровно три лота с уникальными `id`; `minimumBid` — положительное целое. `Testimony` требует карту. Классы — из `HeroCatalog`. Предиктор учитывает до 128 прошлых ставок: биграмма при двух совпавших контекстах, иначе частоты; ничья разрешается меньшей суммой. Прогноз фиксируется конструктором `AuctionRound` до ввода игрока. Совпадение ставки с прогнозом означает перебивание на 1 и проигрыш лота без списания монет. Иная допустимая ставка выигрывает лот с оплатой ровно этой суммы. Пропуск закрывает лот без обучения предиктора.
+
+Лот нельзя получить повторно после сохранения: `auction_closed_<id>` и `WonLots` сохраняются в `StoryState`. Подсказка расходуется на следующий забег, защита — на один новый захват (99 безумия вместо 100), карта становится открытым показанием команды.
+
+## Утверждения Глаза
+
+Встроенный каталог: `Unity/Assets/_Project/Scripts/Alibi/Resources/Alibi/final_claims.json`. Внешняя замена: `StreamingAssets/Alibi/final_claims.json`.
+
+```json
+{
+  "formatVersion": 1,
+  "claims": [
+    { "id": "eye_captain_alone", "text": "Капитан один решил запечатать Сердце.", "alibiTag": "captain_alone_decided" },
+    { "id": "eye_first_descent", "text": "Вы здесь впервые.", "alibiTag": "first_descent" },
+    { "id": "eye_perfect_prediction", "text": "Я не ошибаюсь.", "alibiTag": "eye_infallible" }
+  ]
+}
+```
+
+Допустимы 3–5 утверждений с уникальными `id`, текстом и непустым `alibiTag`. Это обвинения и реконструкция Глаза, которые игрок может опровергнуть. Открытая карта отвечает верно при совпадении `card.ContradictsTag` с `claim.AlibiTag`. Верный ответ фиксирует противоречие штатным `CompareAlibi`, ставит флаги `AlibiBroken` и `alibi_contradiction_found`. Одного доказанного противоречия достаточно; формула «Свидетеля» дополнительно требует четыре открытые карты.
+
+Каждые три неверные карты дают всем героям +10 безумия (учитываются пассивка Воина и защита с Аукциона) и +10 давления Глаза. Неоткрытая/несуществующая карта не считается ошибкой. Уже опровергнутое утверждение не наказывает игрока. Счётчик ошибок сохраняется в флагах StoryState и не сбрасывается переоткрытием экрана.
+
+## Сохранение
+
+`StoryMechanicsJson.Save/Load` сохраняет общий JSON-конверт `{formatVersion: 1, story: <строка StoryState.ToJson>, bids: <int[]>}`. Сериализация детерминирована. `StoryCampaignEntry` атомарно пишет `persistentDataPath/gambit-campaign.json`; повреждённый файл не перезаписывается автоматически. Старый `StorySaveStore` и его файл остаются совместимыми со старым StoryState.
