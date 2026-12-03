@@ -29,7 +29,8 @@ namespace Horse.Gameplay
         RetryRun,
         OpenLevelMap,
         NextLevel,
-        ExportStats
+        ExportStats,
+        QuitGame
     }
 
     /// <summary>
@@ -55,10 +56,10 @@ namespace Horse.Gameplay
         // ---- Main Menu
         readonly GameObject mainMenuRoot;
         readonly Image menuTitleDiamond, menuDivider, menuStarIcon, menuStarsBg;
-        readonly Image menuPlayBg, menuEndlessBg, menuSettingsBg, menuEndlessBorder, menuSettingsBorder;
+        readonly Image menuPlayBg, menuEndlessBg, menuSettingsBg, menuEndlessBorder, menuSettingsBorder, menuQuitBg, menuQuitBorder;
         readonly Text menuTitle, menuSubtitle, menuStarsText, menuEndlessRecordText;
-        readonly Text menuPlayLabel, menuEndlessLabel, menuSettingsLabel;
-        readonly RectTransform menuPlayBtn, menuEndlessBtn, menuSettingsBtn;
+        readonly Text menuPlayLabel, menuEndlessLabel, menuSettingsLabel, menuQuitLabel;
+        readonly RectTransform menuPlayBtn, menuEndlessBtn, menuSettingsBtn, menuQuitBtn;
 
         // ---- Level Map Overlay
         readonly GameObject mapRoot;
@@ -172,6 +173,9 @@ namespace Horse.Gameplay
                 out menuEndlessBg, out menuEndlessBorder, out menuEndlessLabel, withBorder: true);
             menuSettingsBtn = MakeMenuButton(mm, "BtnSettings", GameStrings.BtnSettings, 62f, 266f, 42f, 14,
                 out menuSettingsBg, out menuSettingsBorder, out menuSettingsLabel, withBorder: true);
+            menuQuitBtn = MakeMenuButton(mm, "BtnQuit", GameStrings.BtnQuit, 20f, 266f, 32f, 13,
+                out menuQuitBg, out menuQuitBorder, out menuQuitLabel, withBorder: true);
+            menuQuitBtn.gameObject.SetActive(!Application.isMobilePlatform);
 
             // =========================================================================
             // 2. LEVEL MAP OVERLAY (header + 20 floating island badges + launch card)
@@ -441,6 +445,9 @@ namespace Horse.Gameplay
             menuSettingsBg.color = new Color(panelCol.r, panelCol.g, panelCol.b, .78f);
             if (menuSettingsBorder) menuSettingsBorder.color = new Color(divCol.r, divCol.g, divCol.b, .55f);
             menuSettingsLabel.color = theme.ivory;
+            menuQuitBg.color = menuSettingsBg.color;
+            if (menuQuitBorder) menuQuitBorder.color = new Color(divCol.r, divCol.g, divCol.b, .55f);
+            menuQuitLabel.color = theme.ivory;
 
             // Level map
             mapTopBg.color = new Color(panelCol.r, panelCol.g, panelCol.b, .88f);
@@ -814,6 +821,7 @@ namespace Horse.Gameplay
                     if (Hit(menuPlayBtn, screenPos)) return MenuAction.PlayCampaign;
                     if (Hit(menuEndlessBtn, screenPos)) return MenuAction.PlayEndless;
                     if (Hit(menuSettingsBtn, screenPos)) return MenuAction.OpenSettings;
+                    if (Hit(menuQuitBtn, screenPos)) return MenuAction.QuitGame;
                     return MenuAction.None;
 
                 case GameScreen.LevelMap:

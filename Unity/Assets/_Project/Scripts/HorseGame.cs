@@ -20,6 +20,9 @@ namespace Horse.Gameplay
         [SerializeField] int tilePresetIndex;
         [SerializeField] JuiceSettings juice = JuiceSettings.CreateDefault();
 
+        const int RollDurationMs = 400;
+        // Wider screens keep this frame height: the hero and at least 6 rows ahead stay visible.
+        const float MaxFitAspect = .66f;
         const float BufferSeconds = .1f;
         const float FpsBucketSeconds = .5f;
         const float CameraPitchDeg = 56f;
@@ -61,6 +64,7 @@ namespace Horse.Gameplay
         GameSession session;
         RunStatsStore stats;
         RibbonView ribbon;
+        EnemyDirector enemies;
         SkyBackdropView skyBackdrop;
         RideHud hud;
         Camera view;
@@ -80,6 +84,7 @@ namespace Horse.Gameplay
         BackgroundTheme appliedBackground;
         ThemeData appliedTheme;
         Vector2 queuedTap;
+        JumpDir? queuedDir;
         double expires, waitingSeconds;
         long firstMoveMs;
         float scroll, jumpProgress;
@@ -236,14 +241,15 @@ namespace Horse.Gameplay
         public bool ExecuteLegalMove(JumpDir dir)
         {
             if (screen != GameScreen.Playing || session == null || inIntro || pendingEnd || summary || jumping || IsSettingsOpen) return false;
-            return session.TryMove(dir).Landed;
+            return TryHeroMove(dir);
         }
 
         void Awake()
         {
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = 60;
-            Screen.orientation = ScreenOrientation.Portrait;
+            if (Application.isMobilePlatform) Screen.orientation = ScreenOrientation.Portrait;
+            rules.JumpDurationMs = RollDurationMs;
             dreamThemeAsset = Resources.Load<ThemeData>("Dream");
             dungeonThemeAsset = Resources.Load<ThemeData>("Dungeon");
             if (!dungeonThemeAsset) dungeonThemeAsset = Resources.Load<ThemeData>("Dusk");
@@ -286,6 +292,7 @@ namespace Horse.Gameplay
             BackgroundTheme mapBg = mapTheme && mapTheme.backgroundTheme ? mapTheme.backgroundTheme : ActiveBackground;
             levelMap = new LevelMapView(transform, mapTheme, mapBg);
             hud = new RideHud(transform, theme, rules.CourageStreak, OnStarPopped);
+            enemies = new EnemyDirector(transform, hud.EnemyEvent);
             appliedTheme = theme;
             ApplyThemeEnvironment();
             SyncTilePresetVisuals(tilePresetIndex);
@@ -671,7 +678,7 @@ namespace Horse.Gameplay
             float sideMargin = theme && theme.cameraSideMargin > .1f ? theme.cameraSideMargin : .82f;
             cameraHomeRot = Quaternion.Euler(pitchDeg, 0f, 0f);
 
-            float aspect = Mathf.Max(.1f, view.aspect);
+            float aspect = Mathf.Clamp(view.aspect, .1f, MaxFitAspect);
             float tanHalfFov = Mathf.Tan(CameraFovDeg * .5f * Mathf.Deg2Rad);
             float sinPitch = Mathf.Sin(pitchDeg * Mathf.Deg2Rad);
             float cosPitch = Mathf.Cos(pitchDeg * Mathf.Deg2Rad);
@@ -810,6 +817,7 @@ namespace Horse.Gameplay
                 rules.Columns = activeLevel.Columns;
                 RebuildRibbonForColumns(rules.Columns);
             }
+            RefreshHero();
             levelMap?.SetVisible(false);
             ribbon?.SetVisible(true);
             ribbon?.SetKnightVisible(true);
@@ -825,6 +833,7 @@ namespace Horse.Gameplay
         {
             activeLevel = null;
             activeLevelIndex = -1;
+            RefreshHero();
             levelMap?.SetVisible(false);
             ribbon?.SetVisible(true);
             ribbon?.SetKnightVisible(true);
@@ -834,6 +843,12 @@ namespace Horse.Gameplay
             menuMusic?.SetActive(false);
             hud.SetScreen(GameScreen.Playing);
             Restart(skipIntro: skipIntro);
+        }
+
+        // The hero is chosen between runs: rebuild the ribbon only when the choice really changed.
+        void RefreshHero()
+        {
+            if (ribbon.HeroKey.Length > 0 && ribbon.HeroKey != ActiveHero.Key) RebuildRibbonForColumns(rules.Columns);
         }
 
         void SetPaused(bool paused)
@@ -900,6 +915,9 @@ namespace Horse.Gameplay
             session = activeLevel != null
                 ? activeLevel.CreateSession(profile, rules, runsPlayed: profile.RunsPlayed)
                 : new GameSession(runSeed, profile, rules, runsPlayed: profile.RunsPlayed);
+            bool withEnemies = activeLevel == null || activeLevel.Mechanics.Energy;
+            GameSession spender = session;
+            enemies.Begin(runSeed, withEnemies, cost => spender.SpendEnergy(cost));
             session.OnRowSpawned += HandleRowSpawned;
             session.OnWindowStarted += ShowMoves;
             session.OnMoved += BeginJump;
@@ -930,10 +948,14 @@ namespace Horse.Gameplay
                 for (int i = 0; i < stale.Count; i++) liveRows.Remove(stale[i]);
             }
             ribbon.SpawnRow(data);
+            enemies.RowSpawned(data);
         }
 
         void ShowMoves(WindowInfo window)
         {
+            // A new window means the last jump has landed (or timed out): resolve the enemy turn first.
+            enemies.NextTurn(session.Horse, session.SweepRow, theme);
+            if (!session.IsRunning) return;
             lastWindow = window;
             hasLastWindow = true;
             courageArmed = false;
@@ -1053,6 +1075,7 @@ namespace Horse.Gameplay
             if (jumping)
             {
                 queuedTap = position;
+                queuedDir = null;
                 expires = context.time + BufferSeconds;
                 buffered = true;
                 return;
@@ -1074,6 +1097,9 @@ namespace Horse.Gameplay
                     break;
                 case MenuAction.OpenSettings:
                     OpenSettings(true);
+                    break;
+                case MenuAction.QuitGame:
+                    Application.Quit();
                     break;
                 case MenuAction.BackToMenu:
                     EnterMainMenu();
@@ -1258,9 +1284,64 @@ namespace Horse.Gameplay
             {
                 var move = moves[i];
                 if (move.Target != target) continue;
-                session.TryMove(move.Dir);
+                TryHeroMove(move.Dir);
                 return;
             }
+        }
+
+        bool TryHeroMove(JumpDir dir)
+        {
+            var moves = session.GetLegalMoves();
+            bool legal = false;
+            for (int i = 0; i < moves.Count; i++) legal |= moves[i].Dir == dir;
+            if (!legal || !enemies.TryBeginJump()) return false;
+            if (!session.IsRunning) return false; // the glue took the last energy
+            return session.TryMove(dir).Landed;
+        }
+
+        // Left to right on the board: A W S D, or arrows left, up, down, right.
+        static bool TryReadMoveKey(Keyboard kb, out JumpDir dir)
+        {
+            dir = JumpDir.WideLeft;
+            if (kb.aKey.wasPressedThisFrame || kb.leftArrowKey.wasPressedThisFrame) return true;
+            dir = JumpDir.LongLeft;
+            if (kb.wKey.wasPressedThisFrame || kb.upArrowKey.wasPressedThisFrame) return true;
+            dir = JumpDir.LongRight;
+            if (kb.sKey.wasPressedThisFrame || kb.downArrowKey.wasPressedThisFrame) return true;
+            dir = JumpDir.WideRight;
+            return kb.dKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame;
+        }
+
+        void ReadKeyboard()
+        {
+            var kb = Keyboard.current;
+            if (kb == null) return;
+            if (kb.escapeKey.wasPressedThisFrame)
+            {
+                HandleEscape();
+                return;
+            }
+            if (screen != GameScreen.Playing || session == null || inIntro || pendingEnd || IsSettingsOpen) return;
+            if (!TryReadMoveKey(kb, out JumpDir dir)) return;
+            if (jumping)
+            {
+                queuedDir = dir;
+                expires = InputState.currentTime + BufferSeconds;
+                buffered = true;
+                return;
+            }
+            TryHeroMove(dir);
+        }
+
+        void HandleEscape()
+        {
+            if (IsSettingsOpen) OpenSettings(false);
+            else if (screen == GameScreen.Playing) SetPaused(true);
+            else if (screen == GameScreen.Paused) SetPaused(false);
+            else if (screen == GameScreen.LevelComplete || screen == GameScreen.LevelFailed)
+                HandleMenuAction(MenuAction.OpenLevelMap);
+            else if (screen == GameScreen.LevelMap || screen == GameScreen.EndlessSummary)
+                HandleMenuAction(MenuAction.BackToMenu);
         }
 
         void BeginJump(MoveResult result)
@@ -1401,6 +1482,7 @@ namespace Horse.Gameplay
             if (desiredBg != appliedBackground)
                 ApplyThemeEnvironment();
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             var kb = Keyboard.current;
             if (kb != null)
             {
@@ -1409,11 +1491,13 @@ namespace Horse.Gameplay
                 else if (kb.pKey.wasPressedThisFrame) CycleTilePreset();
                 else if (kb.tKey.wasPressedThisFrame) ToggleTheme();
             }
+#endif
         }
 
         void Update()
         {
             CheckLiveThemeSwitches();
+            ReadKeyboard();
             float rawDt = Time.deltaTime;
             float unscaledDt = Time.captureFramerate > 0 ? Time.deltaTime : Time.unscaledDeltaTime;
             menuMusic?.Tick(unscaledDt);
@@ -1601,6 +1685,8 @@ namespace Horse.Gameplay
             ApplyCameraPose(unscaledDt);
 
             ribbon.AnimateVisuals(simDt);
+            enemies.Tick(simDt, ribbon.BoardOrigin);
+            hud.EnemyStatus(enemies.Status);
             skyBackdrop?.Tick(view, unscaledDt, scroll, ribbon.MimicTintBlend);
             SyncPhaseBackdrop();
             if (!inIntro) PlaceTutorial();
@@ -1774,6 +1860,7 @@ namespace Horse.Gameplay
             scroll = Mathf.Max(row, session.TapePosition + rules.StartLead);
             ribbon.SweepBefore(Mathf.Max(session.SweepRow, flight.From.Row - 1));
             ribbon.Pose(column, row, height, squash, scroll, tiltDeg);
+            ribbon.SetRollProgress(jumpProgress);
             ribbon.UpdateJumpTrajectoryProgress(jumpProgress);
             if (jumpProgress < 1f) return;
 
@@ -1877,7 +1964,9 @@ namespace Horse.Gameplay
             if (pendingEnd) { BeginDeathOrbit(); return; }
             bool playNext = buffered && InputState.currentTime <= expires;
             buffered = false;
-            if (playNext) TryMoveAt(queuedTap);
+            if (!playNext) return;
+            if (queuedDir.HasValue) TryHeroMove(queuedDir.Value);
+            else TryMoveAt(queuedTap);
         }
 
         void OnApplicationPause(bool paused)
@@ -1901,6 +1990,7 @@ namespace Horse.Gameplay
 
         void DetachSession()
         {
+            enemies?.Clear();
             if (session == null) return;
             session.OnRowSpawned -= HandleRowSpawned;
             session.OnWindowStarted -= ShowMoves;
@@ -1912,6 +2002,7 @@ namespace Horse.Gameplay
         {
             press?.Dispose();
             DetachSession();
+            enemies?.Dispose();
             ribbon?.Dispose();
             levelMap?.Dispose();
             hud?.Dispose();

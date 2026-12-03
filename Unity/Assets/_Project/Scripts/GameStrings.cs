@@ -9,11 +9,12 @@ namespace Horse.Gameplay
     public static class GameStrings
     {
         // ---- Главное меню
-        public const string GameTitle = "КОНЬ";
-        public const string MenuSubtitle = "Сон шахматной доски";
+        public const string GameTitle = "GAMBIT'S EYE";
+        public const string MenuSubtitle = "В этот раз бросьте иначе";
         public const string BtnPlay = "Играть";
         public const string BtnEndless = "Бесконечный режим";
         public const string BtnSettings = "Настройки";
+        public const string BtnQuit = "Выход";
         public const string MenuStarsFormat = "★ {0} / {1}";
         public const string MenuEndlessRecordFormat = "Рекорд: {0}";
 
@@ -68,10 +69,24 @@ namespace Horse.Gameplay
         public const string HudGoalMarksTitleFormat = "Собери {0}";
         public const string HudGoalMarksProgressFormat = "Собрано {0} из {1}";
         public const string HudGoalMarksInlineFormat = "Собери {2}  •  {0}/{1}";
-        public const string HudTutorial = "Нажми на светящуюся клетку";
+        public const string HudTutorial = "Клик или клавиши A W S D / стрелки";
+        public const string HudEyeFormat = "АЛГОРИТМ ГЛАЗА {0}%";
         public const string FeedbackPredicted = "ПРОЧИТАН!";
         public const string FeedbackFooled = "ОБМАНУЛ!";
         public const string FeedbackBluff = "БЛЕФ!";
+
+        // ---- Враги на доске (Пак A)
+        public const string EnemySlip = "Масло: поскользнулся";
+        public const string EnemyGlue = "Клей: следующий ход дороже";
+        public const string EnemyGrab = "Захват!";
+        public const string EnemyBurn = "Горишь!";
+        public const string EnemyDagger = "Удар кинжалом";
+        public const string EnemyLavaBlast = "Взрыв лавы";
+        public const string EnemyPseudopod = "Удар псевдоподией";
+        public const string EnemyAcidBite = "Кислотный укус";
+        public const string EnemyStatusHeld = "Удержан";
+        public const string EnemyStatusGlueFormat = "Клей: −{0} за ход";
+        public const string EnemyStatusBurnFormat = "Горение, ходов: {0}";
 
         // ---- Экран «Уровень пройден»
         public const string LevelCompleteTitle = "УРОВЕНЬ ПРОЙДЕН";
