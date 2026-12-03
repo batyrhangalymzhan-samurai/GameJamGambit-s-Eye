@@ -37,7 +37,7 @@
             "value": "card.warrior"
           },
           {
-            "op": "inc",
+            "op": "increment",
             "key": "testimony_count",
             "value": 1
           }
@@ -66,7 +66,7 @@
             "value": "card.bard"
           },
           {
-            "op": "inc",
+            "op": "increment",
             "key": "testimony_count",
             "value": 1
           }
@@ -95,7 +95,7 @@
             "value": "card.wizard"
           },
           {
-            "op": "inc",
+            "op": "increment",
             "key": "testimony_count",
             "value": 1
           }
@@ -124,7 +124,7 @@
             "value": "card.druid"
           },
           {
-            "op": "inc",
+            "op": "increment",
             "key": "testimony_count",
             "value": 1
           }
@@ -153,7 +153,7 @@
             "value": "card.warlock"
           },
           {
-            "op": "inc",
+            "op": "increment",
             "key": "testimony_count",
             "value": 1
           }
@@ -182,7 +182,7 @@
             "value": "card.ranger"
           },
           {
-            "op": "inc",
+            "op": "increment",
             "key": "testimony_count",
             "value": 1
           }
@@ -211,7 +211,7 @@
             "value": "card.sorcerer"
           },
           {
-            "op": "inc",
+            "op": "increment",
             "key": "testimony_count",
             "value": 1
           }
