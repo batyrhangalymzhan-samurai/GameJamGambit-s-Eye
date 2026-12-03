@@ -457,7 +457,8 @@ namespace Horse.Gameplay
             menuQuitBg.color = menuSettingsBg.color;
             if (menuQuitBorder) menuQuitBorder.color = new Color(divCol.r, divCol.g, divCol.b, .55f);
             menuQuitLabel.color = theme.ivory;
-            menuStoryBg.color = menuHeroBg.color = menuSettingsBg.color;
+            menuHeroBg.color = menuSettingsBg.color;
+            menuStoryBg.color = new Color(panelCol.r, panelCol.g, panelCol.b, .97f);
             if (menuStoryBorder) menuStoryBorder.color = theme.mint;
             if (menuHeroBorder) menuHeroBorder.color = new Color(divCol.r, divCol.g, divCol.b, .55f);
             menuStoryLabel.color = theme.mint;

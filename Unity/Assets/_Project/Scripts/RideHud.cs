@@ -243,10 +243,10 @@ namespace Horse.Gameplay
             AddShadow(eyeLabel);
             Place(eyeLabel.rectTransform, new Vector2(0, 1), new Vector2(14, -(HeaderBottom + 4 + EyeDeckHeight * .5f)),
                 new Vector2(110, 40), new Vector2(0, .5f));
-            enemyLabel = Label(hudGroupRect, "", 16, theme.danger, TextAnchor.MiddleCenter);
+            enemyLabel = Label(hudGroupRect, "", 24, theme.danger, TextAnchor.MiddleCenter);
             enemyLabel.fontStyle = FontStyle.Bold;
             AddShadow(enemyLabel);
-            Place(enemyLabel.rectTransform, new Vector2(.5f, 0), new Vector2(0, 26), new Vector2(370, 44), Vector2.one * .5f);
+            Place(enemyLabel.rectTransform, new Vector2(.5f, 0), new Vector2(0, 40), new Vector2(380, 64), Vector2.one * .5f);
 
             result = Label(hudGroupRect, "", 28, theme.amber, TextAnchor.MiddleCenter);
             Place(result.rectTransform, new Vector2(.5f, .44f), Vector2.zero, new Vector2(340, 44), Vector2.one * .5f);
