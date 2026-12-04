@@ -11,12 +11,14 @@ using UnityEngine.UI;
 
 namespace Horse.Gameplay.Story
 {
-    /// <summary>Independent playable story entry; existing Intro and expedition scenes stay untouched.</summary>
-    public sealed class StoryCampaignEntry : MonoBehaviour
+    public sealed class CampaignDirector : MonoBehaviour
     {
         public StoryState State { get; private set; }
         public AuctionBidHistory BidHistory { get; private set; }
+        [SerializeField] TextAsset auctionCatalog, alibiCatalog, testimonyCatalog;
+
         StoryChapter chapter;
+        string auctionJson, alibiJson;
         StoryNodeScreen story;
         HeroSelectScreen captain;
         AuctionScreen auction;
@@ -39,6 +41,9 @@ namespace Horse.Gameplay.Story
                 catch (Exception error) { Debug.LogError("Campaign save could not be read: " + error.Message); readOnlySave = true; }
             }
             chapter = StoryCatalogLoader.LoadChapter("campaign_route");
+            auctionJson = LoadData("Auction", "chapter_ii_lots", auctionCatalog);
+            alibiJson = LoadData("Alibi", "final_claims", alibiCatalog);
+            StoryMechanicsJson.BindTrialTestimony(chapter, State, LoadData("Story", "testimony", testimonyCatalog));
             foreach (HeroDefinition hero in HeroCatalog.All) previouslyCaptured[(int)hero.Class] = State.IsCapturedByEye(hero.Class);
             story = gameObject.AddComponent<StoryNodeScreen>();
             captain = gameObject.AddComponent<HeroSelectScreen>();
@@ -56,8 +61,8 @@ namespace Horse.Gameplay.Story
             story.OnEndingReached += ShowEnding;
             auction.StateChanged += Save;
             alibi.StateChanged += Save;
-            auction.Finished += Resume;
-            alibi.Finished += Resume;
+            auction.Closed += _ => Resume();
+            alibi.Closed += _ => Resume();
             run.Finished += RunFinished;
             dossier.OnContinueRequested += () => { dossier.Hide(); Resume(); };
             captain.OnCaptainConfirmed += _ => { captain.Hide(); Save(); StartCoroutine(PlayCutscene("Cutscene_Prologue", BeginStory)); };
@@ -93,9 +98,9 @@ namespace Horse.Gameplay.Story
             story.Hide();
             pendingNext = view.Node.NextNodeId;
             if (view.Node.Kind == StoryNodeKind.Auction)
-                auction.Open(State, BidHistory, LoadData("Auction", "chapter_ii_lots"));
+                auction.Open(new AuctionScreenContext(State, BidHistory, auctionJson));
             else if (view.Node.Kind == StoryNodeKind.Alibi)
-                alibi.Open(State, LoadData("Alibi", "final_claims"));
+                alibi.Open(new AlibiScreenContext(State, alibiJson));
             else if (view.Node.Kind == StoryNodeKind.Run)
             { run.Open(State); Save(); }
             else yield return PlayCutscene("Cutscene_Heart", Resume);
@@ -135,8 +140,11 @@ namespace Horse.Gameplay.Story
         void Resume()
         {
             busy = false;
+            string next = pendingNext;
+            pendingNext = null;
+            if (!string.IsNullOrEmpty(next)) State.CurrentNodeId = next;
             Save();
-            if (!string.IsNullOrEmpty(pendingNext)) OpenNode(pendingNext);
+            if (!string.IsNullOrEmpty(next)) OpenNode(next);
         }
 
         IEnumerator PlayCutscene(string scene, Action completed)
@@ -144,6 +152,14 @@ namespace Horse.Gameplay.Story
             afterCutscene = completed;
             // The story scene remains active. GambitCutscene suppresses its default expedition jump
             // when its own additive scene is not active, using its existing public event contract.
+#if UNITY_EDITOR
+            if (!Application.CanStreamedLevelBeLoaded(scene))
+            {
+                yield return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(
+                    "Assets/_Project/Scenes/" + scene + ".unity", new LoadSceneParameters(LoadSceneMode.Additive));
+                yield break;
+            }
+#endif
             yield return SceneManager.LoadSceneAsync(scene, LoadSceneMode.Additive);
         }
 
@@ -172,11 +188,11 @@ namespace Horse.Gameplay.Story
             { Destroy(canvas.gameObject); OpenNode("final_choice"); });
         }
 
-        static string LoadData(string folder, string id)
+        static string LoadData(string folder, string id, TextAsset authored)
         {
             string path = Path.Combine(Application.streamingAssetsPath, folder, id + ".json");
             if (File.Exists(path)) return File.ReadAllText(path);
-            TextAsset asset = Resources.Load<TextAsset>(folder + "/" + id);
+            TextAsset asset = authored != null ? authored : Resources.Load<TextAsset>(folder + "/" + id);
             if (asset == null) throw new FileNotFoundException(folder + "/" + id);
             return asset.text;
         }
